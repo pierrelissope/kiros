@@ -103,3 +103,15 @@ Use the journal-relative objective ID plus event key when present, or its stable
 Track throughput and failure modes by workspace, repository, class of task and policy version. Count accepted deliveries over eligible engineer-weeks. Include abandoned or manually completed work in attempt and cost totals. Record active human minutes only with an explicit signal or a stated sampling method. Distinguish wall time waiting for a decision from active reviewer time. Compare cohorts with similar task mix and record sample size. Keep score of new regressions, reopenings, rolled-back releases, false blocks and escaped defects. A successful run and an accepted improvement each need their own outcome measure.
 
 To ship v2, run the [journeys](user-journeys.md), [host tests](host-conformance.md), [integration conformance](integration-contract.md) and [failure matrix](acceptance.md) against both local and hosted implementations where applicable. Publish compatibility by runtime, provider, feature and release version. A missing capability appears as unsupported with a concrete behavior. A release must have a documented update/rollback path for profiles, packs and persisted state, and attribution for every upstream file.
+
+## Reference workflows in the current implementation
+
+The comparison uses actual runtime entry points and the [pinned sources](upstream-reuse.md). It distinguishes a route that can be admitted from a workflow that has exercised each dependency on a real runtime.
+
+| Reference | Exercised path in Kiros | Remaining qualification or implementation |
+| --- | --- | --- |
+| pstack | The entry skill chooses from the installed catalog and records the route and reason. Kiros admits a dependent plan atomically and supplies completed dependency summaries to the next worker. | Execute and verify native leaves such as `architect` and `arena` across runtimes. Qualify more of the vendored routes and retain results at their step boundaries. |
+| Factory and CodeAF | An enrolled check can replay a new test against the old product. Protected case inventories distinguish retained known failures, new red, missing cases and regressed sentinels. An existing fix can carry evidence at the pinned base. | Expand command discovery beyond safe manifest and CI patterns, and expand the independently verified fixture corpus. |
+| Stripe and Attractor | Local attempts carry forward failures and checkpoints within the admitted repair budget. A phased plan joins units through explicit dependencies. | Provision reusable workspace preparation and run a candidate-bound repair loop for protected CI failures. |
+| Benny | An authorized client can supply a structured proposal and select a playbook for dispatch. Each source event has a stable receipt. | Connect semantic triage for raw messages and exercise the handoff from a support thread through reproduction to a draft PR. |
+| StrongDM | A project can enroll a separate verification origin and protect assertion sources. | Qualify a representative scenario suite with service doubles as a separately enrolled verifier. |
