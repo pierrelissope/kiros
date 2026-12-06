@@ -4,6 +4,7 @@ import hashlib
 import os
 import subprocess
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 
@@ -18,10 +19,11 @@ def environment():
     }
 
 
-def git(repo, *args, check=True):
+def git(repo, *args, check=True, input_data=None):
     return subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), *args],
         capture_output=True,
+        input=input_data,
         env=environment(),
         check=check,
         timeout=120,
@@ -51,6 +53,8 @@ def visible(ctx, material):
     from .artifacts import get_artifact
 
     subject = material["subject"]
+    if material["state"] != "available":
+        return {"subject": subject, "state": material["state"]}
     if not ctx.has("artifact.read"):
         return {"subject": subject, "state": "restricted"}
     locator = material["locator"]
@@ -147,12 +151,88 @@ def accept(ctx, run, candidate, locator):
             "object_mismatch",
             "Candidate must be an available commit descending from the baseline",
         )
-    identity = hashlib.sha256(
-        ("/".join(ctx.key) + "/" + run["run_id"]).encode()
-    ).hexdigest()
-    git(repo, "update-ref", f"refs/kiros/retained/{identity}/{candidate}", candidate)
+    git(repo, "update-ref", prefix(ctx, run["run_id"]) + "/" + candidate, candidate)
     return {
         "subject": subject(run, candidate),
         "state": "available",
         "locator": locator,
     }
+
+
+def prefix(ctx, run_id):
+    identity = hashlib.sha256(("/".join(ctx.key) + "/" + run_id).encode()).hexdigest()
+    return "refs/kiros/retained/" + identity
+
+
+def release(ctx, run_id, apply=False):
+    from . import execution
+
+    ctx.require("run.control")
+    run = ctx.get("run", run_id)
+    data = execution.state(ctx, run_id)
+    raw = git(
+        ctx.repository,
+        "for-each-ref",
+        "--format=%(refname) %(objectname)",
+        prefix(ctx, run_id) + "/",
+    ).stdout.decode()
+    refs = dict(line.split() for line in raw.splitlines())
+    reasons = []
+    if run["state"] not in execution.TERMINAL:
+        reasons.append("Run is still active")
+    if data["leases"]:
+        reasons.append("Run has a leased unit")
+    retention = execution.inputs(ctx, run_id)["profile"]["artifact_retention_days"]
+    terminal_at = data.get("terminal_at")
+    if not terminal_at:
+        row = ctx.db.execute(
+            "SELECT MAX(occurred_at) FROM events WHERE workspace_id=? AND repository_id=? AND kind='run' AND resource_id=?",
+            (*ctx.key, run_id),
+        ).fetchone()
+        terminal_at = (row and row[0]) or run["created_at"]
+    if execution.moment(ctx.now) < execution.moment(terminal_at) + timedelta(
+        days=retention
+    ):
+        reasons.append("The admitted material retention window is still open")
+    for record in ctx.records("run"):
+        if (
+            record["state"] not in execution.TERMINAL
+            and record.get("verify_subject", {}).get("run_id") == run_id
+        ):
+            reasons.append("An active verifier still needs this run")
+            break
+    for delivery in ctx.records("delivery"):
+        if (
+            delivery["state"] not in {"failed", "cancelled", "succeeded"}
+            and delivery["binding"]["subject"]["run_id"] == run_id
+        ):
+            reasons.append("A pending or reconciling delivery still needs this run")
+            break
+    result = {
+        "run_id": run_id,
+        "refs": sorted(refs),
+        "eligible": not reasons,
+        "reasons": reasons,
+        "released": bool(data.get("released_at")),
+    }
+    if not apply or result["released"]:
+        return result
+    if reasons:
+        ctx.fail("invalid_state", "; ".join(reasons))
+    if refs:
+        commands = "".join(f"delete {ref} {oid}\n" for ref, oid in refs.items())
+        git(ctx.repository, "update-ref", "--stdin", input_data=commands.encode())
+    data["released_at"] = ctx.now
+    data["materials"] = {
+        oid: {"subject": m["subject"], "state": "unavailable"}
+        for oid, m in data["materials"].items()
+    }
+    if run.get("material"):
+        run["material"] = {
+            "subject": run["material"]["subject"],
+            "state": "unavailable",
+        }
+    execution.store(ctx, run_id, data)
+    run["version"] += 1
+    ctx.put("run", run_id, run, "run.material_released", run_id)
+    return {**result, "released": True}

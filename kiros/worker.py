@@ -197,6 +197,7 @@ def invoke(
     environment = {k: v for k, v in os.environ.items() if k in allowed}
     if sandbox is not None:
         argv, environment = isolation.wrap(argv, sandbox, cwd, procedures=procedures)
+    heartbeat()
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as input_file:
         input_file.write(prompt.encode())
         input_file.seek(0)
@@ -306,17 +307,24 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
     lease = work["lease"]
     proof = {k: lease[k] for k in ("work_id", "generation", "lease_id")}
     started = time.monotonic()
-    stop_at = datetime.fromisoformat(lease["expires_at"].replace("Z", "+00:00"))
-    interval = max(
-        0.1, min(30, (stop_at - datetime.now(timezone.utc)).total_seconds() / 3)
-    )
+
+    def remaining_lease(receipt):
+        expires = datetime.fromisoformat(receipt["expires_at"].replace("Z", "+00:00"))
+        return max(
+            0.0, min(90.0, (expires - datetime.now(timezone.utc)).total_seconds())
+        )
+
+    local_expiry = started + remaining_lease(lease)
+    interval = max(0.1, min(30, remaining_lease(lease) / 3))
     stopped = threading.Event()
     renewal_errors: list[Exception] = []
 
     def maintain_lease():
+        nonlocal local_expiry
         while not stopped.wait(interval):
             try:
-                rpc("work.renew", {"lease": proof}, key=key())
+                renewal = rpc("work.renew", {"lease": proof}, key=key())
+                local_expiry = time.monotonic() + remaining_lease(renewal)
             except (RPCError, OSError, ValueError, TimeoutError) as error:
                 renewal_errors.append(error)
                 return
@@ -327,6 +335,11 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
     supervisor.start()
 
     def heartbeat():
+        if time.monotonic() >= local_expiry:
+            raise RPCError(
+                "lease_lost",
+                "The supervised process reached its last confirmed lease deadline",
+            )
         if renewal_errors:
             raise renewal_errors[0]
 
@@ -361,6 +374,7 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
         "claude": ["claude", "-p", "--permission-mode", "acceptEdits"],
     }
     try:
+        rpc("work.renew", {"lease": proof}, key=key())
         run = rpc("run.get", {"run_id": rid})
         obj = rpc(
             "objective.get",
@@ -461,6 +475,18 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                         "Use an enrolled offline command for mediated work or a provider-enforced command for a finite price cap"
                     )
                 command = argv or kinds_by_runtime.get(runtime)
+                final_message = None
+                if argv is None and runtime == "codex":
+                    final_message = Path(temp) / "codex-final.txt"
+                    command = [
+                        "codex",
+                        "exec",
+                        "--sandbox",
+                        "workspace-write",
+                        "--output-last-message",
+                        str(final_message),
+                        "-",
+                    ]
                 if not command:
                     raise ValueError(
                         "Configure an explicit command for runtime " + runtime
@@ -495,7 +521,21 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                     raise RuntimeError(
                         f"Agent exited {code}. See artifact {art['artifact_id']}"
                     )
-                summary = log.strip()[-3600:] or "Agent command completed."
+                if final_message is None:
+                    summary = log.strip()[-3600:] or "Agent command completed."
+                elif final_message.is_file() and not final_message.is_symlink():
+                    with final_message.open("rb") as stream:
+                        final = stream.read(1_048_576)
+                    reply = result_artifact(
+                        rpc, rid, final, "text/plain", "Codex final message"
+                    )
+                    artifacts.append(reply["artifact_id"])
+                    summary = (
+                        final.decode(errors="replace").strip()[:4096]
+                        or "Codex completed without a final message."
+                    )
+                else:
+                    summary = "Codex completed without a final message. The agent output artifact contains the execution log."
                 if work["kind"] == "implement":
                     git(checkout, "add", "-A")
                     if git_material.git(

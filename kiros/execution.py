@@ -121,6 +121,8 @@ def save(ctx, run, data, event):
         "next_action": wait.get("wait_reason") or run.get("reason") or run["state"],
         "budget": budget(run, data, ctx),
     }
+    if run["state"] in TERMINAL:
+        data.setdefault("terminal_at", ctx.now)
     if run["state"] in TERMINAL and "outcome" not in run:
         kind = {"failed": "failed", "cancelled": "cancelled"}.get(
             run["state"], "change" if run["candidate"] else "findings"
@@ -262,6 +264,8 @@ def start(ctx, p):
     if source:
         origin = ctx.get("run", source["run_id"])
         original = state(ctx, origin["run_id"])["materials"].get(source["candidate"])
+        if original and original.get("state") != "available":
+            ctx.fail("material_unavailable", "The selected candidate was released")
         if (
             p["mode"] != "verify"
             or source["objective_id"] != obj["objective_id"]
@@ -336,6 +340,9 @@ def start(ctx, p):
     for key in ("parent_run_id", "verify_subject"):
         if key in p:
             run[key] = p[key]
+    git_material.git(
+        ctx.repository, "update-ref", git_material.prefix(ctx, rid) + "/base", base
+    )
     latest = ctx.get("objective", obj["objective_id"])
     latest["version"] += 1
     ctx.put(

@@ -20,6 +20,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from postgres_pool_case import PostgresPoolCases
 from postgres_provider_case import PostgresProviderCases
 
 from kiros import administration, setup
@@ -73,7 +74,7 @@ class SelectionTests(unittest.TestCase):
     os.environ.get("KIROS_TEST_POSTGRES") == "1",
     "enable the disposable Docker PostgreSQL suite",
 )
-class PostgreSQLTests(PostgresProviderCases, unittest.TestCase):
+class PostgreSQLTests(PostgresProviderCases, PostgresPoolCases, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.fixture = ExitStack()

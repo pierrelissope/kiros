@@ -84,6 +84,18 @@ def active(ctx, proof, rid=None):
         or ex.moment(lease["expires_at"]) <= ex.moment(ctx.now)
     ):
         ctx.fail("lease_lost", "The worker lease is no longer live for this principal")
+    from .pool import governed
+
+    token = data.get("pool_tickets", {}).get(
+        f"{proof['work_id']}/{proof['generation']}"
+    )
+    governed(
+        ctx,
+        token,
+        proof["work_id"],
+        proof["generation"],
+        renew=ctx.request.get("method") == "work.renew",
+    )
     return run, data, u, public_claim(ctx, run, data, u, lease)
 
 
@@ -154,6 +166,9 @@ def deadline(ctx):
 
 
 def claim(ctx, p):
+    from .pool import governed
+
+    governed(ctx, p.get("pool_ticket"))
     grants = enrollment(ctx)
     allowed_kinds = set(p["kinds"]) & set(
         grants.get("kinds", p["kinds"] if "*" in ctx.capabilities else [])
@@ -251,6 +266,10 @@ def claim(ctx, p):
             prior = [a for a in data["attempts"] if a["unit_id"] == spec["unit_id"]]
             wid = prior[-1]["work_id"] if prior else ctx.id("work")
             gen = u["attempts"] + 1
+            token = p.get("pool_ticket")
+            if token:
+                governed(ctx, token, wid, gen, renew=True)
+                data.setdefault("pool_tickets", {})[f"{wid}/{gen}"] = token
             if grants.get("mediated") is True and "isolation:mediated" in offered:
                 data.setdefault("mediated", []).append(f"{wid}/{gen}")
             lease = {

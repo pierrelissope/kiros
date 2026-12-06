@@ -18,9 +18,11 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def exchange(url, method, data=None, headers=None, limit=2**21):
+def exchange(
+    url, method, data=None, headers=None, limit=2**21, token_env="KIROS_TOKEN"
+):
     headers = dict(headers or {})
-    token = os.environ.get("KIROS_TOKEN")
+    token = os.environ.get(token_env)
     if token:
         headers["Authorization"] = "Bearer " + token
     req = Request(url, data=data, method=method, headers=headers)
@@ -36,7 +38,8 @@ def exchange(url, method, data=None, headers=None, limit=2**21):
 
 
 class Client:
-    def __init__(self, repo, root):
+    def __init__(self, repo, root, token_env="KIROS_TOKEN"):
+        self.token_env = token_env
         binding = installed(root)["binding"]
         self.scope = {key: binding[key] for key in ("workspace_id", "repository_id")}
         self.service = (
@@ -59,6 +62,7 @@ class Client:
             "POST",
             encode(request),
             {"Content-Type": "application/json"},
+            token_env=self.token_env,
         )
         value = json.loads(body)
         if (
@@ -115,7 +119,14 @@ class Client:
             or parts.fragment
         ):
             raise ValueError("Unexpected service transfer origin")
-        status, result = exchange(url, method, data, headers, limit=artifacts.MAX_BYTES)
+        status, result = exchange(
+            url,
+            method,
+            data,
+            headers,
+            limit=artifacts.MAX_BYTES,
+            token_env=self.token_env,
+        )
         if not 200 <= status < 300:
             raise ValueError(f"Artifact transfer failed (HTTP {status})")
         return result

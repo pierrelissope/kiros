@@ -410,3 +410,40 @@ sys.exit(int(any(c['status']=='fail' for c in cases)))
         )
         history = self.rpc("work.history", {"run_id": run["run_id"]})["items"]
         self.assertEqual([a["state"] for a in history], ["expired", "completed"])
+
+    def test_codex_final_response_is_separate_from_process_trace(self):
+        from kiros import artifacts
+
+        run = self.start()
+        folder = self.repo.parent / "test-bin"
+        folder.mkdir()
+        provider = folder / "codex"
+        provider.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+final=Path(sys.argv[sys.argv.index('--output-last-message')+1])
+assert Path.cwd() not in final.parents
+p=Path('report.py')
+p.write_text(p.read_text().replace('str(count)','count'))
+final.write_text('The CLI now returns the integer count and preserves its text output.')
+print('internal command trace for fixture')
+print('additional diagnostic',file=sys.stderr)
+""")
+        provider.chmod(0o755)
+        with patch.dict(
+            os.environ, {"PATH": str(folder) + os.pathsep + os.environ["PATH"]}
+        ):
+            outcome = run_once(self.rpc, self.repo, "codex", kinds=["implement"])
+        self.assertEqual(outcome["status"], "completed", outcome)
+        final = self.rpc("run.get", {"run_id": run["run_id"]})["outcome"]
+        self.assertEqual(
+            final["summary"],
+            "The CLI now returns the integer count and preserves its text output.",
+        )
+        with self.registry.transaction() as ctx:
+            logs = {
+                ctx.get("artifact", aid)["label"]: artifacts.read_bytes(ctx, aid)
+                for aid in final["artifact_ids"]
+            }
+        self.assertIn(b"internal command trace", logs["Agent output"])
+        self.assertEqual(logs["Codex final message"].decode(), final["summary"])
