@@ -1,0 +1,63 @@
+{
+  "allowed_actions": [
+    "patch",
+    "pull_request"
+  ],
+  "artifact_retention_days": 30,
+  "capabilities": {
+    "cli-contract": {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "test_report_contract"
+      ],
+      "cwd": ".",
+      "environment": "isolated",
+      "timeout_seconds": 30
+    }
+  },
+  "checks": {
+    "cli-contract": {
+      "can_waive": false,
+      "driver": "cli-contract",
+      "required_producer": "independent",
+      "timeout_seconds": 30
+    }
+  },
+  "default_runtime": "codex",
+  "delivery_ceiling": "pull_request",
+  "improvement_scope": "repository",
+  "limits": {
+    "active_runs": 3,
+    "active_workers_per_run": 2,
+    "cost_limit_microusd": 5000000,
+    "repair_attempts": 2,
+    "wall_seconds": 3600
+  },
+  "playbooks": {
+    "bug": "cli-contract/cli-contract"
+  },
+  "project": "report-cli",
+  "rules": {
+    "verified-report": {
+      "actions": [
+        "patch",
+        "pull_request"
+      ],
+      "approvals": 0,
+      "checks": [
+        "cli-contract"
+      ],
+      "distinct_from_author": false,
+      "paths": [],
+      "roles": []
+    }
+  },
+  "runtimes": [
+    "codex",
+    "claude"
+  ],
+  "version": 2
+}

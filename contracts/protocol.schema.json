@@ -1,0 +1,7607 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kiros v2 RPC and feed contract",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Request"
+    },
+    {
+      "$ref": "#/$defs/Success"
+    },
+    {
+      "$ref": "#/$defs/Error"
+    },
+    {
+      "$ref": "#/$defs/Event"
+    }
+  ],
+  "$defs": {
+    "Scope": {
+      "type": "object",
+      "properties": {
+        "workspace_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "repository_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "workspace_id",
+        "repository_id"
+      ]
+    },
+    "Source": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "display_url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "system",
+        "event_id"
+      ]
+    },
+    "Pins": {
+      "type": "object",
+      "properties": {
+        "profile_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "policy_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "lock_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "profile_digest",
+        "policy_digest",
+        "lock_digest"
+      ]
+    },
+    "Criterion": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "description"
+      ]
+    },
+    "ObjectiveSpec": {
+      "type": "object",
+      "properties": {
+        "intent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "criteria": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Criterion"
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "preserve": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "maxItems": 64
+        },
+        "delivery_ceiling": {
+          "type": "string",
+          "enum": [
+            "patch",
+            "pull_request",
+            "merge",
+            "deploy"
+          ]
+        },
+        "excluded": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "maxItems": 64
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "maxItems": 100
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "intent",
+        "scope",
+        "criteria",
+        "preserve",
+        "delivery_ceiling"
+      ]
+    },
+    "Objective": {
+      "type": "object",
+      "properties": {
+        "objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "objective_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "spec": {
+          "$ref": "#/$defs/ObjectiveSpec"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "objective_id",
+        "version",
+        "objective_revision",
+        "spec",
+        "created_at"
+      ]
+    },
+    "Target": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "checkout",
+            "branch",
+            "environment"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "Subject": {
+      "type": "object",
+      "properties": {
+        "objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "objective_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "candidate": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "objective_id",
+        "objective_revision",
+        "run_id",
+        "base",
+        "candidate",
+        "pins"
+      ]
+    },
+    "Run": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "objective_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "investigate",
+            "implement",
+            "verify"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "waiting",
+            "paused",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "candidate": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        },
+        "delivery_ceiling": {
+          "type": "string",
+          "enum": [
+            "patch",
+            "pull_request",
+            "merge",
+            "deploy"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "parent_run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "verify_subject": {
+          "$ref": "#/$defs/Subject"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "runtime": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "playbook": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "progress": {
+          "$ref": "#/$defs/Progress"
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Outcome"
+        },
+        "material": {
+          "$ref": "#/$defs/Material"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "version",
+        "objective_id",
+        "objective_revision",
+        "mode",
+        "state",
+        "base",
+        "candidate",
+        "target",
+        "pins",
+        "delivery_ceiling",
+        "created_at",
+        "runtime",
+        "playbook",
+        "progress",
+        "limits"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "completed"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "outcome"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "failed"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "outcome"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "cancelled"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "outcome"
+            ]
+          }
+        }
+      ]
+    },
+    "WorkKind": {
+      "type": "string",
+      "enum": [
+        "investigate",
+        "implement",
+        "verify",
+        "review",
+        "deliver"
+      ]
+    },
+    "Lease": {
+      "type": "object",
+      "properties": {
+        "work_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "lease_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/Checkpoint"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work_id",
+        "lease_id",
+        "generation",
+        "expires_at"
+      ]
+    },
+    "LeaseProof": {
+      "type": "object",
+      "properties": {
+        "work_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "lease_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work_id",
+        "lease_id",
+        "generation"
+      ]
+    },
+    "Work": {
+      "type": "object",
+      "properties": {
+        "work_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkKind"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "objective_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "pins": {
+          "$ref": "#/$defs/Pins"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "lease": {
+          "$ref": "#/$defs/Lease"
+        },
+        "criterion_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "subject": {
+          "$ref": "#/$defs/Subject"
+        },
+        "playbook": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "unit_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "reserved_microusd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "material": {
+          "$ref": "#/$defs/Material"
+        },
+        "resume_checkpoint": {
+          "$ref": "#/$defs/Checkpoint"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work_id",
+        "kind",
+        "run_id",
+        "objective_revision",
+        "pins",
+        "capabilities",
+        "lease",
+        "unit_id",
+        "reserved_microusd"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "verify"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "subject",
+              "material"
+            ],
+            "properties": {
+              "material": {
+                "properties": {
+                  "state": {
+                    "const": "available"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Check": {
+      "type": "object",
+      "properties": {
+        "check_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "definition_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "criterion_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "observed": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail",
+            "inconclusive",
+            "unavailable"
+          ]
+        },
+        "baseline": {
+          "type": "string",
+          "enum": [
+            "green",
+            "red",
+            "unknown",
+            "new",
+            "not_applicable"
+          ]
+        },
+        "replay": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "environment": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "artifact_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "maxItems": 100
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "preserved",
+            "regressed",
+            "removed",
+            "added",
+            "unassessed"
+          ]
+        },
+        "seed_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "check_id",
+        "definition_digest",
+        "criterion_id",
+        "expected",
+        "observed",
+        "verdict",
+        "baseline",
+        "replay",
+        "environment",
+        "artifact_ids"
+      ]
+    },
+    "Evidence": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "subject": {
+          "$ref": "#/$defs/Subject"
+        },
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "issuer": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "supersedes": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "evidence_id",
+        "subject",
+        "check",
+        "issuer",
+        "recorded_at"
+      ]
+    },
+    "Binding": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "$ref": "#/$defs/Subject"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "patch",
+            "pull_request",
+            "merge",
+            "deploy",
+            "rollback"
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "policy_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "release_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "from_deployment_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_target_revision": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subject",
+        "action",
+        "target",
+        "evidence_ids",
+        "policy_digest"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "patch"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "kind": {
+                    "const": "checkout"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "pull_request"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "kind": {
+                    "const": "branch"
+                  }
+                }
+              }
+            },
+            "required": [
+              "expected_target_revision"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "merge"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "kind": {
+                    "const": "branch"
+                  }
+                }
+              }
+            },
+            "required": [
+              "expected_target_revision"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "deploy"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "kind": {
+                    "const": "environment"
+                  }
+                }
+              }
+            },
+            "required": [
+              "release_digest",
+              "from_deployment_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "rollback"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target": {
+                "properties": {
+                  "kind": {
+                    "const": "environment"
+                  }
+                }
+              },
+              "from_deployment_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+              }
+            },
+            "required": [
+              "release_digest",
+              "from_deployment_id"
+            ]
+          }
+        }
+      ]
+    },
+    "Decision": {
+      "type": "object",
+      "properties": {
+        "decision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "approved",
+            "rejected",
+            "revoked",
+            "expired",
+            "superseded"
+          ]
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "product",
+            "delivery",
+            "exception"
+          ]
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "binding": {
+          "$ref": "#/$defs/Binding"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "choice": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "actor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "resolved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "waiver_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "assigned_to": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "blocking_unit_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "version",
+        "run_id",
+        "state",
+        "purpose",
+        "question",
+        "expires_at"
+      ]
+    },
+    "Delivery": {
+      "type": "object",
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "requested",
+            "executing",
+            "reconciling",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "binding": {
+          "$ref": "#/$defs/Binding"
+        },
+        "decision_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "requested_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "provider_receipt": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "result_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "receipt": {
+          "$ref": "#/$defs/Receipt"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "delivery_id",
+        "version",
+        "state",
+        "binding",
+        "decision_ids",
+        "requested_at"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "succeeded"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "receipt"
+            ]
+          }
+        }
+      ]
+    },
+    "Artifact": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "expired",
+            "revoked"
+          ]
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "version",
+        "run_id",
+        "sha256",
+        "bytes",
+        "media_type",
+        "state",
+        "expires_at"
+      ]
+    },
+    "Friction": {
+      "type": "object",
+      "properties": {
+        "friction_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cause": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "observation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "repository",
+            "workspace"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "addressed",
+            "confirmed",
+            "reopened"
+          ]
+        },
+        "improvement_objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "followup_evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        },
+        "cohort": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "archive_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "friction_id",
+        "version",
+        "run_id",
+        "cause",
+        "observation",
+        "audience",
+        "state",
+        "impact",
+        "cohort",
+        "archived"
+      ]
+    },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "resource": {
+          "type": "string",
+          "enum": [
+            "objective",
+            "run",
+            "work",
+            "artifact",
+            "evidence",
+            "decision",
+            "delivery",
+            "friction"
+          ]
+        },
+        "resource_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "resource_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "actor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "cursor",
+        "scope",
+        "at",
+        "type",
+        "resource",
+        "resource_id",
+        "resource_version",
+        "actor"
+      ]
+    },
+    "Summary": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "type": "string",
+          "enum": [
+            "objective",
+            "run",
+            "evidence",
+            "decision",
+            "delivery",
+            "artifact",
+            "friction"
+          ]
+        },
+        "resource_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "resource_id",
+        "version"
+      ]
+    },
+    "Receipt": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "effect_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "provider_receipt": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "result_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "patch",
+            "pull_request",
+            "merge",
+            "deploy",
+            "rollback"
+          ]
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "patch_artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "observed_revision": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "pull_request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "deployment_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "release_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "effect_key",
+        "provider_receipt",
+        "result_ref",
+        "action",
+        "observed_at"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "patch"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "patch_artifact_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "pull_request"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "pull_request_id",
+              "observed_revision"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "merge"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "observed_revision"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "deploy"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "deployment_id",
+              "release_digest"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "rollback"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "deployment_id",
+              "release_digest"
+            ]
+          }
+        }
+      ]
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "input_tokens": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "output_tokens": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_microusd": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "basis": {
+          "type": "string",
+          "enum": [
+            "metered",
+            "bounded_estimate",
+            "unpriced"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sequence",
+        "input_tokens",
+        "output_tokens",
+        "elapsed_ms",
+        "cost_microusd",
+        "basis"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "basis": {
+                "const": "unpriced"
+              }
+            },
+            "required": [
+              "basis"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cost_microusd": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "basis": {
+                "const": "metered"
+              }
+            },
+            "required": [
+              "basis"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cost_microusd": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "basis": {
+                "const": "bounded_estimate"
+              }
+            },
+            "required": [
+              "basis"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cost_microusd": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Budget": {
+      "type": "object",
+      "properties": {
+        "limit_microusd": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "consumed_microusd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reserved_microusd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remaining_microusd": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unpriced_attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "available",
+            "exhausted",
+            "unbounded",
+            "unpriced"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "limit_microusd",
+        "consumed_microusd",
+        "reserved_microusd",
+        "remaining_microusd",
+        "unpriced_attempts",
+        "status"
+      ]
+    },
+    "UnitSpec": {
+      "type": "object",
+      "properties": {
+        "unit_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "kind": {
+          "$ref": "#/$defs/WorkKind"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "criterion_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "required_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "unit_id",
+        "title",
+        "kind",
+        "depends_on",
+        "criterion_ids",
+        "required_capabilities"
+      ]
+    },
+    "Unit": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/UnitSpec"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "waiting",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "active_owner": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blocking_decision_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "wait_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "spec",
+        "state",
+        "attempts",
+        "active_owner",
+        "blocking_decision_ids",
+        "evidence_ids"
+      ]
+    },
+    "Attempt": {
+      "type": "object",
+      "properties": {
+        "work_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "unit_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "actor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "leased",
+            "expired",
+            "completed",
+            "failed",
+            "blocked",
+            "unknown",
+            "cancelled"
+          ]
+        },
+        "reserved_microusd": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "usage": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "latest_checkpoint": {
+          "$ref": "#/$defs/Checkpoint"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work_id",
+        "unit_id",
+        "generation",
+        "actor",
+        "started_at",
+        "state",
+        "reserved_microusd",
+        "usage"
+      ]
+    },
+    "Progress": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "completed_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "running_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blocked_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "queued_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "next_actor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "phase",
+        "completed_units",
+        "running_units",
+        "blocked_units",
+        "queued_units",
+        "next_actor",
+        "next_action",
+        "budget"
+      ]
+    },
+    "Impact": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "FrictionGroup": {
+      "type": "object",
+      "properties": {
+        "cause": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cohort": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "affected_runs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observed_eligible_runs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "affected_eligible_runs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "high_impact_reports": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "complete",
+            "partial",
+            "unknown"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "cause",
+        "cohort",
+        "reports",
+        "affected_runs",
+        "observed_eligible_runs",
+        "affected_eligible_runs",
+        "high_impact_reports",
+        "coverage"
+      ]
+    },
+    "Limits": {
+      "type": "object",
+      "properties": {
+        "active_runs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "active_workers_per_run": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "wall_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "repair_attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_limit_microusd": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "active_runs",
+        "active_workers_per_run",
+        "wall_seconds",
+        "repair_attempts",
+        "cost_limit_microusd"
+      ]
+    },
+    "Reason": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "scope_denied",
+            "ceiling_exceeded",
+            "stale_subject",
+            "stale_policy",
+            "target_changed",
+            "check_missing",
+            "check_failed",
+            "coverage_removed",
+            "untrusted_issuer",
+            "artifact_unavailable",
+            "approval_required",
+            "grant_expired",
+            "separation_required",
+            "provider_blocked",
+            "effect_in_flight",
+            "path_inventory_unavailable",
+            "check_conflict",
+            "definition_mismatch",
+            "environment_mismatch"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "resource_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "criterion_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "check_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "CheckObligation": {
+      "type": "object",
+      "properties": {
+        "check_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "required_producer": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "criterion_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "can_waive": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "satisfied",
+            "missing",
+            "failed",
+            "waived",
+            "stale"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "check_id",
+        "required_producer",
+        "criterion_ids",
+        "can_waive",
+        "state"
+      ]
+    },
+    "Outcome": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "findings",
+            "existing_fix",
+            "change",
+            "unresolved",
+            "cancelled",
+            "failed"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "artifact_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "open_criterion_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "fixed_revision": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "affected_revision": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "summary",
+        "evidence_ids",
+        "artifact_ids",
+        "open_criterion_ids"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "existing_fix"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "fixed_revision"
+            ],
+            "properties": {
+              "evidence_ids": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CandidateLocator": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "git_bundle"
+            },
+            "artifact_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "artifact_id",
+            "digest"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "repository_object"
+            },
+            "binding_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            "oid": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "binding_id",
+            "oid"
+          ]
+        }
+      ]
+    },
+    "Material": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "$ref": "#/$defs/Subject"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "available",
+            "unavailable",
+            "restricted"
+          ]
+        },
+        "locator": {
+          "$ref": "#/$defs/CandidateLocator"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subject",
+        "state"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "available"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "required": [
+              "locator"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "restricted"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "locator"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "unavailable"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "locator"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "CheckpointEntry": {
+      "type": "object",
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "completed_steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "maxItems": 100
+        },
+        "remaining_steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "maxItems": 100
+        },
+        "pending_check_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "artifact_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "candidate": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sequence",
+        "phase",
+        "completed_steps",
+        "remaining_steps",
+        "pending_check_ids",
+        "artifact_ids",
+        "base",
+        "candidate"
+      ]
+    },
+    "Checkpoint": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "unit_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "work_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "recorded_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "entry": {
+          "$ref": "#/$defs/CheckpointEntry"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "unit_id",
+        "work_id",
+        "generation",
+        "recorded_at",
+        "entry"
+      ]
+    },
+    "contract_describe_params": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "contract_describe_result": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "profile_available": {
+          "type": "boolean"
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "page_size_max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "inline_artifact_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "lease_ttl_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "dedup_retention_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event_retention_seconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "page_size_max",
+            "inline_artifact_bytes",
+            "lease_ttl_seconds",
+            "dedup_retention_seconds",
+            "event_retention_seconds"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "methods",
+        "capabilities",
+        "profile_available",
+        "limits"
+      ]
+    },
+    "objective_submit_params": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/ObjectiveSpec"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "spec"
+      ]
+    },
+    "objective_submit_result": {
+      "$ref": "#/$defs/Objective"
+    },
+    "objective_amend_params": {
+      "type": "object",
+      "properties": {
+        "objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "spec": {
+          "$ref": "#/$defs/ObjectiveSpec"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "objective_id",
+        "spec"
+      ]
+    },
+    "objective_amend_result": {
+      "$ref": "#/$defs/Objective"
+    },
+    "objective_get_params": {
+      "type": "object",
+      "properties": {
+        "objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "objective_revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "objective_id"
+      ]
+    },
+    "objective_get_result": {
+      "$ref": "#/$defs/Objective"
+    },
+    "objective_list_params": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false
+    },
+    "objective_list_result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Objective"
+          }
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "next_cursor",
+        "snapshot_cursor"
+      ]
+    },
+    "run_start_params": {
+      "type": "object",
+      "properties": {
+        "objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "objective_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "investigate",
+            "implement",
+            "verify"
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "delivery_ceiling": {
+          "type": "string",
+          "enum": [
+            "patch",
+            "pull_request",
+            "merge",
+            "deploy"
+          ]
+        },
+        "parent_run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "verify_subject": {
+          "$ref": "#/$defs/Subject"
+        },
+        "assert_base": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "assert_pins": {
+          "$ref": "#/$defs/Pins"
+        },
+        "runtime": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "playbook": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "active_runs": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "active_workers_per_run": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "wall_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "repair_attempts": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cost_limit_microusd": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "objective_id",
+        "objective_revision",
+        "mode",
+        "target",
+        "delivery_ceiling"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "verify"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "required": [
+              "verify_subject"
+            ]
+          }
+        }
+      ]
+    },
+    "run_start_result": {
+      "$ref": "#/$defs/Run"
+    },
+    "run_get_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "inspect_subject": {
+          "$ref": "#/$defs/Subject"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id"
+      ]
+    },
+    "run_get_result": {
+      "$ref": "#/$defs/Run"
+    },
+    "run_pause_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "reason"
+      ]
+    },
+    "run_pause_result": {
+      "$ref": "#/$defs/Run"
+    },
+    "run_resume_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "reason"
+      ]
+    },
+    "run_resume_result": {
+      "$ref": "#/$defs/Run"
+    },
+    "run_cancel_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "reason"
+      ]
+    },
+    "run_cancel_result": {
+      "$ref": "#/$defs/Run"
+    },
+    "run_candidate_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "candidate": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "lease": {
+          "$ref": "#/$defs/LeaseProof"
+        },
+        "locator": {
+          "$ref": "#/$defs/CandidateLocator"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "candidate",
+        "lease"
+      ]
+    },
+    "run_candidate_result": {
+      "$ref": "#/$defs/Run"
+    },
+    "work_claim_params": {
+      "type": "object",
+      "properties": {
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkKind"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kinds",
+        "capabilities"
+      ]
+    },
+    "work_claim_result": {
+      "type": "object",
+      "properties": {
+        "work": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Work"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retry_after_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work",
+        "retry_after_ms"
+      ]
+    },
+    "work_renew_params": {
+      "type": "object",
+      "properties": {
+        "lease": {
+          "$ref": "#/$defs/LeaseProof"
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/CheckpointEntry"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lease"
+      ]
+    },
+    "work_renew_result": {
+      "$ref": "#/$defs/Lease"
+    },
+    "work_finish_params": {
+      "type": "object",
+      "properties": {
+        "lease": {
+          "$ref": "#/$defs/LeaseProof"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "blocked",
+            "unknown"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "receipt": {
+          "$ref": "#/$defs/Receipt"
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "blocking_decision_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "wait_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "findings": {
+          "$ref": "#/$defs/Outcome"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lease",
+        "outcome",
+        "summary",
+        "usage"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "outcome": {
+                "const": "blocked"
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "required": [
+              "wait_reason"
+            ]
+          }
+        }
+      ]
+    },
+    "work_finish_result": {
+      "type": "object",
+      "properties": {
+        "work_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "recorded": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work_id",
+        "recorded"
+      ]
+    },
+    "evidence_record_params": {
+      "type": "object",
+      "properties": {
+        "subject": {
+          "$ref": "#/$defs/Subject"
+        },
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "lease": {
+          "$ref": "#/$defs/LeaseProof"
+        },
+        "supersedes": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subject",
+        "check"
+      ]
+    },
+    "evidence_record_result": {
+      "$ref": "#/$defs/Evidence"
+    },
+    "evidence_get_params": {
+      "type": "object",
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "evidence_id"
+      ]
+    },
+    "evidence_get_result": {
+      "$ref": "#/$defs/Evidence"
+    },
+    "decision_request_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "product",
+            "delivery",
+            "exception"
+          ]
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "binding": {
+          "$ref": "#/$defs/Binding"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "waiver_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        },
+        "assigned_to": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "blocking_unit_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "purpose",
+        "question",
+        "expires_at"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "product"
+              }
+            },
+            "required": [
+              "purpose"
+            ]
+          },
+          "then": {
+            "required": [
+              "choices"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "delivery"
+              }
+            },
+            "required": [
+              "purpose"
+            ]
+          },
+          "then": {
+            "required": [
+              "binding"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "purpose": {
+                "const": "exception"
+              }
+            },
+            "required": [
+              "purpose"
+            ]
+          },
+          "then": {
+            "required": [
+              "binding",
+              "waiver_ids"
+            ],
+            "properties": {
+              "waiver_ids": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "decision_request_result": {
+      "$ref": "#/$defs/Decision"
+    },
+    "decision_get_params": {
+      "type": "object",
+      "properties": {
+        "decision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "decision_id"
+      ]
+    },
+    "decision_get_result": {
+      "$ref": "#/$defs/Decision"
+    },
+    "decision_resolve_params": {
+      "type": "object",
+      "properties": {
+        "decision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "answer": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "choice": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "answer",
+        "justification"
+      ]
+    },
+    "decision_resolve_result": {
+      "$ref": "#/$defs/Decision"
+    },
+    "decision_revoke_params": {
+      "type": "object",
+      "properties": {
+        "decision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "reason"
+      ]
+    },
+    "decision_revoke_result": {
+      "$ref": "#/$defs/Decision"
+    },
+    "delivery_request_params": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/Binding"
+        },
+        "decision_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "binding",
+        "decision_ids"
+      ]
+    },
+    "delivery_request_result": {
+      "$ref": "#/$defs/Delivery"
+    },
+    "delivery_cancel_params": {
+      "type": "object",
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "delivery_id",
+        "reason"
+      ]
+    },
+    "delivery_cancel_result": {
+      "$ref": "#/$defs/Delivery"
+    },
+    "delivery_get_params": {
+      "type": "object",
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "delivery_id"
+      ]
+    },
+    "delivery_get_result": {
+      "$ref": "#/$defs/Delivery"
+    },
+    "friction_record_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cause": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "observation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "repository",
+            "workspace"
+          ]
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        },
+        "cohort": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "cause",
+        "observation",
+        "audience",
+        "impact",
+        "cohort"
+      ]
+    },
+    "friction_record_result": {
+      "$ref": "#/$defs/Friction"
+    },
+    "friction_resolve_params": {
+      "type": "object",
+      "properties": {
+        "friction_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "addressed",
+            "confirmed",
+            "reopened"
+          ]
+        },
+        "improvement_objective_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "followup_evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "friction_id",
+        "state",
+        "improvement_objective_id",
+        "followup_evidence_ids"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "confirmed"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "followup_evidence_ids": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "friction_resolve_result": {
+      "$ref": "#/$defs/Friction"
+    },
+    "friction_get_params": {
+      "type": "object",
+      "properties": {
+        "friction_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "friction_id"
+      ]
+    },
+    "friction_get_result": {
+      "$ref": "#/$defs/Friction"
+    },
+    "artifact_put_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "data_base64": {
+          "type": "string",
+          "contentEncoding": "base64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "sha256",
+        "bytes",
+        "media_type",
+        "label",
+        "data_base64"
+      ]
+    },
+    "artifact_put_result": {
+      "$ref": "#/$defs/Artifact"
+    },
+    "artifact_begin_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "sha256",
+        "bytes",
+        "media_type",
+        "label"
+      ]
+    },
+    "artifact_begin_result": {
+      "type": "object",
+      "properties": {
+        "upload_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "put_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "upload_id",
+        "put_url",
+        "expires_at",
+        "headers"
+      ]
+    },
+    "artifact_complete_params": {
+      "type": "object",
+      "properties": {
+        "upload_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "upload_id"
+      ]
+    },
+    "artifact_complete_result": {
+      "$ref": "#/$defs/Artifact"
+    },
+    "artifact_get_params": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "artifact_id"
+      ]
+    },
+    "artifact_get_result": {
+      "$ref": "#/$defs/Artifact"
+    },
+    "artifact_revoke_params": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "reason"
+      ]
+    },
+    "artifact_revoke_result": {
+      "$ref": "#/$defs/Artifact"
+    },
+    "artifact_open_params": {
+      "type": "object",
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "artifact_id"
+      ]
+    },
+    "artifact_open_result": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "expires_at",
+        "sha256",
+        "bytes"
+      ]
+    },
+    "event_list_params": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "wait_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 25000
+        }
+      },
+      "additionalProperties": false
+    },
+    "event_list_result": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Event"
+          }
+        },
+        "next_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "has_more": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "events",
+        "next_cursor",
+        "has_more"
+      ]
+    },
+    "state_list_params": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "resource": {
+          "type": "string",
+          "enum": [
+            "objective",
+            "run",
+            "evidence",
+            "decision",
+            "delivery",
+            "artifact",
+            "friction"
+          ]
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "state_list_result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Summary"
+          }
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "next_cursor",
+        "snapshot_cursor"
+      ]
+    },
+    "run_plan_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnitSpec"
+          },
+          "minItems": 1,
+          "maxItems": 256
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "units",
+        "reason"
+      ]
+    },
+    "run_plan_result": {
+      "$ref": "#/$defs/Run"
+    },
+    "run_progress_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id"
+      ]
+    },
+    "run_progress_result": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/Progress"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "items",
+        "next_cursor",
+        "snapshot_cursor"
+      ]
+    },
+    "work_history_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "unit_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id"
+      ]
+    },
+    "work_history_result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Attempt"
+          }
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "next_cursor",
+        "snapshot_cursor"
+      ]
+    },
+    "usage_reconcile_params": {
+      "type": "object",
+      "properties": {
+        "work_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "provider_receipt": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work_id",
+        "generation",
+        "usage",
+        "provider_receipt"
+      ]
+    },
+    "usage_reconcile_result": {
+      "$ref": "#/$defs/Budget"
+    },
+    "friction_archive_params": {
+      "type": "object",
+      "properties": {
+        "friction_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "friction_id",
+        "archived",
+        "reason"
+      ]
+    },
+    "friction_archive_result": {
+      "$ref": "#/$defs/Friction"
+    },
+    "friction_observe_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cause": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cohort": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "eligible": {
+          "type": "boolean"
+        },
+        "observation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "repository",
+            "workspace"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "cause",
+        "cohort",
+        "eligible",
+        "observation",
+        "audience"
+      ]
+    },
+    "friction_observe_result": {
+      "type": "object",
+      "properties": {
+        "observation_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "recorded": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "run_id",
+        "recorded"
+      ]
+    },
+    "friction_groups_params": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "cause": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cohort": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "until": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "personal",
+            "repository",
+            "workspace"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "friction_groups_result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrictionGroup"
+          }
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "next_cursor",
+        "snapshot_cursor"
+      ]
+    },
+    "friction_list_params": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "cause": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "cohort": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "addressed",
+            "confirmed",
+            "reopened"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "friction_list_result": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Friction"
+          }
+        },
+        "next_cursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot_cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "next_cursor",
+        "snapshot_cursor"
+      ]
+    },
+    "run_input_params": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "profile",
+            "policy",
+            "lock"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "kind"
+      ]
+    },
+    "run_input_result": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "profile",
+            "policy",
+            "lock"
+          ]
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "data_base64": {
+          "type": "string",
+          "contentEncoding": "base64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "digest",
+        "media_type",
+        "data_base64"
+      ]
+    },
+    "delivery_evaluate_params": {
+      "type": "object",
+      "properties": {
+        "binding": {
+          "$ref": "#/$defs/Binding"
+        },
+        "decision_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "binding",
+        "decision_ids"
+      ]
+    },
+    "delivery_evaluate_result": {
+      "type": "object",
+      "properties": {
+        "eligible": {
+          "type": "boolean"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reason"
+          }
+        },
+        "required_checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CheckObligation"
+          }
+        },
+        "eligible_roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+          }
+        },
+        "run_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "policy_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "evaluated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "binding": {
+          "$ref": "#/$defs/Binding"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "eligible",
+        "reasons",
+        "required_checks",
+        "eligible_roles",
+        "run_version",
+        "policy_digest",
+        "evaluated_at",
+        "binding"
+      ]
+    },
+    "Request": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "contract.describe",
+            "objective.submit",
+            "objective.amend",
+            "objective.get",
+            "objective.list",
+            "run.start",
+            "run.get",
+            "run.pause",
+            "run.resume",
+            "run.cancel",
+            "run.candidate",
+            "work.claim",
+            "work.renew",
+            "work.finish",
+            "evidence.record",
+            "evidence.get",
+            "decision.request",
+            "decision.get",
+            "decision.resolve",
+            "decision.revoke",
+            "delivery.request",
+            "delivery.cancel",
+            "delivery.get",
+            "friction.record",
+            "friction.resolve",
+            "friction.get",
+            "artifact.put",
+            "artifact.begin",
+            "artifact.complete",
+            "artifact.get",
+            "artifact.revoke",
+            "artifact.open",
+            "event.list",
+            "state.list",
+            "run.plan",
+            "run.progress",
+            "work.history",
+            "usage.reconcile",
+            "friction.archive",
+            "friction.observe",
+            "friction.groups",
+            "friction.list",
+            "run.input",
+            "delivery.evaluate"
+          ]
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "params": {
+          "type": "object"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "request_id",
+        "method",
+        "scope",
+        "params"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "contract.describe"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/contract_describe_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.submit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/objective_submit_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.amend"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/objective_amend_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/objective_get_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/objective_list_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.start"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_start_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_get_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.pause"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_pause_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.resume"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_resume_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.cancel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_cancel_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.candidate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_candidate_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.claim"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/work_claim_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.renew"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/work_renew_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.finish"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/work_finish_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "evidence.record"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/evidence_record_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "evidence.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/evidence_get_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.request"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/decision_request_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/decision_get_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.resolve"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/decision_resolve_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.revoke"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/decision_revoke_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.request"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/delivery_request_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.cancel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/delivery_cancel_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/delivery_get_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.record"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/friction_record_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.resolve"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/friction_resolve_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/friction_get_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.put"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/artifact_put_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.begin"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/artifact_begin_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/artifact_complete_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/artifact_get_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.revoke"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/artifact_revoke_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.open"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/artifact_open_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "event.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/event_list_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "state.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/state_list_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.plan"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_plan_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.progress"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_progress_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.history"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/work_history_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "usage.reconcile"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/usage_reconcile_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.archive"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/friction_archive_params"
+              }
+            },
+            "required": [
+              "idempotency_key",
+              "expected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.observe"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/friction_observe_params"
+              }
+            },
+            "required": [
+              "idempotency_key"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.groups"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/friction_groups_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/friction_list_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.input"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/run_input_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.evaluate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/delivery_evaluate_params"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "idempotency_key"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Success": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "contract.describe",
+            "objective.submit",
+            "objective.amend",
+            "objective.get",
+            "objective.list",
+            "run.start",
+            "run.get",
+            "run.pause",
+            "run.resume",
+            "run.cancel",
+            "run.candidate",
+            "work.claim",
+            "work.renew",
+            "work.finish",
+            "evidence.record",
+            "evidence.get",
+            "decision.request",
+            "decision.get",
+            "decision.resolve",
+            "decision.revoke",
+            "delivery.request",
+            "delivery.cancel",
+            "delivery.get",
+            "friction.record",
+            "friction.resolve",
+            "friction.get",
+            "artifact.put",
+            "artifact.begin",
+            "artifact.complete",
+            "artifact.get",
+            "artifact.revoke",
+            "artifact.open",
+            "event.list",
+            "state.list",
+            "run.plan",
+            "run.progress",
+            "work.history",
+            "usage.reconcile",
+            "friction.archive",
+            "friction.observe",
+            "friction.groups",
+            "friction.list",
+            "run.input",
+            "delivery.evaluate"
+          ]
+        },
+        "result": {}
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "request_id",
+        "method",
+        "result"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "contract.describe"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/contract_describe_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.submit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/objective_submit_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.amend"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/objective_amend_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/objective_get_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "objective.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/objective_list_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.start"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_start_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_get_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.pause"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_pause_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.resume"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_resume_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.cancel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_cancel_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.candidate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_candidate_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.claim"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/work_claim_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.renew"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/work_renew_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.finish"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/work_finish_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "evidence.record"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/evidence_record_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "evidence.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/evidence_get_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.request"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/decision_request_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/decision_get_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.resolve"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/decision_resolve_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "decision.revoke"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/decision_revoke_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.request"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/delivery_request_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.cancel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/delivery_cancel_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/delivery_get_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.record"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/friction_record_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.resolve"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/friction_resolve_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/friction_get_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.put"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/artifact_put_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.begin"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/artifact_begin_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/artifact_complete_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/artifact_get_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.revoke"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/artifact_revoke_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "artifact.open"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/artifact_open_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "event.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/event_list_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "state.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/state_list_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.plan"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_plan_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.progress"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_progress_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "work.history"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/work_history_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "usage.reconcile"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/usage_reconcile_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.archive"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/friction_archive_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.observe"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/friction_observe_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.groups"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/friction_groups_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "friction.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/friction_list_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "run.input"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/run_input_result"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "delivery.evaluate"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/delivery_evaluate_result"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 2
+        },
+        "request_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "method": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "approval_required",
+                "artifact_gone",
+                "audience_denied",
+                "budget_unavailable",
+                "checkpoint_conflict",
+                "checks_pending",
+                "cursor_expired",
+                "dependency_pending",
+                "digest_mismatch",
+                "forbidden",
+                "grant_expired",
+                "invalid_request",
+                "invalid_state",
+                "key_reused",
+                "lease_lost",
+                "material_unavailable",
+                "not_found",
+                "object_mismatch",
+                "observation_conflict",
+                "policy_denied",
+                "rate_limited",
+                "receipt_mismatch",
+                "source_conflict",
+                "stale_subject",
+                "too_large",
+                "unauthenticated",
+                "unavailable",
+                "unsupported_method",
+                "unsupported_version",
+                "upload_expired",
+                "upload_incomplete",
+                "usage_conflict",
+                "version_conflict"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "retry_after_ms": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "current_version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "resource_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+            },
+            "field": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "message",
+            "retryable"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "request_id",
+        "method",
+        "error"
+      ]
+    }
+  },
+  "x-methods": {
+    "contract.describe": {
+      "params": {
+        "$ref": "#/$defs/contract_describe_params"
+      },
+      "result": {
+        "$ref": "#/$defs/contract_describe_result"
+      },
+      "capability": "contract.read",
+      "write": false,
+      "precondition": "Authenticated scope. Advertise the caller's effective capabilities and local limits.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "objective.submit": {
+      "params": {
+        "$ref": "#/$defs/objective_submit_params"
+      },
+      "result": {
+        "$ref": "#/$defs/objective_submit_result"
+      },
+      "capability": "objective.write",
+      "write": true,
+      "precondition": "Validate nonempty criteria and unique criterion IDs. A stable source event can produce one objective per scope.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "source_conflict"
+      ]
+    },
+    "objective.amend": {
+      "params": {
+        "$ref": "#/$defs/objective_amend_params"
+      },
+      "result": {
+        "$ref": "#/$defs/objective_amend_result"
+      },
+      "capability": "objective.write",
+      "write": true,
+      "precondition": "Compare the objective record version. Persist a new immutable objective revision. Prior runs retain their revision.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "source_conflict"
+      ]
+    },
+    "objective.get": {
+      "params": {
+        "$ref": "#/$defs/objective_get_params"
+      },
+      "result": {
+        "$ref": "#/$defs/objective_get_result"
+      },
+      "capability": "objective.read",
+      "write": false,
+      "precondition": "Optional objective_revision selects a historical specification.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "objective.list": {
+      "params": {
+        "$ref": "#/$defs/objective_list_params"
+      },
+      "result": {
+        "$ref": "#/$defs/objective_list_result"
+      },
+      "capability": "objective.read",
+      "write": false,
+      "precondition": "Stable snapshot ordered by objective ID. Cursor is bound to the query and reader.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "cursor_expired"
+      ]
+    },
+    "run.start": {
+      "params": {
+        "$ref": "#/$defs/run_start_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_start_result"
+      },
+      "capability": "run.start",
+      "write": true,
+      "precondition": "Compare the objective version. Pin the resolved base OID and effective configuration. Conditional assertions must match. Work starts after this transaction commits.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "stale_subject",
+        "dependency_pending",
+        "budget_unavailable"
+      ]
+    },
+    "run.get": {
+      "params": {
+        "$ref": "#/$defs/run_get_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_get_result"
+      },
+      "capability": "run.read",
+      "write": false,
+      "precondition": "Access to the run's source scope. When inspect_subject is supplied validate its ownership and return scoped material for that exact historical subject; the run projection itself remains current.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "run.pause": {
+      "params": {
+        "$ref": "#/$defs/run_pause_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_pause_result"
+      },
+      "capability": "run.control",
+      "write": true,
+      "precondition": "Active or queued run. Fence new write work and stop issuance.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "stale_subject"
+      ]
+    },
+    "run.resume": {
+      "params": {
+        "$ref": "#/$defs/run_resume_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_resume_result"
+      },
+      "capability": "run.control",
+      "write": true,
+      "precondition": "Paused run. Revalidate upstream policy and queue remaining work.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "stale_subject"
+      ]
+    },
+    "run.cancel": {
+      "params": {
+        "$ref": "#/$defs/run_cancel_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_cancel_result"
+      },
+      "capability": "run.control",
+      "write": true,
+      "precondition": "Nonterminal run. Fence work and request cancellation of pending external effects.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "stale_subject"
+      ]
+    },
+    "run.candidate": {
+      "params": {
+        "$ref": "#/$defs/run_candidate_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_candidate_result"
+      },
+      "capability": "run.candidate",
+      "write": true,
+      "precondition": "Current implement or investigate lease, correct repository and allowed branch. Candidate equal to base represents a no-change outcome. Verify submitted Git objects from an enrolled binding or finalized scoped artifact. Record immutable subject and available material atomically. An optional locator supplements the configured object store.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "lease_lost",
+        "stale_subject",
+        "material_unavailable",
+        "digest_mismatch",
+        "object_mismatch"
+      ]
+    },
+    "work.claim": {
+      "params": {
+        "$ref": "#/$defs/work_claim_params"
+      },
+      "result": {
+        "$ref": "#/$defs/work_claim_result"
+      },
+      "capability": "work.claim",
+      "write": true,
+      "precondition": "Intersection of enrolled worker grant, self-declared capabilities, allowed kinds and project policy. One live owner per work ID. Empty result is a successful poll. A replacement receives the latest visible, accepted checkpoint for that work unit and a subject locator when needed. Materialization must be authorized before starting remote verification.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "budget_unavailable"
+      ]
+    },
+    "work.renew": {
+      "params": {
+        "$ref": "#/$defs/work_renew_params"
+      },
+      "result": {
+        "$ref": "#/$defs/work_renew_result"
+      },
+      "capability": "work.execute",
+      "write": true,
+      "precondition": "The service clock must precede expiry and principal and generation must match. Store the optional validated checkpoint, meter usage and renew the live lease atomically. Sequence orders checkpoints within the generation.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "lease_lost",
+        "usage_conflict",
+        "checkpoint_conflict",
+        "material_unavailable",
+        "stale_subject"
+      ]
+    },
+    "work.finish": {
+      "params": {
+        "$ref": "#/$defs/work_finish_params"
+      },
+      "result": {
+        "$ref": "#/$defs/work_finish_result"
+      },
+      "capability": "work.execute",
+      "write": true,
+      "precondition": "Current owner and generation. A delivery receipt must match the effect and target. Service derives resulting state and reconciles ambiguous side effects.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "lease_lost",
+        "stale_subject",
+        "receipt_mismatch",
+        "usage_conflict"
+      ]
+    },
+    "evidence.record": {
+      "params": {
+        "$ref": "#/$defs/evidence_record_params"
+      },
+      "result": {
+        "$ref": "#/$defs/evidence_record_result"
+      },
+      "capability": "evidence.write",
+      "write": true,
+      "precondition": "Resolve subject and criterion. Derive issuer from authenticated verifier. A service worker must present its active lease. Accept historically bound evidence as historical only.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "lease_lost",
+        "digest_mismatch"
+      ]
+    },
+    "evidence.get": {
+      "params": {
+        "$ref": "#/$defs/evidence_get_params"
+      },
+      "result": {
+        "$ref": "#/$defs/evidence_get_result"
+      },
+      "capability": "evidence.read",
+      "write": false,
+      "precondition": "Read immutable observation and attribution.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "decision.request": {
+      "params": {
+        "$ref": "#/$defs/decision_request_params"
+      },
+      "result": {
+        "$ref": "#/$defs/decision_request_result"
+      },
+      "capability": "decision.request",
+      "write": true,
+      "precondition": "An action approval or exception binds the full subject, target and nominated evidence. Product decisions bind an explicit set of choices.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "stale_subject"
+      ]
+    },
+    "decision.get": {
+      "params": {
+        "$ref": "#/$defs/decision_get_params"
+      },
+      "result": {
+        "$ref": "#/$defs/decision_get_result"
+      },
+      "capability": "decision.read",
+      "write": false,
+      "precondition": "Read decision and exact binding.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "decision.resolve": {
+      "params": {
+        "$ref": "#/$defs/decision_resolve_params"
+      },
+      "result": {
+        "$ref": "#/$defs/decision_resolve_result"
+      },
+      "capability": "decision.resolve",
+      "write": true,
+      "precondition": "Compare decision version. Authenticate a permitted decision owner, verify separation of duties and a live, current binding. The product choice must be offered by the request.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "grant_expired",
+        "stale_subject"
+      ]
+    },
+    "decision.revoke": {
+      "params": {
+        "$ref": "#/$defs/decision_revoke_params"
+      },
+      "result": {
+        "$ref": "#/$defs/decision_revoke_result"
+      },
+      "capability": "decision.revoke",
+      "write": true,
+      "precondition": "Compare decision version. Revoke a live approval and cancel uncommitted deliveries dependent on it.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "grant_expired"
+      ]
+    },
+    "delivery.request": {
+      "params": {
+        "$ref": "#/$defs/delivery_request_params"
+      },
+      "result": {
+        "$ref": "#/$defs/delivery_request_result"
+      },
+      "capability": "delivery.request",
+      "write": true,
+      "precondition": "Compare run version and validate authority for the action/target, current subject, active decisions, evidence and delivery ceiling. Reserve canonical effect ID transactionally.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict",
+        "grant_expired",
+        "stale_subject",
+        "approval_required",
+        "checks_pending"
+      ]
+    },
+    "delivery.cancel": {
+      "params": {
+        "$ref": "#/$defs/delivery_cancel_params"
+      },
+      "result": {
+        "$ref": "#/$defs/delivery_cancel_result"
+      },
+      "capability": "delivery.cancel",
+      "write": true,
+      "precondition": "Compare delivery version. Cancel a pending reservation. A dispatched attempt enters reconciliation until provider state is observed.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict"
+      ]
+    },
+    "delivery.get": {
+      "params": {
+        "$ref": "#/$defs/delivery_get_params"
+      },
+      "result": {
+        "$ref": "#/$defs/delivery_get_result"
+      },
+      "capability": "delivery.read",
+      "write": false,
+      "precondition": "Returns committed external receipt or reconciliation status.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "friction.record": {
+      "params": {
+        "$ref": "#/$defs/friction_record_params"
+      },
+      "result": {
+        "$ref": "#/$defs/friction_record_result"
+      },
+      "capability": "friction.write",
+      "write": true,
+      "precondition": "Audience must be permitted for source material. Store cause and observation separately from evidence.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "audience_denied"
+      ]
+    },
+    "friction.resolve": {
+      "params": {
+        "$ref": "#/$defs/friction_resolve_params"
+      },
+      "result": {
+        "$ref": "#/$defs/friction_resolve_result"
+      },
+      "capability": "friction.write",
+      "write": true,
+      "precondition": "Compare friction version. Confirm requires at least one authorized later observation tied to the improvement.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict"
+      ]
+    },
+    "friction.get": {
+      "params": {
+        "$ref": "#/$defs/friction_get_params"
+      },
+      "result": {
+        "$ref": "#/$defs/friction_get_result"
+      },
+      "capability": "friction.read",
+      "write": false,
+      "precondition": "Enforce source scope and audience.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "artifact.put": {
+      "params": {
+        "$ref": "#/$defs/artifact_put_params"
+      },
+      "result": {
+        "$ref": "#/$defs/artifact_put_result"
+      },
+      "capability": "artifact.write",
+      "write": true,
+      "precondition": "Decode bytes, recompute digest and length, commit an immutable artifact. Up to the advertised inline limit.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "digest_mismatch",
+        "too_large"
+      ]
+    },
+    "artifact.begin": {
+      "params": {
+        "$ref": "#/$defs/artifact_begin_params"
+      },
+      "result": {
+        "$ref": "#/$defs/artifact_begin_result"
+      },
+      "capability": "artifact.write",
+      "write": true,
+      "precondition": "Reserve staging for the scoped run and declared digest, size and media type. Supply a one-operation upload URL.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "too_large"
+      ]
+    },
+    "artifact.complete": {
+      "params": {
+        "$ref": "#/$defs/artifact_complete_params"
+      },
+      "result": {
+        "$ref": "#/$defs/artifact_complete_result"
+      },
+      "capability": "artifact.write",
+      "write": true,
+      "precondition": "Same authorized uploader. Verify staged bytes and atomically finalize. No evidence can refer to an incomplete upload.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "digest_mismatch",
+        "upload_expired",
+        "upload_incomplete"
+      ]
+    },
+    "artifact.get": {
+      "params": {
+        "$ref": "#/$defs/artifact_get_params"
+      },
+      "result": {
+        "$ref": "#/$defs/artifact_get_result"
+      },
+      "capability": "artifact.read",
+      "write": false,
+      "precondition": "Return metadata and lifecycle even after bytes expire if record access persists.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "artifact.revoke": {
+      "params": {
+        "$ref": "#/$defs/artifact_revoke_params"
+      },
+      "result": {
+        "$ref": "#/$defs/artifact_revoke_result"
+      },
+      "capability": "artifact.revoke",
+      "write": true,
+      "precondition": "Compare artifact version. Disable all further reads of its bytes and invalidate affected delivery policies.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict"
+      ]
+    },
+    "artifact.open": {
+      "params": {
+        "$ref": "#/$defs/artifact_open_params"
+      },
+      "result": {
+        "$ref": "#/$defs/artifact_open_result"
+      },
+      "capability": "artifact.read",
+      "write": false,
+      "precondition": "Ready artifact with accessible bytes. Mint a restricted read handle. Treat handle as transient transport state.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "artifact_gone"
+      ]
+    },
+    "event.list": {
+      "params": {
+        "$ref": "#/$defs/event_list_params"
+      },
+      "result": {
+        "$ref": "#/$defs/event_list_result"
+      },
+      "capability": "event.read",
+      "write": false,
+      "precondition": "Ascending event order. Omit after to start at retained origin. Pass snapshot_cursor from state.list as after to tail an initial snapshot.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "cursor_expired"
+      ]
+    },
+    "state.list": {
+      "params": {
+        "$ref": "#/$defs/state_list_params"
+      },
+      "result": {
+        "$ref": "#/$defs/state_list_result"
+      },
+      "capability": "state.read",
+      "write": false,
+      "precondition": "Return a consistent index of all permitted records as of snapshot_cursor. Retrieve details with resource.get, then tail events.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "cursor_expired"
+      ]
+    },
+    "run.plan": {
+      "params": {
+        "$ref": "#/$defs/run_plan_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_plan_result"
+      },
+      "capability": "run.plan",
+      "write": true,
+      "precondition": "Compare run version and validate unique unit IDs, bound criteria, dependencies and acyclicity. Replace the unstarted plan, retaining active, completed and externally dispatched work identities and constraints. Owner may add units while independent work proceeds.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict"
+      ]
+    },
+    "run.progress": {
+      "params": {
+        "$ref": "#/$defs/run_progress_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_progress_result"
+      },
+      "capability": "run.read",
+      "write": false,
+      "precondition": "Page an authorized snapshot of the run's units with blocking decision IDs, owners and results.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "cursor_expired"
+      ]
+    },
+    "work.history": {
+      "params": {
+        "$ref": "#/$defs/work_history_params"
+      },
+      "result": {
+        "$ref": "#/$defs/work_history_result"
+      },
+      "capability": "run.read",
+      "write": false,
+      "precondition": "Page attempt history in creation order, including lost leases and cost attributed to each attempt. Include each attempt's last durably accepted checkpoint when visible.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "cursor_expired"
+      ]
+    },
+    "usage.reconcile": {
+      "params": {
+        "$ref": "#/$defs/usage_reconcile_params"
+      },
+      "result": {
+        "$ref": "#/$defs/usage_reconcile_result"
+      },
+      "capability": "usage.settle",
+      "write": true,
+      "precondition": "Trusted metering authority verifies a provider billing record for one historical attempt, including a lost lease. Authority to settle billing does not grant writes to the run, evidence or delivery.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "usage_conflict",
+        "receipt_mismatch"
+      ]
+    },
+    "friction.archive": {
+      "params": {
+        "$ref": "#/$defs/friction_archive_params"
+      },
+      "result": {
+        "$ref": "#/$defs/friction_archive_result"
+      },
+      "capability": "friction.write",
+      "write": true,
+      "precondition": "Compare friction version. Archive or restore the existing item, retaining cause, impact, decisions and complete history. Archiving changes queue visibility.",
+      "expected_version": true,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "version_conflict"
+      ]
+    },
+    "friction.observe": {
+      "params": {
+        "$ref": "#/$defs/friction_observe_params"
+      },
+      "result": {
+        "$ref": "#/$defs/friction_observe_result"
+      },
+      "capability": "friction.observe",
+      "write": true,
+      "precondition": "Record one opportunity verdict per run, cause, cohort and audience after the defined observation window. Concurrent inconsistent verdicts conflict. Emit an observable event; maintain the denominator even for eligible runs free of friction.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "key_reused",
+        "invalid_state",
+        "policy_denied",
+        "observation_conflict",
+        "audience_denied"
+      ]
+    },
+    "friction.groups": {
+      "params": {
+        "$ref": "#/$defs/friction_groups_params"
+      },
+      "result": {
+        "$ref": "#/$defs/friction_groups_result"
+      },
+      "capability": "friction.read",
+      "write": false,
+      "precondition": "Group visible records by cause and immutable cohort. Return opportunity coverage and distinct affected eligible runs for the same scope and interval.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "cursor_expired"
+      ]
+    },
+    "friction.list": {
+      "params": {
+        "$ref": "#/$defs/friction_list_params"
+      },
+      "result": {
+        "$ref": "#/$defs/friction_list_result"
+      },
+      "capability": "friction.read",
+      "write": false,
+      "precondition": "Filter visible friction records. The default queue excludes archived records. A group can be expanded by cause and cohort.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable",
+        "cursor_expired"
+      ]
+    },
+    "run.input": {
+      "params": {
+        "$ref": "#/$defs/run_input_params"
+      },
+      "result": {
+        "$ref": "#/$defs/run_input_result"
+      },
+      "capability": "run.input",
+      "write": false,
+      "precondition": "Read the canonical persisted bytes for an authorized run's selected input kind. Apply the input-specific read grant. The bytes hash to the run's pinned digest.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    },
+    "delivery.evaluate": {
+      "params": {
+        "$ref": "#/$defs/delivery_evaluate_params"
+      },
+      "result": {
+        "$ref": "#/$defs/delivery_evaluate_result"
+      },
+      "capability": "delivery.read",
+      "write": false,
+      "precondition": "Evaluate proposed delivery against authenticated caller authority, current policy and observed target using exactly the request-time evaluator. Return reasons for ineligibility to authorized readers. Generate zero effects, reservations, decisions or work.",
+      "expected_version": false,
+      "error_codes": [
+        "invalid_request",
+        "unsupported_version",
+        "unsupported_method",
+        "unauthenticated",
+        "forbidden",
+        "not_found",
+        "rate_limited",
+        "unavailable"
+      ]
+    }
+  }
+}

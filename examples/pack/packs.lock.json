@@ -1,0 +1,37 @@
+{
+  "packs": [
+    {
+      "exports": {
+        "cli-contract": {
+          "capabilities": [],
+          "path": "bindings/cli-contract/cli-contract.json"
+        }
+      },
+      "files": {
+        "bindings/cli-contract/cli-contract.json": "sha256:5e4d33c5b386ed0c80b150c5c5c779f87a3a90a6e580f990425ccecf1caf9501"
+      },
+      "id": "cli-bindings",
+      "revision": "sha256:87e51f8204298c3688f8bb93059125651da12ab003be20176069d88a2dce2b0e",
+      "source": "repo:.kiros/packs/cli-bindings"
+    },
+    {
+      "exports": {
+        "cli-contract": {
+          "capabilities": [
+            "workspace.read",
+            "workspace.write",
+            "check.run"
+          ],
+          "path": "playbooks/cli-contract.md"
+        }
+      },
+      "files": {
+        "playbooks/cli-contract.md": "sha256:307cc2c1968a86cbc3c475e06c37b03d0ef676723639c2c392cec2a4ec7b9265"
+      },
+      "id": "cli-contract",
+      "revision": "sha256:c5dc7dee7f2728451d4783ddbc3d40220079e4c298fe5bb2baa682055acb0610",
+      "source": "repo:.kiros/packs/cli-contract"
+    }
+  ],
+  "version": 2
+}

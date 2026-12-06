@@ -1,0 +1,10 @@
+/.venv/
+/build/
+/dist/*.whl
+/dist/*.tar.gz
+/*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

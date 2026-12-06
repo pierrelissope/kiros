@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "allowed_actions": [
+    "patch",
+    "pull_request",
+    "merge"
+  ],
+  "runtimes": [
+    "codex",
+    "claude"
+  ],
+  "rules": {
+    "release": {
+      "actions": [
+        "merge"
+      ],
+      "paths": [],
+      "checks": [
+        "unit"
+      ],
+      "approvals": 0,
+      "roles": [],
+      "distinct_from_author": false
+    }
+  },
+  "limits": {
+    "active_runs": 3,
+    "active_workers_per_run": 2,
+    "wall_seconds": 3600,
+    "repair_attempts": 2,
+    "cost_limit_microusd": 5000000
+  },
+  "evidence_max_age_seconds": 86400,
+  "approval_max_age_seconds": 14400
+}

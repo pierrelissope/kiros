@@ -1,0 +1,177 @@
+{
+  "path_cases": [
+    [
+      "reports/**",
+      "reports",
+      true
+    ],
+    [
+      "reports/**",
+      "reports/filter.ts",
+      true
+    ],
+    [
+      "**/reports/**",
+      "packages/ui/reports/filters.ts",
+      true
+    ],
+    [
+      "reports/*",
+      "reports/sub/file",
+      false
+    ],
+    [
+      "reports/?.ts",
+      "reports/a.ts",
+      true
+    ],
+    [
+      "reports/**",
+      "other/report.ts",
+      false
+    ],
+    [
+      "Reports/**",
+      "reports/a.ts",
+      false
+    ],
+    [
+      "**/.kiros/**",
+      ".kiros/profile.json",
+      true
+    ],
+    [
+      "**/*.ts",
+      "filter.ts",
+      true
+    ],
+    [
+      "**/*.ts",
+      "reports/a.tsx",
+      false
+    ]
+  ],
+  "requirements": [
+    {
+      "action": "merge",
+      "paths": [
+        "reports/a.ts"
+      ],
+      "rules": [
+        "delivery",
+        "reports"
+      ],
+      "checks": [
+        "reports-filter",
+        "unit"
+      ]
+    },
+    {
+      "action": "merge",
+      "paths": [
+        "docs/guide.md"
+      ],
+      "rules": [
+        "delivery"
+      ],
+      "checks": [
+        "unit"
+      ]
+    },
+    {
+      "action": "merge",
+      "paths": [
+        "docs/old.md",
+        "reports/new.md"
+      ],
+      "rules": [
+        "delivery",
+        "reports"
+      ],
+      "checks": [
+        "reports-filter",
+        "unit"
+      ]
+    },
+    {
+      "action": "merge",
+      "paths": [
+        "reports/old.md",
+        "docs/new.md"
+      ],
+      "rules": [
+        "delivery",
+        "reports"
+      ],
+      "checks": [
+        "reports-filter",
+        "unit"
+      ]
+    },
+    {
+      "action": "pull_request",
+      "paths": [
+        "reports/filter.ts"
+      ],
+      "rules": [],
+      "checks": []
+    }
+  ],
+  "before_after": [
+    [
+      "pass",
+      "pass",
+      "preserved"
+    ],
+    [
+      "pass",
+      "fail",
+      "regressed"
+    ],
+    [
+      "fail",
+      "fail",
+      "existing_failure"
+    ],
+    [
+      "fail",
+      "pass",
+      "repaired"
+    ],
+    [
+      "absent",
+      "fail",
+      "added_failure"
+    ],
+    [
+      "absent",
+      "pass",
+      "added_pass"
+    ],
+    [
+      "pass",
+      "absent",
+      "removed"
+    ],
+    [
+      "fail",
+      "absent",
+      "removed"
+    ],
+    [
+      "unknown",
+      "pass",
+      "unassessed"
+    ],
+    [
+      "pass",
+      "unknown",
+      "unassessed"
+    ],
+    [
+      "absent",
+      "absent",
+      "unassessed"
+    ]
+  ]
+}
