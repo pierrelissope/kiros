@@ -56,10 +56,16 @@ def card(client, run_id):
             "objective_revision": run["objective_revision"],
         },
     )
-    groups = {k: [] for k in ("artifact", "evidence", "delivery", "decision")}
-    for kind in groups:
+    subject = run.get("verify_subject") or (
+        operations.subject(run) if run["candidate"] else None
+    )
+    groups = {}
+    for kind in ("artifact", "evidence", "delivery", "decision"):
+        owner = subject["run_id"] if kind == "evidence" and subject else run_id
         groups[kind] = [
-            data for _, data in details(client, {"run_id": run_id, "resource": kind})
+            record
+            for _, record in details(client, {"run_id": owner, "resource": kind})
+            if kind != "evidence" or record["subject"] == subject
         ]
     return {"objective": objective, "run": run, **groups}
 
@@ -67,14 +73,14 @@ def card(client, run_id):
 def render_card(report):
     spec = report["objective"]["spec"]
     run = report["run"]
+    subject = run.get("verify_subject") or run
     lines = [
         spec["intent"],
         f"Run {run['run_id']} · {run['state']} · {run.get('playbook', '')}",
         f"Scope  {spec['scope']}",
-        f"Base   {run['base']}",
-        f"Head   {run.get('candidate') or 'pending'}",
+        f"Base   {subject['base']}",
+        f"Head   {subject.get('candidate') or 'pending'}",
     ]
-    subject = run.get("verify_subject") or run
     if run.get("outcome"):
         lines.append(run["outcome"].get("summary", ""))
     lines.extend(["", "Acceptance"])
@@ -83,8 +89,6 @@ def render_card(report):
             e
             for e in report["evidence"]
             if e["check"]["criterion_id"] == criterion["id"]
-            and e["subject"]["candidate"] == subject.get("candidate")
-            and e["subject"]["pins"] == subject["pins"]
         ]
         lines.append("  " + criterion["description"])
         if not checks:

@@ -12,12 +12,17 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    exe = parser.parse_args().binary.resolve()
+    parser.add_argument("--object-format", choices=("sha1", "sha256"), default="sha1")
+    args = parser.parse_args()
+    exe = args.binary.resolve()
     with tempfile.TemporaryDirectory(prefix="kiros-release-") as tmp:
         folder = Path(tmp).resolve()
         repo = folder / "reports"
         env = {**os.environ, "KIROS_HOME": str(folder / "state")}
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(
+            ["git", "init", "-q", "--object-format=" + args.object_format, str(repo)],
+            check=True,
+        )
         (repo / "report.py").write_text("print('before')\n")
         subprocess.run(["git", "-C", str(repo), "add", "report.py"], check=True)
         subprocess.run(

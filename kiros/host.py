@@ -2,7 +2,6 @@
 
 import hashlib
 import hmac
-import json
 import logging
 import sqlite3
 import threading
@@ -13,7 +12,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from . import artifacts
 from .core import WIRE_ID, Registry, RPCError
-from .paths import encode, read_json
+from .paths import encode, read_json, wire_json
 from .setup import endpoint, installed
 
 
@@ -231,7 +230,7 @@ class Service:
                     if self.command == "POST" and path == "/v2/rpc":
                         if self.headers.get_content_type() != "application/json":
                             raise RPCError("invalid_request", "Use application/json")
-                        req = json.loads(self.body(2**21))
+                        req = wire_json(self.body(2**21))
                         reg = app.authorize(
                             self.headers,
                             req.get("scope") if isinstance(req, dict) else None,

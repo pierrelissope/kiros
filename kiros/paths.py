@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -20,6 +21,35 @@ def encode(value):
     return (
         json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
     ).encode()
+
+
+def wire_json(data):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("A JSON field occurs more than once")
+            result[key] = value
+        return result
+
+    def invalid_constant(value):
+        raise ValueError("Expected a finite JSON number")
+
+    def finite_number(value):
+        result = float(value)
+        if not math.isfinite(result):
+            invalid_constant(value)
+        return result
+
+    try:
+        return json.loads(
+            data.decode("utf-8"),
+            object_pairs_hook=unique,
+            parse_constant=invalid_constant,
+            parse_float=finite_number,
+        )
+    except RecursionError as exc:
+        raise ValueError("JSON nesting exceeds the parser limit") from exc
 
 
 def read_json(path):

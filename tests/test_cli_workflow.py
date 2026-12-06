@@ -109,6 +109,25 @@ print("Updated report")""",
         self.assertEqual(completed["state"], "completed", completed)
         return run["run_id"]
 
+    def test_rpc_rejects_ambiguous_or_non_utf8_requests(self):
+        self.install()
+        for data in (
+            b'{"version":2,"version":2}',
+            b'{"value":NaN}',
+            b'{"value":1e9999}',
+            "{}".encode("utf-16"),
+        ):
+            with self.subTest(data=data):
+                reply = subprocess.run(
+                    [self.cli, "rpc"],
+                    cwd=self.repo,
+                    input=data,
+                    capture_output=True,
+                )
+                self.assertEqual(
+                    json.loads(reply.stdout)["error"]["code"], "invalid_request"
+                )
+
     def test_patch_replays_in_an_independent_clone_and_import_is_idempotent(self):
         self.install()
         run = self.ship()
@@ -141,6 +160,13 @@ print("Updated report")""",
         ]
         self.assertEqual(self.cmd(*args)["added"], 6)
         self.assertEqual(self.cmd(*args)["added"], 0)
+        history = self.cmd(
+            "registry", "history", "--source", "archive", "--objective", "old-1"
+        )
+        self.assertEqual(
+            [x["record"]["e"] for x in history["events"]][-2:],
+            ["friction", "result.recorded"],
+        )
         snapshot = self.directory / "registry.zip"
         self.cmd("registry", "export", str(snapshot))
         self.assertTrue(

@@ -84,11 +84,11 @@ A protected GitHub check can run in a separately enrolled verifier repository. P
 ## Recover, improve and extend
 
 - Use `kiros registry export backup.zip` at the authoritative host. Verify `registry restore backup.zip` in a fresh binding, then apply with `--apply`. A restored controller starts paused. Re-enroll operator-owned credentials and provider mappings before `registry resume`. A provider effect of uncertain outcome requires reconciliation. `registry maintain` reclaims eligible artifact bytes and leaves audit records.
-- Import an existing Objectives JSONL journal with `registry import-objectives FILE --source REGISTRY --objective LEGACY_ID`. Inspect the count and conflicts, then apply with `--apply`. Historical text is retained with its source and acquires no delivery authority.
+- Import an existing Objectives JSONL journal with `registry import-objectives FILE --source REGISTRY --objective LEGACY_ID`. Inspect the count and conflicts, then apply with `--apply`. Read the original event sequence with `registry history --source REGISTRY --objective LEGACY_ID`. Historical text is retained with its source and acquires no delivery authority.
 - Every wire method is callable as `kiros NOUN VERB --params @params.json`. Supply `--key KEY` for a replayable mutation and `--version N` where the wire schema requires a precondition. Independent clients can send one complete request to `kiros rpc`. The same receipt is available after a lost response. [Integration protocol](integration-contract.md)
 - An intake adapter can classify a conversation, request clarification or dispatch a structured objective. A friction group can become a separate improvement objective with a reviewed adoption decision. [Intake and promotion examples](../examples/intake/README.md)
 - A campaign holds independent child objectives and advances on their actual destination receipts. The evaluation commands compare paired trials and account for unknown cost and follow-up. [Runnable campaign and evaluation examples](../examples/campaign/README.md)
-- The protected registry, Git objects and provider ledger have one authoritative host per scope in this release. Multiple remote clients and workers can share it. The public release qualification still calls for live provider and organizational assurance trials. [Acceptance catalog](acceptance.md)
+- A SQLite installation has one authoritative host. PostgreSQL supports multiple active controllers over the same transactional registry and provider ledger. Provision matching protected files and Git objects on the hosts. Enroll a workspace pool to divide worker slots fairly across repositories. [PostgreSQL operations](postgresql.md) · [Workspace pools](workspace-pools.md)
 
 ## Installation qualification
 

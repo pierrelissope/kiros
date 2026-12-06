@@ -6,9 +6,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, adapters, campaigns, intake, operations, review, setup
+from . import __version__, adapters, campaigns, intake, operations, pool, review, setup
 from .core import RPCError, protocol
-from .paths import read_json, repository, state_root
+from .paths import read_json, repository, state_root, wire_json
 from .transport import Client
 
 
@@ -20,11 +20,13 @@ def arguments():
     parser = argparse.ArgumentParser(
         prog="kiros", description="Ship a verified change from any coding terminal."
     )
+    parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
 
     adapters.configure(commands)
     campaigns.configure(commands)
     review.configure(commands)
+    pool.configure(commands)
     intake.configure(commands)
 
     def group(name, help):
@@ -138,6 +140,7 @@ def arguments():
         "export",
         "restore",
         "import-objectives",
+        "history",
         "resume",
         "maintain",
         "link",
@@ -147,7 +150,7 @@ def arguments():
             p.add_argument("path", type=Path)
         if verb in ("restore", "import-objectives", "link"):
             p.add_argument("--apply", action="store_true")
-        if verb == "import-objectives":
+        if verb in {"import-objectives", "history"}:
             p.add_argument("--source", required=True)
             p.add_argument("--objective", required=True)
     for noun in sorted({m.split(".")[0] for m in protocol()["x-methods"]}):
@@ -184,6 +187,8 @@ def run(args):
             "profile": 2,
             "adapters": ["command", "codex", "claude"],
         }
+    if command == "pool":
+        return pool.run(args)
     if command == "serve":
         from .host import Service
 
@@ -237,6 +242,8 @@ def run(args):
 
         return administration.handle(repo, root, args)
     client = Client(repo, root)
+    if command == "material":
+        return pool.material(args, client)
     if command in {"review", "inbox", "decide"}:
         return review.run(args, client)
     if command == "environment":
@@ -264,7 +271,7 @@ def run(args):
         if len(body) > 2**21:
             return failure("too_large", "Payload exceeds the transfer limit")
         try:
-            request = json.loads(body)
+            request = wire_json(body)
         except (ValueError, UnicodeError):
             return failure("invalid_request", "Expected one UTF-8 JSON object")
         return client.send(request)

@@ -286,6 +286,8 @@ def import_journal(registry, path, source, legacy_id, apply):
                     "legacy_id": legacy_id,
                     "objective_id": identity,
                     "records": current["records"] | records,
+                    "event_order": list(current.get("event_order", current["records"]))
+                    + new,
                 },
             )
         return {
@@ -339,6 +341,19 @@ def handle(repo, root, args):
     if args.verb == "link":
         return relink(repo, root, args.path, args.apply)
     registry = local_registry(repo, root)
+    if args.verb == "history":
+        identity = digest(encode([args.source, args.objective]))[7:]
+        with registry.transaction() as ctx:
+            historical = ctx.get("legacy", identity)
+            return {
+                "source": args.source,
+                "legacy_id": args.objective,
+                "objective_id": historical["objective_id"],
+                "events": [
+                    {"source_key": key, "record": historical["records"][key]}
+                    for key in historical.get("event_order", historical["records"])
+                ],
+            }
     if args.verb == "maintain":
         from .artifacts import collect
 
