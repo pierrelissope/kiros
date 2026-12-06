@@ -227,7 +227,9 @@ def exercise(repo, root, name):
             "exercised": "executable version handshake",
             "model_session": "untested",
         }
-    check = profile["capabilities"].get(name.removeprefix("check."))
+    identifier = name.removeprefix("check.")
+    definition = profile["checks"].get(identifier, {})
+    check = profile["capabilities"].get(definition.get("driver", identifier))
     if not check:
         raise ValueError("No matching executable capability")
     with tempfile.TemporaryDirectory(prefix="kiros-doctor-") as temp:
@@ -243,6 +245,24 @@ def exercise(repo, root, name):
             str(repo),
             str(destination),
         )
+        if "black_box" in definition.get("oracle", {}):
+            from .worker import checked_sample
+
+            sample = checked_sample(
+                destination,
+                definition,
+                check,
+                lambda: None,
+                definition["timeout_seconds"],
+                mediated=True,
+            )
+            return {
+                "id": name,
+                "status": "ready" if sample["process"] == "pass" else "blocked",
+                "outcome": sample["process"],
+                "stdout": sample["log"],
+                "revision": git(destination, "rev-parse", "HEAD"),
+            }
         cwd = (
             destination if check["cwd"] == "." else contained(destination, check["cwd"])
         )

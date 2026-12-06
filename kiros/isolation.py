@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 
-def wrap(argv, checkout, cwd, procedures=None):
+def wrap(argv, checkout, cwd, procedures=None, *, read_only=False):
     root = Path(checkout).resolve()
     workdir = Path(cwd).resolve()
     workdir.relative_to(root)
@@ -47,6 +47,9 @@ def wrap(argv, checkout, cwd, procedures=None):
             for p in root.parents
         )
         read_pack = '(allow file-read* (subpath (param "PACK")))' if procedures else ""
+        workspace_write = (
+            '(allow file-write* (subpath (param "ROOT")))' if not read_only else ""
+        )
         profile = f"""(version 1)
 (deny default)
 (import "dyld-support.sb")
@@ -61,7 +64,8 @@ def wrap(argv, checkout, cwd, procedures=None):
   (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/bin")
   (subpath "/private/var/db/dyld") (subpath "/dev/fd")
   (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
-(allow file-write* (subpath (param "ROOT")) (literal "/dev/null"))
+{workspace_write}
+(allow file-write* (literal "/dev/null"))
 (deny file-write* (subpath (param "GIT")) (literal (param "ROOT")))
 """
         return [
@@ -103,7 +107,7 @@ def wrap(argv, checkout, cwd, procedures=None):
                 cmd.extend(["--ro-bind", directory, directory])
         cmd.extend(
             [
-                "--bind",
+                "--ro-bind" if read_only else "--bind",
                 str(root),
                 str(root),
                 "--ro-bind",

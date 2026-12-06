@@ -1,10 +1,14 @@
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from kiros import setup
 from kiros.check_observations import classify, sample, validate_oracle, verify_sources
-from kiros.paths import digest
+from kiros.paths import DATA, digest
+from kiros.worker import checked_sample
 
 
 class ProtectedCases(unittest.TestCase):
@@ -73,3 +77,88 @@ class ProtectedCases(unittest.TestCase):
                     validate_oracle(
                         path.parent, {**self.oracle, "sentinels": [sentinel]}
                     )
+
+
+class ShippedCLIOracle(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        pack = DATA / "examples/pack"
+        self.checkout = self.root / "external-project"
+        shutil.copytree(pack / "fixture", self.checkout)
+        shutil.copytree(pack / "packs", self.checkout / ".kiros/packs")
+        shutil.copyfile(
+            pack / "packs.lock.json", self.checkout / ".kiros/packs.lock.json"
+        )
+        self.profile = json.loads((pack / "profile.json").read_bytes())
+        self.definition = self.profile["checks"]["cli-contract"]
+        self.oracle = self.definition["oracle"]
+        subprocess.run(["git", "init", "-q", str(self.checkout)], check=True)
+
+    def capture(self):
+        return checked_sample(
+            self.checkout,
+            self.definition,
+            self.profile["capabilities"]["cli-contract"],
+            lambda: None,
+            10,
+            mediated=False,
+        )
+
+    def test_protected_ci_example_pins_the_registered_definition(self):
+        from kiros.evidence import definition_digest
+
+        self.profile["checks"]["cli-contract"]["required_producer"] = "protected_ci"
+        example = (
+            Path(__file__).resolve().parents[1]
+            / "examples/github-ci/enrollment.example.json"
+        )
+        entry = json.loads(example.read_bytes())["checks"]["cli-contract"]
+        self.assertEqual(
+            entry["definition_digest"], definition_digest(self.profile, "cli-contract")
+        )
+
+    def test_external_setup_pins_assertions_and_rejects_replaced_or_missing_source(
+        self,
+    ):
+        state = self.root / "registry"
+        plan = setup.plan(self.checkout, state, {"profile": self.profile}, adopt=True)
+        setup.apply(self.checkout, state, plan["plan"])
+        pinned = json.loads(setup.load_inputs(self.checkout, state)["profile"])[
+            "checks"
+        ]["cli-contract"]
+        self.assertEqual(self.definition, pinned)
+        assertions = self.checkout / self.oracle["black_box"]
+        assertions.write_text("{}")
+        self.assertEqual(self.capture()["process"], "unavailable")
+        with self.assertRaisesRegex(ValueError, "Protected check source differs"):
+            setup.plan(self.checkout, state, {"profile": self.profile}, adopt=True)
+        assertions.unlink()
+        self.assertEqual(self.capture()["process"], "unavailable")
+
+    def test_black_box_grades_the_product_and_preserves_original_tests(self):
+        base = self.capture()
+        self.assertEqual(base["cases"]["count-type"], ("fail", "row-type"))
+        self.assertEqual(base["cases"]["text-mode"], ("pass", None))
+        original = self.checkout / "test_report_contract.py"
+        self.assertIn("test_machine_output_has_integer_count", original.read_text())
+        original.write_text(
+            "import unittest\nclass Local(unittest.TestCase):\n def test_feedback(self): self.assertTrue(True)\n"
+        )
+        self.assertEqual(
+            classify(self.oracle, base, self.capture())[:3],
+            ("fail", "red", "preserved"),
+        )
+        product = self.checkout / "report.py"
+        fixed = product.read_text().replace("str(count)", "count")
+        product.write_text(fixed)
+        self.assertEqual(
+            classify(self.oracle, base, self.capture())[:3],
+            ("pass", "red", "preserved"),
+        )
+        product.write_text(fixed.replace("Rows: {count}", "Total: {count}"))
+        self.assertEqual(
+            classify(self.oracle, base, self.capture())[:3],
+            ("fail", "red", "regressed"),
+        )

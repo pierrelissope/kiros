@@ -13,7 +13,7 @@ class BuildResources(build_py):
         super().run()
         root = Path(__file__).resolve().parent
         target = Path(self.build_lib) / "kiros" / "_data"
-        for directory in ("contracts", "skills"):
+        for directory in ("contracts", "skills", "examples/pack"):
             shutil.copytree(
                 root / directory,
                 target / directory,

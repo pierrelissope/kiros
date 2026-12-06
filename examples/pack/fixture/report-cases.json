@@ -1,0 +1,11 @@
+{
+  "count-type": {
+    "args": ["--json"],
+    "expect": {"json_fields": {"row_count": 2}},
+    "original_failure": {"json_fields": {"row_count": "2"}}
+  },
+  "text-mode": {
+    "args": [],
+    "expect": {"stdout": "Rows: 2\n"}
+  }
+}

@@ -166,6 +166,11 @@
                   }
                 }
               },
+              "black_box": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
               "sources": {
                 "type": "object",
                 "minProperties": 1,

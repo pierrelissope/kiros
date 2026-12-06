@@ -17,7 +17,7 @@ mkdir -p "$demo_root/.kiros/packs"
 cp -R "$spec_root/examples/pack/packs/." "$demo_root/.kiros/packs/"
 cp "$spec_root/examples/pack/packs.lock.json" "$demo_root/.kiros/packs.lock.json"
 cp "$spec_root/examples/pack/profile.json" "$demo_root/.kiros/profile.json"
-cp "$spec_root/examples/pack/fixture/"*.py "$demo_root/"
+cp "$spec_root/examples/pack/fixture/"*.py "$spec_root/examples/pack/fixture/report-cases.json" "$demo_root/"
 cd "$demo_root"
 git init -q
 git add .
@@ -25,7 +25,7 @@ git -c user.name='Kiros Fixture' -c user.email='fixture@example.invalid' commit 
 python3 -B -m unittest -v test_report_contract
 ```
 
-The command exits 1. `test_machine_output_has_integer_count` observes a string where the client requires an integer. `test_default_output_stays_readable` passes. These observations distinguish the seeded bug from a missing Python interpreter or malformed JSON. The profile's `cli-contract` check invokes this same suite and requires an independent producer before publishing either a patch or draft PR.
+The command exits 1. `test_machine_output_has_integer_count` observes a string where the client requires an integer. `test_default_output_stays_readable` passes. These observations distinguish the seeded bug from a missing Python interpreter or malformed JSON. For publication, an independent Kiros supervisor runs the CLI twice and grades its actual output against the digest-pinned black-box case file. It records both the original type failure and the preserved text output. Editing the repository’s unit tests cannot change that verdict. [Protected assertions](../examples/pack/fixture/report-cases.json)
 
 1. Run `kiros setup plan --json` in the fixture. The plan reads the checked-in declarations, binds the repository, resolves the two pack sources and shows the remaining runtime and verifier prerequisites. Review the plan and run `kiros setup apply --plan <returned-digest> --json`. A missing verifier can leave setup complete with one unavailable check. The engine names that missing grant when showing the publication boundary.
 2. Enroll the verifier as described below. On a metered model supply a compatible provider that can honor the profile's finite cap. Run `kiros doctor --exercise cli-contract --json` in an authorized fixture. The result distinguishes a successfully invoked check whose assertions failed on this baseline from a driver that failed to start. Confirm that the protected definition includes the original two assertions and that the verifier can resolve the fixture's Git objects.

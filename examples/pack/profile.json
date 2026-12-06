@@ -8,10 +8,10 @@
     "cli-contract": {
       "argv": [
         "python3",
-        "-m",
-        "unittest",
-        "-v",
-        "test_report_contract"
+        "-I",
+        "-S",
+        "-B",
+        "report.py"
       ],
       "cwd": ".",
       "environment": "isolated",
@@ -23,7 +23,25 @@
       "can_waive": false,
       "driver": "cli-contract",
       "required_producer": "independent",
-      "timeout_seconds": 30
+      "timeout_seconds": 30,
+      "oracle": {
+        "format": "kiros.cases.v1",
+        "cases": [
+          "count-type",
+          "text-mode"
+        ],
+        "sentinels": [
+          "text-mode"
+        ],
+        "regression": {
+          "case_id": "count-type",
+          "failure_id": "row-type"
+        },
+        "black_box": "report-cases.json",
+        "sources": {
+          "report-cases.json": "sha256:8b55fa6aa31f78046612743fcc453c83919279e2b26d3548cd86f3f41a477246"
+        }
+      }
     }
   },
   "default_runtime": "codex",

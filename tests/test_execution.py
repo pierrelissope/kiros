@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from kiros import isolation, setup
 from kiros.core import Registry, RPCError
-from kiros.paths import DATA, digest, state_root
+from kiros.paths import DATA, state_root
 from kiros.worker import run_once
 
 
@@ -37,25 +37,6 @@ class ExecutionTests(unittest.TestCase):
         shutil.copy2(example / "packs.lock.json", config / "packs.lock.json")
         profile = json.loads((example / "profile.json").read_text())
         profile["limits"]["cost_limit_microusd"] = None
-        driver = self.repo / "check_cases.py"
-        driver.write_text("""
-import json, subprocess, sys
-def report(*argv):
-    return subprocess.check_output([sys.executable, 'report.py', *argv], text=True)
-count=json.loads(report('--json'))['row_count']
-cases=[{'id':'count-type','status':'pass' if type(count) is int else 'fail','failure_id':'row-type'},
-       {'id':'text-mode','status':'pass' if report().strip()=='Rows: 2' else 'fail'}]
-print(json.dumps({'format':'kiros.cases.v1','ready':True,'cases':cases}))
-sys.exit(int(any(c['status']=='fail' for c in cases)))
-""")
-        profile["capabilities"]["cli-contract"]["argv"] = ["python3", "check_cases.py"]
-        profile["checks"]["cli-contract"]["oracle"] = {
-            "format": "kiros.cases.v1",
-            "cases": ["count-type", "text-mode"],
-            "sentinels": ["text-mode"],
-            "regression": {"case_id": "count-type", "failure_id": "row-type"},
-            "sources": {"check_cases.py": digest(driver.read_bytes())},
-        }
         git(self.repo, "init", "-b", "main")
         git(self.repo, "config", "user.name", "Test")
         git(self.repo, "config", "user.email", "test@example.org")
@@ -139,7 +120,11 @@ sys.exit(int(any(c['status']=='fail' for c in cases)))
         check = self.rpc("evidence.get", {"evidence_id": outcome["evidence_ids"][0]})[
             "check"
         ]
-        self.assertEqual((check["baseline"], check["verdict"]), ("red", "pass"))
+        self.assertEqual(
+            (check["baseline"], check["verdict"], check["coverage"]),
+            ("red", "pass", "preserved"),
+        )
+        self.assertEqual(len(check["artifact_ids"]), 2)
         self.start(mode="verify", verify_subject=material["subject"])
         grants = {
             "principals": {

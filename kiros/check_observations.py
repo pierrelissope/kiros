@@ -2,7 +2,7 @@
 
 import json
 
-from .paths import contained, digest
+from .paths import contained, digest, wire_json
 
 
 def validate_oracle(root, oracle):
@@ -20,6 +20,8 @@ def validate_oracle(root, oracle):
             "The regression must name an enrolled case distinct from all positive sentinels"
         )
     verify_sources(root, oracle)
+    if "black_box" in oracle:
+        load_probes(root, oracle)
 
 
 def verify_sources(checkout, oracle):
@@ -27,6 +29,86 @@ def verify_sources(checkout, oracle):
     for name, expected in oracle["sources"].items():
         if digest(contained(checkout, name).read_bytes()) != expected:
             raise ValueError(f"Protected check source differs: {name}")
+
+
+def load_probes(checkout, oracle):
+    """Read the exact approved bytes once. Subject output is data for these assertions."""
+    path = oracle["black_box"]
+    if path not in oracle["sources"]:
+        raise ValueError("The black-box assertions require a pinned source.")
+    raw = contained(checkout, path).read_bytes()
+    if digest(raw) != oracle["sources"][path]:
+        raise ValueError("The black-box assertions differ from their enrolled digest.")
+    probes = wire_json(raw)
+    if not isinstance(probes, dict) or set(probes) != set(oracle["cases"]):
+        raise ValueError(
+            "The black-box assertions must cover exactly the enrolled cases."
+        )
+    regression = oracle.get("regression", {}).get("case_id")
+    for cid, probe in probes.items():
+        required = {"args", "expect"} | (
+            {"original_failure"} if cid == regression else set()
+        )
+        if not isinstance(probe, dict) or set(probe) != required:
+            raise ValueError("Invalid black-box case declaration: " + cid)
+        args = probe["args"]
+        if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+            raise ValueError("Black-box case arguments must be strings.")
+        for field in required - {"args"}:
+            match = probe[field]
+            if not isinstance(match, dict) or not (
+                (set(match) == {"stdout"} and isinstance(match["stdout"], str))
+                or (
+                    set(match) == {"json_fields"}
+                    and isinstance(match["json_fields"], dict)
+                    and match["json_fields"]
+                )
+            ):
+                raise ValueError("Expected a text or JSON-field assertion: " + cid)
+    return probes
+
+
+def matches_output(match, text):
+    if "stdout" in match:
+        return text == match["stdout"]
+    try:
+        actual = wire_json(text.encode())
+    except ValueError:
+        return False
+    return isinstance(actual, dict) and all(
+        key in actual
+        and json.dumps(actual[key], sort_keys=True) == json.dumps(value, sort_keys=True)
+        for key, value in match["json_fields"].items()
+    )
+
+
+def black_box_sample(checkout, oracle, observe):
+    probes = load_probes(checkout, oracle)
+    cases = []
+    for cid, probe in probes.items():
+        process, output = observe(probe["args"])
+        if process == "unavailable":
+            return sample(oracle, process, output)
+        passed = process == "pass" and matches_output(probe["expect"], output)
+        case = {
+            "id": cid,
+            "status": "pass" if passed else "fail",
+            "output": output[:512],
+        }
+        if (
+            process == "pass"
+            and not passed
+            and "original_failure" in probe
+            and matches_output(probe["original_failure"], output)
+        ):
+            case["failure_id"] = oracle["regression"]["failure_id"]
+        cases.append(case)
+    verdict = "pass" if all(case["status"] == "pass" for case in cases) else "fail"
+    return sample(
+        oracle,
+        verdict,
+        json.dumps({"format": "kiros.cases.v1", "ready": True, "cases": cases}),
+    )
 
 
 def sample(oracle, verdict, log):

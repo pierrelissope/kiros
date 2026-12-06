@@ -91,6 +91,11 @@ def check_adopter_example():
     lock = json.loads((root / "packs.lock.json").read_text())
     verify_schema("profile.schema.json", profile)
     verify_schema("pack-lock.schema.json", lock)
+    oracle = profile["checks"]["cli-contract"]["oracle"]
+    require(oracle["black_box"] in oracle["sources"], "missing external black-box assertion source")
+    for path, digest in oracle["sources"].items():
+        require("sha256:" + hashlib.sha256((root / "fixture" / path).read_bytes()).hexdigest() == digest,
+                f"external assertion drift: {path}")
     for pack in lock["packs"]:
         directory = root / "packs" / pack["id"]
         actual = {p.relative_to(directory).as_posix(): "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest()

@@ -189,7 +189,15 @@ def prepare(repo, checkout, run, work, rpc):
 
 
 def invoke(
-    argv, cwd, prompt, heartbeat, timeout, provider=None, sandbox=None, procedures=None
+    argv,
+    cwd,
+    prompt,
+    heartbeat,
+    timeout,
+    provider=None,
+    sandbox=None,
+    procedures=None,
+    black_box=False,
 ):
     allowed = {
         "PATH",
@@ -212,7 +220,9 @@ def invoke(
         )
     environment = {k: v for k, v in os.environ.items() if k in allowed}
     if sandbox is not None:
-        argv, environment = isolation.wrap(argv, sandbox, cwd, procedures=procedures)
+        argv, environment = isolation.wrap(
+            argv, sandbox, cwd, procedures=procedures, read_only=black_box
+        )
     heartbeat()
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as input_file:
         input_file.write(prompt.encode())
@@ -222,7 +232,7 @@ def invoke(
             cwd=cwd,
             stdin=input_file,
             stdout=output,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.DEVNULL if black_box else subprocess.STDOUT,
             start_new_session=True,
             env=environment,
         )
@@ -245,6 +255,8 @@ def invoke(
                 pass
             child.wait()
         size = output.seek(0, 2)
+        if black_box and size > 24000:
+            raise ValueError("The observed CLI output exceeds the bounded probe size.")
         output.seek(max(0, size - 24000))
         return child.returncode, output.read().decode(errors="replace")
 
@@ -273,7 +285,7 @@ def checks_for(work, profile):
             yield cid, check, profile["capabilities"][check["driver"]], mapped
 
 
-def test(checkout, driver, heartbeat, timeout, mediated=False):
+def test(checkout, driver, heartbeat, timeout, mediated=False, black_box=False):
     cwd = checkout if driver["cwd"] == "." else contained(checkout, driver["cwd"])
     try:
         code, log = invoke(
@@ -283,6 +295,7 @@ def test(checkout, driver, heartbeat, timeout, mediated=False):
             heartbeat,
             min(timeout, driver["timeout_seconds"]),
             sandbox=checkout if mediated else None,
+            black_box=black_box,
         )
         return ("pass" if code == 0 else "fail"), log
     except (OSError, TimeoutError) as error:
@@ -294,6 +307,25 @@ def checked_sample(checkout, check, driver, heartbeat, timeout, mediated):
     try:
         if oracle:
             check_observations.verify_sources(checkout, oracle)
+        if oracle and "black_box" in oracle:
+            deadline = time.monotonic() + min(timeout, check["timeout_seconds"])
+
+            def observe(flags):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError("The black-box check exhausted its time budget.")
+                return test(
+                    checkout,
+                    {**driver, "argv": [*driver["argv"], *flags]},
+                    heartbeat,
+                    remaining,
+                    mediated=mediated,
+                    black_box=True,
+                )
+
+            result = check_observations.black_box_sample(checkout, oracle, observe)
+            check_observations.verify_sources(checkout, oracle)
+            return result
         verdict, log = test(
             checkout,
             driver,

@@ -14,6 +14,10 @@ In the admission profile, attach an optional `oracle` object to the check. The p
 }
 ```
 
+For the shipped report example the supervisor owns both assertions. The optional `black_box` field names a JSON file in `sources`. Each enrolled case declares arguments and either exact `stdout` or selected typed `json_fields`. Only the regression case declares `original_failure` to identify its original output. Kiros reads and hashes this file, executes the enrolled CLI separately for each argument list, and compares its stdout in the supervisor. A supervised verifier gives the subprocess a read-only checkout. A nonzero process exit, the wrong JSON type, a different text response, oversized output or a changed assertion pin cannot produce a passing observation. The candidate's own test runner plays no part in this verdict. [Profile](../examples/pack/profile.json) · [Pinned case file](../examples/pack/fixture/report-cases.json)
+
+For an enrolled driver that supplies its own protected case inventory, the output contract follows.
+
 The driver emits a single UTF-8 JSON object on the captured output stream. It sets `ready` after successfully starting the relevant fixture. Each named case appears exactly once. It exits zero when all cases pass and nonzero when an assertion fails. A failed regression case supplies the stable failure ID distinguishing the expected failure from infrastructure or an unrelated product defect. The worker retains up to the last 24,000 output bytes per invocation. Keep the report inside that limit.
 
 ```json
