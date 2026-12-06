@@ -471,6 +471,9 @@
         },
         "checkpoint": {
           "$ref": "#/$defs/Checkpoint"
+        },
+        "material": {
+          "$ref": "#/$defs/Artifact"
         }
       },
       "additionalProperties": false,
@@ -2956,6 +2959,9 @@
         },
         "checkpoint": {
           "$ref": "#/$defs/CheckpointEntry"
+        },
+        "export_baseline": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false,

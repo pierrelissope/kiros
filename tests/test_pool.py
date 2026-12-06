@@ -227,9 +227,27 @@ class MultiRepositoryPool(unittest.TestCase):
     def test_scoped_hosted_clients_recover_from_one_unavailable_repository(self):
         import hashlib
 
+        from kiros import execution, git_material
         from kiros.host import Service
 
-        self.start("b")
+        pinned = self.start("b")
+        source = self.entries["b"]["checkout"]
+        replacement = git(
+            source,
+            "commit-tree",
+            git(source, "rev-parse", "HEAD^{tree}"),
+            "-m",
+            "New unrelated main",
+        )
+        git(source, "update-ref", "refs/heads/main", replacement)
+        git(source, "reflog", "expire", "--expire=now", "--all")
+        git(source, "gc", "--prune=now")
+        registry = self.clients["b"].registry
+        assert registry is not None
+        with registry.transaction() as ctx:
+            self.assertNotIn(
+                "baseline_artifact", execution.state(ctx, pinned["run_id"])
+            )
         entries = self.entries
         for rid in entries:
             entries[rid]["principal"] = "agent-" + rid
@@ -273,8 +291,19 @@ class MultiRepositoryPool(unittest.TestCase):
         remote = {}
         for rid, entry in entries.items():
             clone = self.directory / ("runner-" + rid)
-            git(self.directory, "clone", "-q", str(entry["checkout"]), str(clone))
-            root = state_root(clone)
+            git(
+                self.directory,
+                "clone",
+                "-q",
+                "--no-local",
+                "--single-branch",
+                str(entry["checkout"]),
+                str(clone),
+            )
+            root = self.directory / ("explicit-worker-state-" + rid)
+            self.assertFalse(state_root(clone).exists())
+            if rid == "b":
+                self.assertIsNone(git_material.oid(clone, pinned["base"]))
             plan = setup.plan(
                 clone,
                 root,
@@ -307,6 +336,15 @@ class MultiRepositoryPool(unittest.TestCase):
             [{"repository_id": "a", "code": "unauthenticated"}],
         )
         self.assertFalse(any(value in json.dumps(result) for value in env.values()))
+        with registry.transaction() as ctx:
+            run = ctx.get("run", pinned["run_id"])
+            self.assertEqual(
+                git(source, "rev-parse", run["candidate"] + "^"), pinned["base"]
+            )
+            artifact_id = execution.state(ctx, pinned["run_id"])["baseline_artifact"]
+            self.assertEqual(
+                ctx.get("artifact", artifact_id)["label"], "Admitted Git baseline"
+            )
 
     def test_baseline_survives_force_move_and_gc_until_explicit_eligible_release(self):
         from kiros import git_material

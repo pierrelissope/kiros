@@ -382,6 +382,19 @@ def meter(ctx, data, a, usage, final=False, provider=False):
 
 def renew(ctx, run, data, u, item, p):
     a = attempt_for(data, item["work_id"], item["lease"]["generation"])
+    result = {}
+    if p.get("export_baseline"):
+        if (
+            item["kind"] == "deliver"
+            or item.get("material", {}).get("state", "available") != "available"
+        ):
+            ctx.fail(
+                "material_unavailable",
+                "The required material is unavailable to this worker",
+            )
+        if item.get("subject"):
+            ctx.get("run", item["subject"]["run_id"])
+        result["material"] = git_material.export_baseline(ctx, run, data)
     if "usage" in p:
         meter(ctx, data, a, p["usage"])
     entry = p.get("checkpoint")
@@ -413,10 +426,11 @@ def renew(ctx, run, data, u, item, p):
                 "recorded_at": ctx.now,
                 "entry": entry,
             }
+        result["checkpoint"] = a["latest_checkpoint"]
     lease = data["leases"][item["unit_id"]]
     lease["expires_at"] = deadline(ctx)
     ex.save(ctx, run, data, "work.checkpointed" if entry else "work.renewed")
-    return {**lease, **({"checkpoint": a["latest_checkpoint"]} if entry else {})}
+    return {**lease, **result}
 
 
 def finish(ctx, run, data, u, item, p):

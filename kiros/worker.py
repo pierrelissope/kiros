@@ -58,12 +58,11 @@ def pinned_input(rpc, run, kind):
     return json.loads(raw)
 
 
-def procedure(repo, run, lock, destination):
+def procedure(repo, root, run, lock, destination):
     pack_id, export = run["playbook"].split("/", 1)
     packs = {p["id"]: p for p in lock["packs"]}
     source = packs[pack_id]
     path = source["exports"][export]["path"]
-    root = state_root(repo)
 
     def read(pack, relative):
         directory = pack_root(repo, root, pack["id"], run["pins"]["lock_digest"])
@@ -103,6 +102,21 @@ def procedure(repo, run, lock, destination):
     return raw.decode(), matches[0]
 
 
+def fetch_bundle(rpc, artifact_id, checksum, path):
+    handle = rpc("artifact.open", {"artifact_id": artifact_id})
+    transfer = getattr(rpc, "transfer", None)
+    if not transfer:
+        raise ValueError("This worker needs an authenticated artifact transfer adapter")
+    data = transfer(handle["url"], "GET")
+    if (
+        len(data) != handle["bytes"]
+        or digest(data) != checksum
+        or checksum != handle["sha256"]
+    ):
+        raise ValueError("Fetched Git material failed its digest check")
+    path.write_bytes(data)
+
+
 def prepare(repo, checkout, run, work, rpc):
     subprocess.run(
         [
@@ -127,40 +141,42 @@ def prepare(repo, checkout, run, work, rpc):
     wanted = work.get("subject", {}).get("candidate") or run["base"]
     if not git_material.oid(checkout, wanted):
         material = work.get("material", {}).get("locator", {})
-        if material.get("kind") == "git_bundle":
-            handle = rpc("artifact.open", {"artifact_id": material["artifact_id"]})
-            transfer = getattr(rpc, "transfer", None)
-            if transfer is None and handle["url"].startswith("kiros://"):
-                git(checkout, "fetch", "--no-tags", str(repo), wanted)
-                data = None
-            elif transfer:
-                data = transfer(handle["url"], "GET")
-            else:
-                raise ValueError(
-                    "This worker needs an authenticated artifact transfer adapter"
-                )
-            if data is not None:
-                if len(data) != handle["bytes"] or digest(data) != material["digest"]:
-                    raise ValueError(
-                        "Fetched candidate material failed its digest check"
-                    )
-                bundle = checkout.parent / "received.bundle"
-                bundle.write_bytes(data)
-                git(
-                    checkout,
-                    "fetch",
-                    "--no-tags",
-                    str(bundle),
-                    "refs/kiros/base:refs/kiros/base",
-                    "refs/kiros/candidate:refs/kiros/candidate",
-                )
-                if (
-                    git_material.oid(checkout, "refs/kiros/base") != run["base"]
-                    or git_material.oid(checkout, "refs/kiros/candidate") != wanted
-                ):
-                    raise ValueError("Fetched bundle advertises different commits")
+        bundle = checkout.parent / "received.bundle"
+        if material.get("kind") == "git_bundle" and getattr(rpc, "transfer", None):
+            fetch_bundle(rpc, material["artifact_id"], material["digest"], bundle)
+            git(
+                checkout,
+                "fetch",
+                "--no-tags",
+                str(bundle),
+                "refs/kiros/base:refs/kiros/base",
+                "refs/kiros/candidate:refs/kiros/candidate",
+            )
+            if (
+                git_material.oid(checkout, "refs/kiros/base") != run["base"]
+                or git_material.oid(checkout, "refs/kiros/candidate") != wanted
+            ):
+                raise ValueError("Fetched bundle advertises different commits")
         else:
-            git(checkout, "fetch", "--no-tags", str(repo), wanted)
+            git_material.git(
+                checkout, "fetch", "--no-tags", str(repo), wanted, check=False
+            )
+    if not git_material.oid(checkout, run["base"]):
+        proof = {k: work["lease"][k] for k in ("work_id", "generation", "lease_id")}
+        receipt = rpc(
+            "work.renew", {"lease": proof, "export_baseline": True}, key=key()
+        )
+        artifact = receipt["material"]
+        bundle = checkout.parent / "baseline.bundle"
+        fetch_bundle(rpc, artifact["artifact_id"], artifact["sha256"], bundle)
+        heads = git(checkout, "bundle", "list-heads", str(bundle)).split()
+        if (
+            len(heads) != 2
+            or heads[0] != run["base"]
+            or not heads[1].startswith("refs/kiros/retained/")
+        ):
+            raise ValueError("Exported bundle does not advertise the admitted baseline")
+        git(checkout, "fetch", "--no-tags", str(bundle), heads[1])
     if not git_material.oid(checkout, run["base"]) or not git_material.oid(
         checkout, wanted
     ):
@@ -234,14 +250,27 @@ def invoke(
 
 
 def checks_for(work, profile):
+    criteria = work.get("criterion_ids", [])
+    requested = set(work["capabilities"])
+    named_checks = requested.intersection(profile["checks"])
+    named_drivers = requested.difference(profile["checks"])
+    named_checks.update(
+        cid
+        for cid, check in profile["checks"].items()
+        if check["driver"] in named_drivers
+    )
     for cid, check in profile["checks"].items():
-        criteria = work.get("criterion_ids", [])
-        mapped = [criterion for criterion in criteria if criterion == cid]
-        if len(criteria) == 1 and (
-            cid in work["capabilities"] or check["driver"] in work["capabilities"]
+        if (
+            work["kind"] in ("review", "verify")
+            and named_checks
+            and cid not in named_checks
         ):
+            continue
+        mapped = [criterion for criterion in criteria if criterion == cid]
+        if len(criteria) == 1 and cid in named_checks:
             mapped = criteria
-        yield cid, check, profile["capabilities"][check["driver"]], mapped
+        if mapped or work["kind"] == "implement":
+            yield cid, check, profile["capabilities"][check["driver"]], mapped
 
 
 def test(checkout, driver, heartbeat, timeout, mediated=False):
@@ -279,15 +308,18 @@ def checked_sample(checkout, check, driver, heartbeat, timeout, mediated):
     return check_observations.sample(oracle, verdict, log)
 
 
-def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
+def run_once(
+    rpc, repository, runtime, argv=None, kinds=None, mediated=False, root=None
+):
     """Claim one non-delivery unit. rpc(method, params, key=None, version=None) returns the result."""
     repo = Path(repository).resolve()
+    root = state_root(repo) if root is None else Path(root).resolve()
     offered = ["runtime:" + runtime]
     if mediated:
         isolation.ensure_supported()
         offered.append("isolation:mediated")
     try:
-        installed = json.loads(load_inputs(repo, state_root(repo))["profile"])
+        installed = json.loads(load_inputs(repo, root)["profile"])
         offered.extend(installed["capabilities"])
         offered.extend(installed["checks"])
     except (FileNotFoundError, ValueError):
@@ -383,7 +415,10 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                 "objective_revision": run["objective_revision"],
             },
         )
-        profile = pinned_input(rpc, run, "profile")
+        check_source = (
+            work.get("subject", run) if work["kind"] in ("review", "verify") else run
+        )
+        profile = pinned_input(rpc, check_source, "profile")
         lock = pinned_input(rpc, run, "lock")
         if runtime != run["runtime"]:
             raise ValueError("Run resolved to a different runtime")
@@ -431,7 +466,7 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
         with tempfile.TemporaryDirectory(prefix="kiros-work-") as temp:
             checkout = Path(temp) / "checkout"
             procedures = Path(temp).resolve() / "procedures"
-            raw, binding = procedure(repo, run, lock, procedures)
+            raw, binding = procedure(repo, root, run, lock, procedures)
             origin = prepare(repo, checkout, run, work, rpc)
             timeout = run["limits"]["wall_seconds"]
             assigned = list(checks_for(work, profile))

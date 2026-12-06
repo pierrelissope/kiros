@@ -65,7 +65,13 @@ def start(client, root, objective_id, mode, target, runtime, verify, op_key, unp
         if saved["input"] != fingerprint:
             raise ValueError("This operation key belongs to a different start command")
         return client("run.start", saved["params"], op_key, saved["version"])
-    objective = client("objective.get", {"objective_id": objective_id})
+    origin = client("run.get", {"run_id": verify}) if verify else None
+    revision = {}
+    if origin:
+        if origin["objective_id"] != objective_id:
+            raise ValueError("The verification run belongs to another objective")
+        revision["objective_revision"] = origin["objective_revision"]
+    objective = client("objective.get", {"objective_id": objective_id, **revision})
     profile = json.loads(setup.load_inputs(None, root)["profile"])
     ceiling = objective["spec"]["delivery_ceiling"]
     params = {
@@ -78,8 +84,7 @@ def start(client, root, objective_id, mode, target, runtime, verify, op_key, unp
         if target
         else {"kind": "checkout", "id": client.scope["repository_id"]},
     }
-    if verify:
-        origin = client("run.get", {"run_id": verify})
+    if origin:
         params["verify_subject"] = subject(origin)
         params["mode"] = "verify"
     if unpriced:

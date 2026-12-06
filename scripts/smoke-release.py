@@ -24,7 +24,15 @@ def main():
             check=True,
         )
         (repo / "report.py").write_text("print('before')\n")
-        subprocess.run(["git", "-C", str(repo), "add", "report.py"], check=True)
+        (repo / "pyproject.toml").write_text("")
+        (repo / "tests").mkdir()
+        (repo / "tests/test_report.py").write_text(
+            "import subprocess, sys, unittest\n"
+            "class OutputTest(unittest.TestCase):\n"
+            "    def test_output(self):\n"
+            "        self.assertEqual(subprocess.check_output([sys.executable, 'report.py'], text=True), 'after\\n')\n"
+        )
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
         subprocess.run(
             [
                 "git",
@@ -85,6 +93,17 @@ p.write_text(p.read_text().replace("before","after"))""",
         )
         if actual["status"] != "completed":
             raise ValueError(actual)
+        outcome = run("run", "get", "--params", json.dumps({"run_id": run_id}))[
+            "outcome"
+        ]
+        artifacts = [
+            run("artifact", "get", "--params", json.dumps({"artifact_id": aid}))
+            for aid in outcome["artifact_ids"]
+        ]
+        check = next(a for a in artifacts if a["label"] == "Check python-tests")
+        log = folder / "test-output.txt"
+        run("artifact", "download", check["artifact_id"], "--output", str(log))
+        assert "Ran 1 test" in log.read_text() and "OK" in log.read_text()
         patch = folder / "result.patch"
         receipt = run("patch", run_id, "--output", str(patch))
         clone = folder / "consumer"
@@ -106,6 +125,7 @@ p.write_text(p.read_text().replace("before","after"))""",
                     "delivery": receipt["delivery_id"],
                     "state": receipt["state"],
                     "consumer_output": "after",
+                    "generic_check": "python-tests",
                 }
             )
         )

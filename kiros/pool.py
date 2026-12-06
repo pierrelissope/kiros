@@ -601,6 +601,7 @@ def once(spec, entries):
                 entry.get("argv"),
                 entry.get("kinds"),
                 mediated=entry.get("mediated", False),
+                root=entry["state_root"],
             )
         except (ValueError, RPCError, OSError) as exc:
             # Unknown writes keep their slot until expiry. Other eligible repositories may progress.

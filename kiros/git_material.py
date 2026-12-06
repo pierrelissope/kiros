@@ -193,6 +193,41 @@ def prefix(ctx, run_id):
     return "refs/kiros/retained/" + identity
 
 
+def export_baseline(ctx, run, data):
+    """Materialize only the admitted base and its reachable history on explicit demand."""
+    from . import artifacts
+
+    if "baseline_artifact" in data:
+        artifact = artifacts.get_artifact(ctx, data["baseline_artifact"])
+        if artifact["state"] != "ready":
+            ctx.fail(
+                "material_unavailable", "The baseline export is no longer available"
+            )
+        return artifact
+    ref = prefix(ctx, run["run_id"]) + "/base"
+    if data.get("released_at") or oid(ctx.repository, ref) != run["base"]:
+        ctx.fail("material_unavailable", "The admitted baseline is no longer retained")
+    with tempfile.TemporaryDirectory() as temp:
+        bundle = Path(temp) / "baseline.bundle"
+        result = git(ctx.repository, "bundle", "create", str(bundle), ref, check=False)
+        if result.returncode:
+            ctx.fail("material_unavailable", "Could not export the retained baseline")
+        if bundle.stat().st_size > artifacts.MAX_BYTES:
+            ctx.fail(
+                "material_unavailable",
+                "Baseline exceeds the artifact limit; provision the pinned commit in the worker checkout",
+            )
+        artifact = artifacts.store(
+            ctx,
+            run["run_id"],
+            bundle.read_bytes(),
+            "application/x-git-bundle",
+            "Admitted Git baseline",
+        )
+    data["baseline_artifact"] = artifact["artifact_id"]
+    return artifact
+
+
 def release(ctx, run_id, apply=False):
     from . import execution
 

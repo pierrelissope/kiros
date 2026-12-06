@@ -360,6 +360,10 @@ class Registry:
             while True:
                 with self.transaction(request) as ctx:
                     ctx.require(catalog[method]["capability"])
+                    if method == "work.renew" and request["params"].get(
+                        "export_baseline"
+                    ):
+                        ctx.require("artifact.read")
                     result = self.command(
                         ctx, method, request["params"], catalog[method]["write"]
                     )

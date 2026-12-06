@@ -63,11 +63,11 @@ sys.exit(int(any(c['status']=='fail' for c in cases)))
         git(self.repo, "commit", "-qm", "baseline")
         self.base = git(self.repo, "rev-parse", "HEAD")
         self.root = state_root(self.repo)
+        self.scope = {"workspace_id": "solo", "repository_id": "reports"}
         installation = setup.plan(
-            self.repo, self.root, {"profile": profile}, adopt=True
+            self.repo, self.root, {**self.scope, "profile": profile}, adopt=True
         )
         setup.apply(self.repo, self.root, installation["plan"])
-        self.scope = {"workspace_id": "solo", "repository_id": "reports"}
         self.registry = Registry(self.root, self.scope, repository=self.repo)
         self.rpc = self.client(self.registry)
         spec = {
@@ -233,6 +233,221 @@ sys.exit(int(any(c['status']=='fail' for c in cases)))
         next_claim = self.rpc("work.claim", request, key="reclaim")["work"]
         self.assertEqual(next_claim["resume_checkpoint"]["entry"], cp)
         self.assertEqual(next_claim["lease"]["generation"], 2)
+
+    def test_terminal_verifies_original_revision_and_check_after_reconfiguration(self):
+        from kiros import evidence
+
+        origin = self.start()
+        command = [
+            sys.executable,
+            "-c",
+            "from pathlib import Path;p=Path('report.py');p.write_text(p.read_text().replace('str(count)','count'))",
+        ]
+        result = run_once(self.rpc, self.repo, "codex", command)
+        self.assertEqual(result["status"], "completed", result)
+        origin = self.rpc("run.get", {"run_id": origin["run_id"]})
+        old_profile = json.loads(setup.load_inputs(self.repo, self.root)["profile"])
+        expected_digest = evidence.definition_digest(old_profile, "cli-contract")
+        # The current enrolled check deliberately fails. Historical evidence must come from the old driver.
+        old_profile["capabilities"]["cli-contract"]["argv"] = [
+            sys.executable,
+            "-c",
+            "raise SystemExit(92)",
+        ]
+        old_profile["checks"]["cli-contract"].pop("oracle", None)
+        plan = setup.plan(
+            self.repo, self.root, {**self.scope, "profile": old_profile}, adopt=True
+        )
+        setup.apply(self.repo, self.root, plan["plan"])
+        oid = origin["objective_id"]
+        old = self.rpc("objective.get", {"objective_id": oid})
+        self.rpc(
+            "objective.amend",
+            {
+                "objective_id": oid,
+                "spec": {
+                    **old["spec"],
+                    "criteria": [{"id": "new", "description": "A new acceptance goal"}],
+                },
+            },
+            key="amend",
+            version=old["version"],
+        )
+        binary = Path(sys.executable).parent / "kiros"
+        cli = [
+            str(binary),
+            "start",
+            oid,
+            "--verify",
+            origin["run_id"],
+            "--key",
+            "recheck",
+            "--allow-unpriced",
+        ]
+        verified = json.loads(subprocess.check_output(cli, cwd=self.repo))
+        self.assertEqual(
+            json.loads(subprocess.check_output(cli, cwd=self.repo)), verified
+        )
+        self.assertEqual(verified["objective_revision"], 1)
+        self.assertNotEqual(
+            verified["pins"]["profile_digest"], origin["pins"]["profile_digest"]
+        )
+        result = run_once(self.rpc, self.repo, "codex", kinds=["verify"])
+        self.assertEqual(result["status"], "completed", result)
+        records = [
+            self.rpc("evidence.get", {"evidence_id": eid})
+            for eid in result["evidence_ids"]
+        ]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["subject"], origin["material"]["subject"])
+        self.assertEqual(records[0]["check"]["definition_digest"], expected_digest)
+        self.assertEqual(records[0]["check"]["verdict"], "pass")
+
+    def test_unrelated_root_check_runs_on_implementation_and_is_excluded_from_named_verification(
+        self,
+    ):
+        profile = json.loads(setup.load_inputs(self.repo, self.root)["profile"])
+        profile["capabilities"]["lint"] = {
+            "argv": [sys.executable, "-c", "raise SystemExit(13)"],
+            "cwd": ".",
+            "timeout_seconds": 10,
+            "environment": "isolated",
+        }
+        profile["checks"]["lint"] = {
+            "driver": "lint",
+            "required_producer": "assigned",
+            "timeout_seconds": 10,
+            "can_waive": False,
+        }
+        plan = setup.plan(self.repo, self.root, {"profile": profile}, adopt=True)
+        setup.apply(self.repo, self.root, plan["plan"])
+        origin = self.start(limits={"cost_limit_microusd": None, "repair_attempts": 0})
+        implementation = run_once(
+            self.rpc,
+            self.repo,
+            "codex",
+            [
+                sys.executable,
+                "-c",
+                "from pathlib import Path;p=Path('report.py');p.write_text(p.read_text().replace('str(count)','count'))",
+            ],
+        )
+        self.assertEqual(implementation["status"], "failed", implementation)
+        self.assertIn("Check lint", implementation["summary"])
+        subject = self.rpc("run.get", {"run_id": origin["run_id"]})["material"][
+            "subject"
+        ]
+        verify = self.start(mode="verify", verify_subject=subject)
+        self.rpc(
+            "run.plan",
+            {
+                "run_id": verify["run_id"],
+                "reason": "Verify only the CLI contract",
+                "units": [
+                    {
+                        "unit_id": "cli-only",
+                        "kind": "verify",
+                        "title": "Verify contract",
+                        "depends_on": [],
+                        "criterion_ids": ["cli-contract"],
+                        "required_capabilities": ["cli-contract"],
+                    }
+                ],
+            },
+            key="plan",
+            version=verify["version"],
+        )
+        result = run_once(self.rpc, self.repo, "codex", kinds=["verify"])
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(len(result["evidence_ids"]), 1)
+        self.assertEqual(
+            self.rpc("evidence.get", {"evidence_id": result["evidence_ids"][0]})[
+                "check"
+            ]["check_id"],
+            "cli-contract",
+        )
+        with self.registry.transaction() as ctx:
+            labels = [
+                a["label"]
+                for a in ctx.records("artifact")
+                if a["run_id"] == verify["run_id"]
+            ]
+        self.assertNotIn("Check lint", labels)
+        # A criterion can share an unrelated check's name. An explicit check assignment wins.
+        from kiros.worker import checks_for
+
+        chosen = list(
+            checks_for(
+                {
+                    "kind": "review",
+                    "capabilities": ["cli-contract"],
+                    "criterion_ids": ["lint"],
+                },
+                profile,
+            )
+        )
+        self.assertEqual(
+            [(cid, criteria) for cid, _, _, criteria in chosen],
+            [("cli-contract", ["lint"])],
+        )
+
+    def test_on_demand_baseline_export_requires_scope_visibility_capability_and_live_lease(
+        self,
+    ):
+        run = self.start()
+        item = self.rpc(
+            "work.claim",
+            {"kinds": ["implement"], "capabilities": ["runtime:codex"]},
+            key="claim",
+        )["work"]
+        proof = {k: item["lease"][k] for k in ("work_id", "generation", "lease_id")}
+        export = {"lease": proof, "export_baseline": True}
+        grants = {"principals": {"local-owner": {"kinds": ["implement"]}}}
+        (self.root / "worker-grants.json").write_text(json.dumps(grants))
+        limited = self.client(
+            Registry(
+                self.root,
+                self.scope,
+                "local-owner",
+                {"work.execute"},
+                repository=self.repo,
+            )
+        )
+        with self.assertRaises(RPCError) as forbidden:
+            limited("work.renew", export, key="denied")
+        self.assertEqual(forbidden.exception.code, "forbidden")
+        with self.registry.transaction() as ctx:
+            self.assertFalse(ctx.records("artifact"))
+        with self.assertRaises(RPCError) as stale:
+            self.rpc(
+                "work.renew",
+                {**export, "lease": {**proof, "generation": 2}},
+                key="stale",
+            )
+        self.assertEqual(stale.exception.code, "lease_lost")
+        receipt = self.rpc("work.renew", export, key="create")
+        artifact_id = receipt["material"]["artifact_id"]
+        with self.assertRaises(RPCError) as lost_capability:
+            limited("work.renew", export, key="create")
+        self.assertEqual(lost_capability.exception.code, "forbidden")
+        self.assertEqual(
+            self.rpc("work.renew", export, key="reuse")["material"]["artifact_id"],
+            artifact_id,
+        )
+        with self.registry.transaction() as ctx:
+            self.assertEqual(len(ctx.records("artifact")), 1)
+            ctx.restrict("artifact", artifact_id, ["source-owner"])
+        with self.assertRaises(RPCError) as concealed:
+            self.rpc("work.renew", export, key="after-restriction")
+        self.assertEqual(concealed.exception.code, "not_found")
+        with self.assertRaises(RPCError) as replay:
+            self.rpc("work.renew", export, key="create")
+        self.assertEqual(replay.exception.code, "forbidden")
+        with self.registry.transaction() as ctx:
+            ctx.restrict("run", run["run_id"], ["source-owner"])
+        with self.assertRaises(RPCError) as hidden:
+            self.rpc("work.renew", export, key="hidden-run")
+        self.assertEqual(hidden.exception.code, "not_found")
 
     def test_plan_rejects_cycle_and_unknown_price(self):
         run = self.start(limits={"cost_limit_microusd": 500})
