@@ -292,6 +292,7 @@ CREATE TABLE IF NOT EXISTS registry_cursors (
  method TEXT, query TEXT, watermark INTEGER, items TEXT, expires REAL
 );
 CREATE INDEX IF NOT EXISTS registry_cursor_expiry ON registry_cursors(expires);
+CREATE INDEX IF NOT EXISTS registry_cursor_reader ON registry_cursors(workspace_id,repository_id,principal,method,watermark);
 CREATE UNIQUE INDEX IF NOT EXISTS event_cursor_position ON registry_cursors(
  workspace_id,repository_id,principal,grants,method,watermark
 ) WHERE method='event.list';

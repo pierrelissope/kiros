@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from kiros.core import Registry
 
@@ -197,6 +198,112 @@ class RegistryTests(unittest.TestCase):
             )
         )
         self.assertEqual(wrong["error"]["code"], "cursor_expired")
+
+    def test_snapshots_share_payload_and_bound_bytes_history_and_reader_scope(self):
+        from kiros import registry_views as views
+
+        first = self.objective("first")
+        viewer = Registry(self.root, self.scope, "other-reader", {"objective.read"})
+        theirs = self.call("objective.list", {}, registry=viewer)["snapshot_cursor"]
+        start = self.call("objective.list", {"limit": 1})
+        original = start["snapshot_cursor"]
+        with patch(
+            "kiros.core.Context.records",
+            side_effect=AssertionError("reloaded a stable inventory"),
+        ):
+            for limit in (1, 200, 1, 50):
+                self.assertEqual(
+                    self.call("objective.list", {"limit": limit})["snapshot_cursor"],
+                    original,
+                )
+        with self.registry.transaction() as ctx:
+            size, count = ctx.db.execute(
+                "SELECT SUM(length(CAST(items AS BLOB))),COUNT(*) FROM registry_cursors WHERE principal='local-owner'"
+            ).fetchone()
+            self.assertEqual(count, 1)
+        with patch.object(views, "MAX_SNAPSHOT_BYTES", size):
+            self.objective("second")
+            rejected = self.registry.rpc(self.request("objective.list", {}))
+            self.assertEqual(rejected["error"]["code"], "rate_limited")
+            page = self.call("objective.list", {"snapshot_cursor": original})
+            self.assertEqual(
+                [x["objective_id"] for x in page["items"]], [first["objective_id"]]
+            )
+        with (
+            patch.object(views, "MAX_QUERY_SNAPSHOTS", 2),
+            patch.object(views, "MAX_SNAPSHOTS", 3),
+        ):
+            previous = self.call("objective.list", {})["snapshot_cursor"]
+            self.objective("third")
+            self.call("objective.list", {})
+            expired = self.registry.rpc(
+                self.request("objective.list", {"snapshot_cursor": original})
+            )
+            self.assertEqual(expired["error"]["code"], "cursor_expired")
+            self.assertEqual(
+                len(
+                    self.call("objective.list", {"snapshot_cursor": previous})["items"]
+                ),
+                2,
+            )
+            for resource in ("objective", "run", "evidence", "artifact", "delivery"):
+                self.call("state.list", {"resource": resource})
+            with self.registry.transaction() as ctx:
+                self.assertEqual(
+                    ctx.db.execute(
+                        "SELECT COUNT(*) FROM registry_cursors WHERE principal='local-owner'"
+                    ).fetchone()[0],
+                    3,
+                )
+        self.assertEqual(
+            len(
+                self.call(
+                    "objective.list", {"snapshot_cursor": theirs}, registry=viewer
+                )["items"]
+            ),
+            1,
+        )
+
+        # Snapshot pressure never evicts a write receipt or creates a second objective.
+        self.assertEqual(self.objective("first"), first)
+
+    def test_event_cursor_quota_keeps_returned_page_and_snapshot_progress(self):
+        from kiros import registry_views as views
+
+        with patch.object(views, "MAX_EVENT_CURSORS", 3):
+            for i in range(5):
+                self.objective("ord-" + str(i))
+            first = self.call("event.list", {"limit": 2})
+            second = self.call(
+                "event.list", {"limit": 2, "after": first["next_cursor"]}
+            )
+            last = self.call("event.list", {"limit": 2, "after": second["next_cursor"]})
+            self.assertEqual(
+                len(first["events"] + second["events"] + last["events"]), 5
+            )
+            state = self.call("state.list", {"limit": 1})
+            replay = self.call("event.list", {"limit": 2})
+            for entry in replay["events"]:
+                resumed = self.call(
+                    "event.list", {"after": entry["cursor"], "limit": 1}
+                )
+                self.assertTrue(resumed["events"])
+            self.objective("tail")
+            self.assertEqual(
+                len(
+                    self.call("event.list", {"after": state["snapshot_cursor"]})[
+                        "events"
+                    ]
+                ),
+                1,
+            )
+            with self.registry.transaction() as ctx:
+                self.assertLessEqual(
+                    ctx.db.execute(
+                        "SELECT COUNT(*) FROM registry_cursors WHERE method='event.list'"
+                    ).fetchone()[0],
+                    3,
+                )
 
     def test_event_page_and_wait_release_the_transaction(self):
         for name in ("a", "b", "c"):

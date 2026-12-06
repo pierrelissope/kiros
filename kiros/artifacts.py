@@ -333,9 +333,12 @@ def _preserve_material(ctx, art):
 
 def collect(ctx, limit=100):
     """Expire bounded batches of content in this registry scope, retaining audit metadata."""
+    from .registry_views import expire
+
     ctx.require("registry.maintain")
     if not isinstance(limit, int) or not 1 <= limit <= 1000:
         raise ValueError("Maintenance batch must be between 1 and 1000.")
+    expire(ctx)
     expiry = sql_instant(ctx.db, json_field(ctx.db, "expires_at"))
     rows = ctx.db.execute(
         f"""SELECT kind,resource_id,document FROM resources WHERE workspace_id=? AND repository_id=?

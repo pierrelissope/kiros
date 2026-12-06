@@ -219,6 +219,40 @@ class PostgreSQLTests(PostgresProviderCases, PostgresPoolCases, unittest.TestCas
             )
             self.assertEqual(denial["error"]["code"], "cursor_expired")
 
+    def test_concurrent_replicas_share_snapshots_and_prune_one_reader(self):
+        from kiros import registry_views
+
+        replicas = [Registry(self.root, self.scope) for _ in range(4)]
+        barrier = threading.Barrier(len(replicas))
+
+        def page(index):
+            barrier.wait(timeout=10)
+            return replicas[index].rpc(
+                self.envelope("state.list", {"limit": index + 1})
+            )["result"]["snapshot_cursor"]
+
+        with ThreadPoolExecutor(len(replicas)) as pool:
+            tokens = list(pool.map(page, range(len(replicas))))
+        self.assertEqual(len(set(tokens)), 1)
+        actor = Registry(self.root, self.scope, "second", {"state.read", "event.read"})
+        theirs = actor.rpc(self.envelope("state.list", {}))["result"]["snapshot_cursor"]
+        with patch.object(registry_views, "MAX_SNAPSHOTS", 2):
+            for value in ("run", "evidence", "artifact"):
+                self.assertIn(
+                    "result",
+                    replicas[0].rpc(self.envelope("state.list", {"resource": value})),
+                )
+            old = replicas[1].rpc(
+                self.envelope("state.list", {"snapshot_cursor": tokens[0]})
+            )
+            self.assertEqual(old["error"]["code"], "cursor_expired")
+            self.assertEqual(
+                actor.rpc(self.envelope("event.list", {"after": theirs}))["result"][
+                    "events"
+                ],
+                [],
+            )
+
     def test_retention_uses_database_clock_and_revocation_invalidates_reader_cursor(
         self,
     ):

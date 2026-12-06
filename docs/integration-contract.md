@@ -163,6 +163,9 @@ A consumer rebuilding its view calls `state.list` to get an authorized, point-in
 
 `event.list` provides at-least-once, ordered changes within the selected scope, including a stable event ID, resource identity and version. Poll pages can be empty, return a valid next cursor and optionally wait up to the requested bound. Commit the consumer's local projection and cursor together. A cursor binds scope, principal, authorization epoch and query filters. A scope switch, expired retention or material visibility change requires rebuilding an authorized snapshot. Use `cursor_expired` for invalidated cursors and `forbidden` for lost scope access. Consumers replace obsolete projections on resnapshot, clear denied cached records and never infer global event counts from cursor strings.
 
+The reference registry budgets snapshots per workspace, repository and authenticated reader. Identical reads of one method, canonical filter, authorization epoch, data and event position reuse one immutable token, including single-page results. It retains up to four versions of each query, 32 snapshots total and 32 MiB of serialized snapshot payload per reader. A new snapshot can evict older ones early. An individually oversized query returns `rate_limited`; narrow the query or enumerate the `state.list` index and fetch individual records. A cursor within its retained snapshot continues to address the original data. Event positions have a separate budget of 512 cursors per reader. Every position returned on a page remains available at response time. On `cursor_expired`, start a fresh authorized snapshot and tail its watermark. The limits govern cursor storage; accepted events and operation receipts retain their own lifecycle.
+
+
 ## Four integrations that can ship independently
 
 | Builder | Required calls and durable state | Recovery and product behavior |

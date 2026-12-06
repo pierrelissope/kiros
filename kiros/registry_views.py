@@ -4,8 +4,14 @@ import hashlib
 import json
 
 from .core import PUBLIC_KINDS, canonical, protocol
+from .database import PgConnection
 
 RETENTION_SECONDS = 30 * 24 * 3600
+MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+MAX_SNAPSHOTS = 32
+MAX_QUERY_SNAPSHOTS = 4
+MAX_EVENT_CURSORS = 512
+READER = "workspace_id=? AND repository_id=? AND principal=?"
 
 
 def grants(ctx):
@@ -25,9 +31,10 @@ def watermark(ctx):
     ).fetchone()[0]
 
 
-def cursor(ctx, token):
+def cursor(ctx, token, *, metadata_only=False):
+    columns = "method,watermark" if metadata_only else "*"
     row = ctx.db.execute(
-        """SELECT * FROM registry_cursors WHERE token=? AND workspace_id=? AND repository_id=?
+        f"""SELECT {columns} FROM registry_cursors WHERE token=? AND workspace_id=? AND repository_id=?
            AND principal=? AND grants=? AND expires>?""",
         (token, *ctx.key, ctx.principal, grants(ctx), ctx.epoch),
     ).fetchone()
@@ -36,22 +43,15 @@ def cursor(ctx, token):
     return row
 
 
-def add_cursor(ctx, method, query, position, items=None):
-    membership = grants(ctx)
-    now = ctx.epoch
+def expire(ctx):
     ctx.db.execute(
         "DELETE FROM registry_cursors WHERE workspace_id=? AND repository_id=? AND expires<=?",
-        (*ctx.key, now),
+        (*ctx.key, ctx.epoch),
     )
-    if method == "event.list":
-        existing = ctx.db.execute(
-            """SELECT token FROM registry_cursors WHERE workspace_id=? AND repository_id=? AND principal=?
-               AND grants=? AND method='event.list' AND watermark=?""",
-            (*ctx.key, ctx.principal, membership, position),
-        ).fetchone()
-        if existing:
-            return existing[0]
-    token = ctx.id("view")
+
+
+def store_cursor(ctx, membership, method, query, position, payload=None):
+    token = ctx.id("view" if method == "event.list" else "snap")
     ctx.db.execute(
         "INSERT INTO registry_cursors VALUES (?,?,?,?,?,?,?,?,?,?)",
         (
@@ -62,21 +62,119 @@ def add_cursor(ctx, method, query, position, items=None):
             method,
             query,
             position,
-            canonical(items) if items is not None else None,
-            now + RETENTION_SECONDS,
+            payload,
+            ctx.epoch + RETENTION_SECONDS,
         ),
     )
     return token
 
 
-def page(ctx, items, params, **projection):
-    query = canonical(
+def save_snapshot(ctx, method, query, items):
+    expire(ctx)
+    reader = (*ctx.key, ctx.principal)
+    membership = grants(ctx)
+    position = watermark(ctx)
+    payload = canonical(items)
+    size = len(payload.encode())
+    if size > MAX_SNAPSHOT_BYTES:
+        ctx.fail(
+            "rate_limited",
+            "This snapshot exceeds the reader storage budget. Narrow the query.",
+        )
+    row = ctx.db.execute(
+        f"""SELECT token FROM registry_cursors WHERE {READER} AND grants=? AND method=? AND query=?
+            AND watermark=? AND items=? ORDER BY expires DESC,token LIMIT 1""",
+        (*reader, membership, method, query, position, payload),
+    ).fetchone()
+    existing = row[0] if row else None
+
+    # Reserve room for this snapshot, retaining recent history across all of this reader's queries.
+    bytes_sql = (
+        "octet_length(items)"
+        if isinstance(ctx.db, PgConnection)
+        else "length(CAST(items AS BLOB))"
+    )
+    rows = ctx.db.execute(
+        f"""SELECT token,method,query,{bytes_sql} FROM registry_cursors
+            WHERE {READER} AND method<>'event.list' ORDER BY expires DESC,token""",
+        reader,
+    )
+    keep: list[str] = []
+    counts = {(method, query): 1}
+    evicted = False
+    for token, old_method, old_query, stored in rows:
+        if token == existing:
+            continue
+        group = (old_method, old_query)
+        if (
+            len(keep) + 1 >= MAX_SNAPSHOTS
+            or counts.get(group, 0) >= MAX_QUERY_SNAPSHOTS
+            or stored + size > MAX_SNAPSHOT_BYTES
+        ):
+            evicted = True
+            continue
+        keep.append(token)
+        size += stored
+        counts[group] = counts.get(group, 0) + 1
+    if existing:
+        keep.append(existing)
+    if evicted:
+        trim(ctx, False, keep)
+    return existing or store_cursor(ctx, membership, method, query, position, payload)
+
+
+def trim(ctx, events_only, keep):
+    category = "method='event.list'" if events_only else "method<>'event.list'"
+    placeholders = ",".join("?" for _ in keep)
+    preserve = f" AND token NOT IN ({placeholders})" if keep else ""
+    ctx.db.execute(
+        f"DELETE FROM registry_cursors WHERE {READER} AND {category}{preserve}",
+        (*ctx.key, ctx.principal, *keep),
+    )
+
+
+def event_cursor(ctx, membership, position):
+    row = ctx.db.execute(
+        f"SELECT token FROM registry_cursors WHERE {READER} AND grants=? AND method='event.list' AND watermark=?",
+        (*ctx.key, ctx.principal, membership, position),
+    ).fetchone()
+    return row[0] if row else store_cursor(ctx, membership, "event.list", "", position)
+
+
+def filters(params):
+    return canonical(
         {
             k: v
             for k, v in params.items()
             if k not in {"limit", "cursor", "snapshot_cursor"}
         }
     )
+
+
+def cached_inventory_page(ctx, params):
+    """Objective and state inventories only change at a committed event or visibility transition."""
+    if "cursor" in params or "snapshot_cursor" in params:
+        return page(ctx, [], params)
+    row = ctx.db.execute(
+        f"""SELECT token FROM registry_cursors WHERE {READER} AND grants=? AND method=? AND query=? AND watermark=?
+            AND expires>? AND substr(token,1,5)='snap-' ORDER BY expires DESC,token LIMIT 1""",
+        (
+            *ctx.key,
+            ctx.principal,
+            grants(ctx),
+            ctx.request["method"],
+            filters(params),
+            watermark(ctx),
+            ctx.epoch,
+        ),
+    ).fetchone()
+    if row:
+        return page(ctx, [], {**params, "snapshot_cursor": row[0]})
+    return None
+
+
+def page(ctx, items, params, **projection):
+    query = filters(params)
     method = ctx.request["method"]
     offset = 0
     snapshot = params.get("snapshot_cursor")
@@ -94,11 +192,10 @@ def page(ctx, items, params, **projection):
         page_data = json.loads(row["items"])
         items, projection = page_data["items"], page_data["projection"]
     else:
-        snapshot = add_cursor(
+        snapshot = save_snapshot(
             ctx,
             method,
             query,
-            watermark(ctx),
             {"items": items, "projection": projection},
         )
     limit = params.get("limit", 50)
@@ -112,9 +209,11 @@ def page(ctx, items, params, **projection):
 
 
 def events(ctx, params):
+    expire(ctx)
+    membership = grants(ctx)
     after = 0
     if "after" in params:
-        after_row = cursor(ctx, params["after"])
+        after_row = cursor(ctx, params["after"], metadata_only=True)
         if after_row["method"] not in {"event.list", "state.list"}:
             ctx.fail(
                 "cursor_expired", "Resume from an event cursor or a state snapshot."
@@ -143,21 +242,27 @@ def events(ctx, params):
             position = seq
             continue
         if len(items) == limit:
+            has_more = True
             break
         position = seq
-        event["cursor"] = add_cursor(ctx, "event.list", "", seq)
+        event["cursor"] = event_cursor(ctx, membership, seq)
         items.append(event)
     else:
-        return {
-            "events": items,
-            "next_cursor": add_cursor(ctx, "event.list", "", position),
-            "has_more": False,
-        }
-    return {
-        "events": items,
-        "next_cursor": add_cursor(ctx, "event.list", "", position),
-        "has_more": True,
-    }
+        has_more = False
+    next_cursor = event_cursor(ctx, membership, position)
+    # Every cursor in this response must remain usable, even when replaying an older page.
+    keep = dict.fromkeys([next_cursor, *(item["cursor"] for item in items)])
+    recent = ctx.db.execute(
+        f"SELECT token FROM registry_cursors WHERE {READER} AND method='event.list' ORDER BY expires DESC,token LIMIT ?",
+        (*ctx.key, ctx.principal, MAX_EVENT_CURSORS + 1),
+    ).fetchall()
+    if len(recent) > MAX_EVENT_CURSORS:
+        for (token,) in recent:
+            if len(keep) >= MAX_EVENT_CURSORS:
+                break
+            keep[token] = None
+        trim(ctx, True, keep)
+    return {"events": items, "next_cursor": next_cursor, "has_more": has_more}
 
 
 def handle(ctx, method, params):
@@ -197,6 +302,9 @@ def handle(ctx, method, params):
         }
     if method == "event.list":
         return events(ctx, params)
+    cached = cached_inventory_page(ctx, params)
+    if cached is not None:
+        return cached
     records = []
     for kind in sorted(PUBLIC_KINDS):
         if params.get("resource", kind) != kind or not ctx.has(kind + ".read"):

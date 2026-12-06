@@ -30,6 +30,13 @@ Each registry transaction takes a transaction-scoped advisory lock for its works
 
 The delivery dispatcher reserves an effect in the registry before contacting a provider. The reference release provider serializes the previous-deployment comparison, content write and receipt inside a separate provider transaction. The forge adapter uses a durable target guard and records ambiguous sends for reconciliation. A restarted controller can read the original reservation and provider observation. Third-party adapters need durable provider lookup, idempotency and target preconditions to offer the same delivery guarantees. [Shipment and reconciliation](host-conformance.md)
 
+When upgrading a PostgreSQL schema initialized before snapshot quotas were introduced, the migration owner can build the reader lookup index on the live table. New installations include it. Quotas apply on both versions. [Reader and cursor budgets](integration-contract.md)
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS registry_cursor_reader
+ON kiros_v2.registry_cursors (workspace_id, repository_id, principal, method, watermark);
+```
+
 ## Back up and restore
 
 1. Quiesce ingress, workers, reconciliation and provider dispatch across the deployment. Drain in-flight operations, record per-repository watermarks, and identify any provider effects awaiting observation. Keep upstream writers fenced through the backup boundary.

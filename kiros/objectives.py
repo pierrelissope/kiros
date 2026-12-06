@@ -91,6 +91,11 @@ def handle(ctx, method, params):
             ctx, params["objective_id"], params.get("objective_revision")
         )
     if method == "objective.list":
+        from .registry_views import cached_inventory_page
+
+        cached = cached_inventory_page(ctx, params)
+        if cached is not None:
+            return cached
         return ctx.page(ctx.records("objective"), params)
     spec = params["spec"]
     source = spec.get("source")
