@@ -1,0 +1,71 @@
+{
+  "format": "kiros.route-binding.v1",
+  "source": {
+    "export": "perf-issue",
+    "pack": "pstack",
+    "path": "skills/poteto-mode/playbooks/perf-issue.md",
+    "revision": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
+    "sha256": "sha256:0eb3130e34798cdc0971eb1b3582856cb81023ccab0abeb64301458660be15a1"
+  },
+  "steps": [
+    {
+      "capabilities": [
+        "check.run"
+      ],
+      "fallback": "block",
+      "handler": "project.check",
+      "operation": "measure",
+      "result": "Repeatable baseline trace with units and workload.",
+      "step": "1"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "inspect",
+      "result": "Observed bottleneck and alternate causes.",
+      "step": "2"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "implement",
+      "result": "Candidate and comparable post-change trace.",
+      "step": "3"
+    },
+    {
+      "capabilities": [
+        "check.run"
+      ],
+      "fallback": "block",
+      "handler": "verifier",
+      "operation": "verify",
+      "result": "Quantified difference and preserved functional checks.",
+      "step": "4"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "report",
+      "result": "Measured sample, conditions and remaining uncertainty.",
+      "step": "5"
+    },
+    {
+      "capabilities": [],
+      "fallback": "authorized-stop",
+      "handler": "controller",
+      "operation": "propose-delivery",
+      "result": "Authorized effect or owner of the pending decision.",
+      "step": "6"
+    }
+  ],
+  "target": "portable"
+}

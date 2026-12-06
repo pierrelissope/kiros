@@ -1,0 +1,92 @@
+{
+  "format": "kiros.route-binding.v1",
+  "source": {
+    "export": "refactoring",
+    "pack": "pstack",
+    "path": "skills/poteto-mode/playbooks/refactoring.md",
+    "revision": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
+    "sha256": "sha256:f11ff3c3ff0ea09d3ce2db0a3c11be3a3c11c279c04b83324723d0e0f984755b"
+  },
+  "steps": [
+    {
+      "capabilities": [
+        "check.run"
+      ],
+      "fallback": "block",
+      "handler": "project.check",
+      "operation": "characterize",
+      "result": "Baseline behavior and callable regression check.",
+      "step": "1"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "model",
+      "result": "Domain invariant represented by the new structure.",
+      "step": "2"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "design",
+      "result": "Target call graph and migration of current callers.",
+      "step": "3"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "simplify",
+      "result": "Dead branches removed within the granted scope.",
+      "step": "4"
+    },
+    {
+      "capabilities": [
+        "workspace.read",
+        "workspace.write"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "implement",
+      "result": "Behavior-preserving candidate.",
+      "step": "5"
+    },
+    {
+      "capabilities": [
+        "check.run"
+      ],
+      "fallback": "block",
+      "handler": "verifier",
+      "operation": "verify",
+      "result": "Results of a baseline/candidate equivalence check.",
+      "step": "6"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "review",
+      "result": "Recorded decision on the change in complexity.",
+      "step": "7"
+    },
+    {
+      "capabilities": [],
+      "fallback": "authorized-stop",
+      "handler": "controller",
+      "operation": "propose-delivery",
+      "result": "Authorized patch or review receipt.",
+      "step": "8"
+    }
+  ],
+  "target": "portable"
+}

@@ -1,0 +1,93 @@
+{
+  "format": "kiros.route-binding.v1",
+  "source": {
+    "export": "eval",
+    "pack": "pstack",
+    "path": "skills/poteto-mode/playbooks/eval.md",
+    "revision": "ab87fbc2134ca71833bfb23e44ac4cb398960053",
+    "sha256": "sha256:196940939bf05151705705e333ef73e12beabe8c362f4a4593aa69fe6705cb9f"
+  },
+  "steps": [
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "preregister",
+      "result": "Paired tasks, negative control, fixed metrics and promotion rule.",
+      "step": "1"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "prepare",
+      "result": "Isolated, pinned control and variant inputs.",
+      "step": "2"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "frame",
+      "result": "Equivalent prompts and grading criteria.",
+      "step": "3"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "sample",
+      "result": "Repeated observations from both arms.",
+      "step": "4"
+    },
+    {
+      "capabilities": [
+        "check.run"
+      ],
+      "fallback": "block",
+      "handler": "verifier",
+      "operation": "verify",
+      "result": "Deterministic grades and separately attributed judgments.",
+      "step": "5"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "inspect",
+      "result": "Evidence of variant exposure and recorded dropouts.",
+      "step": "6"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "judge",
+      "result": "Decision with adverse cases and uncertainty.",
+      "step": "7"
+    },
+    {
+      "capabilities": [
+        "workspace.read"
+      ],
+      "fallback": "serial",
+      "handler": "runtime",
+      "operation": "report",
+      "result": "Results, provenance and owner of any adoption decision.",
+      "step": "8"
+    }
+  ],
+  "target": "portable"
+}

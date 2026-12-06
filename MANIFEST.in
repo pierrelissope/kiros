@@ -1,0 +1,6 @@
+recursive-include contracts *
+recursive-include skills *
+graft vendor/pstack
+graft vendor/cursor-team-kit
+graft examples/bindings
+global-exclude __pycache__ *.py[cod]
