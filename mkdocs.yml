@@ -21,7 +21,7 @@ theme:
     - content.action.edit
     - navigation.footer
     - navigation.sections
-    - navigation.tabs
+    - navigation.expand
     - navigation.path
     - navigation.top
     - search.highlight
