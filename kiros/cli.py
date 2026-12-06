@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, adapters, campaigns, intake, operations, setup
+from . import __version__, adapters, campaigns, intake, operations, review, setup
 from .core import RPCError, protocol
 from .paths import read_json, repository, state_root
 from .transport import Client
@@ -24,6 +24,7 @@ def arguments():
 
     adapters.configure(commands)
     campaigns.configure(commands)
+    review.configure(commands)
     intake.configure(commands)
 
     def group(name, help):
@@ -236,6 +237,8 @@ def run(args):
 
         return administration.handle(repo, root, args)
     client = Client(repo, root)
+    if command in {"review", "inbox", "decide"}:
+        return review.run(args, client)
     if command == "environment":
         from .providers import read_environment
 

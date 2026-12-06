@@ -36,12 +36,16 @@ kiros submit 'Clearing the report filter should restore the list' \
   --preserve 'Existing saved-filter URLs continue to work' --key filter-17
 kiros start OBJECTIVE_ID --runtime codex --allow-unpriced --key dispatch-filter-17
 kiros worker once --runtime codex
+kiros review RUN_ID
+kiros inbox
 kiros run get --params '{"run_id":"RUN_ID"}'
 kiros state list --params '{"run_id":"RUN_ID","resource":"evidence"}'
 kiros evidence get --params '{"evidence_id":"EVIDENCE_ID"}'
 kiros patch RUN_ID --preview
 kiros patch RUN_ID --output fix.patch
 ```
+
+The review card displays the admitted revision, expected and observed behavior, replay commands, available artifacts and provider receipts. Use `kiros inbox` to see the question, decision ID and version. Resolve it with `kiros decide ID --version N --answer approve --reason 'Observed the required outcome'` or pass `reject`. The rationale and scoped actor are recorded.
 
 A named criterion can be linked to a project check. A plain `--accept 'description'` gets a generated ID. For each policy obligation, review the check definition, producer and subject. A patch can carry unfinished work if the profile authorizes that stop. Require an assigned, independent or protected check in the action rules when publishing a patch must itself pass that check. The policy evaluator resolves the complete evidence set. Missing, stale, contradictory or revoked proof is visible before a guarded delivery. The optional case observation format preserves the expected failure and working control across revisions. [Case observations](check-observations.md)
 
@@ -75,11 +79,14 @@ Set up each client clone with `state: "hosted"`, the same workspace and reposito
 
 The installed profile is a snapshot. To apply an organization policy, put a schema-valid policy.json in the authority's private registry directory and review and apply a new setup plan. Candidate code cannot edit this registry input through its repository checkout. Manage trusted providers through providers.json in the private state directory. A GitHub draft needs explicit repository and branch mappings, scoped Git transport access and an authorized gh identity. Guarded merge also requires an enrolled exclusive target writer and matching provider protections. The controlled reference environment persists the exact bytes for each observed deployment. `kiros environment staging --output artifact.bin` retrieves its current release from the authority. A production destination can enroll its own compare, send and lookup implementation. [Adapter registration](extension-authoring.md)
 
+A protected GitHub check can run in a separately enrolled verifier repository. Prepare the scoped request with `github-ci prepare`, then import the completed GitHub Actions run. Kiros verifies the workflow, grading sources, checked-out revision, attempt and artifact before recording evidence. [Protected CI guide](protected-github-ci.md)
+
 ## Recover, improve and extend
 
 - Use `kiros registry export backup.zip` at the authoritative host. Verify `registry restore backup.zip` in a fresh binding, then apply with `--apply`. A restored controller starts paused. Re-enroll operator-owned credentials and provider mappings before `registry resume`. A provider effect of uncertain outcome requires reconciliation. `registry maintain` reclaims eligible artifact bytes and leaves audit records.
 - Import an existing Objectives JSONL journal with `registry import-objectives FILE --source REGISTRY --objective LEGACY_ID`. Inspect the count and conflicts, then apply with `--apply`. Historical text is retained with its source and acquires no delivery authority.
 - Every wire method is callable as `kiros NOUN VERB --params @params.json`. Supply `--key KEY` for a replayable mutation and `--version N` where the wire schema requires a precondition. Independent clients can send one complete request to `kiros rpc`. The same receipt is available after a lost response. [Integration protocol](integration-contract.md)
+- An intake adapter can classify a conversation, request clarification or dispatch a structured objective. A friction group can become a separate improvement objective with a reviewed adoption decision. [Intake and promotion examples](../examples/intake/README.md)
 - A campaign holds independent child objectives and advances on their actual destination receipts. The evaluation commands compare paired trials and account for unknown cost and follow-up. [Runnable campaign and evaluation examples](../examples/campaign/README.md)
 - The protected registry, Git objects and provider ledger have one authoritative host per scope in this release. Multiple remote clients and workers can share it. The public release qualification still calls for live provider and organizational assurance trials. [Acceptance catalog](acceptance.md)
 

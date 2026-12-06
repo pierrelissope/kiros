@@ -1,6 +1,8 @@
 """User-facing workflows over the public RPC operations."""
 
 import json
+import os
+import shutil
 import subprocess
 import tempfile
 import uuid
@@ -150,6 +152,43 @@ def patch(client, run_id, decision_ids, op_key, preview):
 
 def exercise(repo, root, name):
     profile = json.loads(setup.load_inputs(repo, root)["profile"])
+    if name.startswith("runtime."):
+        runtime = name.removeprefix("runtime.")
+        executable = shutil.which(runtime)
+        if (
+            runtime not in profile["runtimes"]
+            or runtime not in {"codex", "claude"}
+            or not executable
+        ):
+            return {
+                "id": name,
+                "status": "blocked",
+                "reason": "No installed built-in runtime executable for this profile",
+            }
+        with tempfile.TemporaryDirectory(prefix="kiros-runtime-") as directory:
+            result = subprocess.run(
+                [executable, "--version"],
+                cwd=directory,
+                env={
+                    "HOME": directory,
+                    "PATH": os.environ.get("PATH", ""),
+                    "XDG_CONFIG_HOME": directory,
+                    "CODEX_HOME": directory,
+                    "CLAUDE_CONFIG_DIR": directory,
+                },
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=20,
+            )
+        return {
+            "id": name,
+            "status": "ready" if result.returncode == 0 else "blocked",
+            "exit_code": result.returncode,
+            "version": result.stdout.strip(),
+            "exercised": "executable version handshake",
+            "model_session": "untested",
+        }
     check = profile["capabilities"].get(name.removeprefix("check."))
     if not check:
         raise ValueError("No matching executable capability")

@@ -116,6 +116,10 @@ print("Updated report")""",
         exported = self.directory / "fix.patch"
         shipped = self.cmd("patch", run, "--output", str(exported))
         self.assertEqual(shipped["state"], "succeeded")
+        report = self.cmd("review", run, "--json")
+        self.assertIn(
+            shipped["delivery_id"], [d["delivery_id"] for d in report["delivery"]]
+        )
         self.assertEqual(self.cmd("patch", run)["delivery_id"], shipped["delivery_id"])
         self.assertEqual((self.repo / "report.py").read_text(), "print('before')\n")
         clone = self.directory / "consumer"

@@ -2,5 +2,8 @@ recursive-include contracts *
 recursive-include skills *
 graft vendor/pstack
 graft vendor/cursor-team-kit
-graft examples/bindings
+graft examples
+graft docs
+graft scripts
+graft tests
 global-exclude __pycache__ *.py[cod]
