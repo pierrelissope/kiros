@@ -43,7 +43,7 @@ def public_claim(ctx, run, data, u, lease):
         item["subject"] = sub
         material = ex.state(ctx, sub["run_id"])["materials"].get(sub["candidate"])
         if material:
-            item["material"] = material
+            item["material"] = git_material.visible(ctx, material)
     checkpoints = [
         a["latest_checkpoint"]
         for a in data["attempts"]
@@ -70,8 +70,15 @@ def locate(ctx, work_id, rid=None):
 def active(ctx, proof, rid=None):
     run, data, u = locate(ctx, proof["work_id"], rid)
     lease = data["leases"].get(u["spec"]["unit_id"])
+    elapsed = (ex.moment(ctx.now) - ex.moment(run["created_at"])).total_seconds()
+    grant = enrollment(ctx)
+    revoked = "*" not in ctx.capabilities and u["spec"]["kind"] not in grant.get(
+        "kinds", []
+    )
     if (
-        not lease
+        revoked
+        or (u["spec"]["kind"] != "deliver" and elapsed >= run["limits"]["wall_seconds"])
+        or not lease
         or any(lease[k] != proof[k] for k in ("work_id", "lease_id", "generation"))
         or u["active_owner"] != ctx.principal
         or ex.moment(lease["expires_at"]) <= ex.moment(ctx.now)
@@ -111,6 +118,25 @@ def expire(ctx, run, data):
     return changed
 
 
+def unblock(ctx, run, data):
+    changed = False
+    for u in data["units"]:
+        ids = u["blocking_decision_ids"]
+        if u["state"] == "waiting" and ids:
+            decisions = [ctx.find("decision", did) for did in ids]
+            if all(
+                d
+                and d["state"] == "approved"
+                and ex.moment(d["expires_at"]) > ex.moment(ctx.now)
+                for d in decisions
+            ):
+                u.update(state="queued", blocking_decision_ids=[])
+                u.pop("wait_reason", None)
+                changed = True
+    if changed:
+        ex.save(ctx, run, data, "run.progressed")
+
+
 def enrollment(ctx):
     path = ctx.root / "worker-grants.json"
     grants = {}
@@ -140,6 +166,14 @@ def claim(ctx, p):
     quote = grants.get("reservation_microusd")
     if quote is not None and (type(quote) is not int or quote < 0):
         ctx.fail("invalid_state", "Invalid pricing enrollment")
+    # Admission limits include hidden work. Only a scoped yes/no is projected to this caller.
+    all_runs = [
+        json.loads(row[0])
+        for row in ctx.db.execute(
+            "SELECT document FROM resources WHERE workspace_id=? AND repository_id=? AND kind='run'",
+            ctx.key,
+        )
+    ]
     runs = sorted(ctx.records("run"), key=lambda r: (r["created_at"], r["run_id"]))
     for run in runs:
         data = ex.state(ctx, run["run_id"])
@@ -147,6 +181,7 @@ def claim(ctx, p):
             ex.save(ctx, run, data, "work.expired")
         if run["state"] in ("paused", "failed", "cancelled"):
             continue
+        unblock(ctx, run, data)
         limits = run["limits"]
         if runtime_filter and run["runtime"] not in runtime_filter:
             continue
@@ -159,7 +194,9 @@ def claim(ctx, p):
             continue
         if (
             run["state"] != "running"
-            and sum(other["state"] == "running" for other in runs)
+            and sum(
+                bool(ex.state(ctx, other["run_id"])["leases"]) for other in all_runs
+            )
             >= limits["active_runs"]
         ):
             continue
@@ -178,6 +215,14 @@ def claim(ctx, p):
             ):
                 continue
             if spec["kind"] != "deliver" and not dependencies_ready(ctx, run):
+                reason = "dependency_pending: the required merge commit is missing from the pinned baseline"
+                if run.get("reason") != reason:
+                    run["reason"] = reason
+                    ex.save(ctx, run, data, "work.blocked")
+                continue
+            if spec["kind"] in ("review", "verify") and not (
+                run["candidate"] or run.get("verify_subject")
+            ):
                 continue
             if u["attempts"] > limits["repair_attempts"]:
                 u.update(state="failed", wait_reason="Attempt limit reached")
@@ -186,11 +231,18 @@ def claim(ctx, p):
             cap = limits["cost_limit_microusd"]
             if cap is not None:
                 total = 0
-                for other in runs:
+                breached = False
+                for other in all_runs:
                     if other["objective_id"] == run["objective_id"]:
-                        b = ex.budget(other, ex.state(ctx, other["run_id"]))
+                        ledger = ex.state(ctx, other["run_id"])
+                        b = ex.budget(other, ledger)
                         total += b["consumed_microusd"] + b["reserved_microusd"]
-                if quote is None or total + quote > cap:
+                        breached |= (
+                            bool(ledger.get("overrun"))
+                            and other["pins"]["policy_digest"]
+                            == run["pins"]["policy_digest"]
+                        )
+                if quote is None or total + quote > cap or breached:
                     reason = "budget_unavailable: enroll an enforceably priced worker or adjust the authorized budget"
                     if run.get("reason") != reason:
                         run["reason"] = reason
@@ -221,6 +273,8 @@ def claim(ctx, p):
                 }
             )
             data["reservations"][f"{wid}/{gen}"] = quote or 0
+            if quote is not None:
+                data.setdefault("quoted", []).append(f"{wid}/{gen}")
             u.update(state="running", attempts=gen, active_owner=ctx.principal)
             run.pop("reason", None)
             ex.save(ctx, run, data, "work.claimed")
@@ -279,6 +333,11 @@ def meter(ctx, data, a, usage, final=False):
     data["reservations"][key] = max(
         0, a["reserved_microusd"] - (usage["cost_microusd"] or 0)
     )
+    if (
+        key in data.get("quoted", [])
+        and (usage["cost_microusd"] or 0) > a["reserved_microusd"]
+    ):
+        data["overrun"] = True
     if final and usage["basis"] == "metered":
         data["reservations"][key] = 0
 
@@ -334,10 +393,16 @@ def finish(ctx, run, data, u, item, p):
     for eid in evidence_ids:
         evidence = ctx.get("evidence", eid)
         sub = evidence["subject"]
-        if sub["run_id"] != run.get("verify_subject", {}).get("run_id", run["run_id"]):
+        expected = run.get("verify_subject") or git_material.subject(
+            run, run["candidate"]
+        )
+        if sub != expected:
             ctx.fail(
-                "stale_subject", "Evidence does not belong to this execution subject"
+                "stale_subject", "Evidence does not address the exact finishing subject"
             )
+    for did in p.get("blocking_decision_ids", []):
+        if ctx.get("decision", did)["run_id"] != run["run_id"]:
+            ctx.fail("not_found", "Decision is outside this run")
     if "findings" in p:
         findings = p["findings"]
         if not set(findings["evidence_ids"]) <= set(evidence_ids):
@@ -366,6 +431,16 @@ def finish(ctx, run, data, u, item, p):
         evidence_ids=evidence_ids,
         blocking_decision_ids=p.get("blocking_decision_ids", []),
     )
+    if (
+        s == "failed"
+        and item["kind"] in ("investigate", "implement")
+        and u["attempts"] <= run["limits"]["repair_attempts"]
+    ):
+        u["state"] = "queued"
+        run["reason"] = (
+            "Retry the failed unit within its admitted attempt budget: "
+            + p["summary"][:400]
+        )
     if s in ("blocked", "unknown"):
         u["wait_reason"] = p.get("wait_reason", p["summary"])
     data["last_summary"] = p["summary"]
@@ -390,9 +465,22 @@ def handle(ctx, method, p):
         a = attempt_for(data, p["work_id"], p["generation"])
         if not a:
             ctx.fail("not_found", "Unknown generation")
+        receipt = p["provider_receipt"]
+        invoice = {
+            "work_id": p["work_id"],
+            "generation": p["generation"],
+            "usage": p["usage"],
+        }
+        old = ctx.find("usage-invoice", receipt)
+        if old is not None and old != invoice:
+            ctx.fail(
+                "usage_conflict",
+                "Provider receipt already settles another usage observation",
+            )
         meter(ctx, data, a, p["usage"], final=True)
+        ctx.put("usage-invoice", receipt, invoice)
         ex.save(ctx, run, data, "usage.reconciled")
-        return ex.budget(run, data)
+        return ex.budget(run, data, ctx)
     run, data, u, item = active(ctx, p["lease"])
     if method == "work.renew":
         return renew(ctx, run, data, u, item, p)

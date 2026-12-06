@@ -3,6 +3,8 @@
 import os
 import platform
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -14,7 +16,7 @@ def wrap(argv, checkout, cwd):
         raise ValueError(
             "Mediation requires a private checkout with its own Git metadata"
         )
-    raw = shutil.which(argv[0]) if not os.path.isabs(argv[0]) else argv[0]
+    raw = str(workdir / argv[0]) if "/" in argv[0] else shutil.which(argv[0])
     if raw is None:
         raise ValueError("Worker executable is unavailable: " + argv[0])
     executable = str(Path(raw).resolve())
@@ -116,3 +118,19 @@ def wrap(argv, checkout, cwd):
             "Select an executable in the isolated system toolchain or checkout"
         )
     raise ValueError("This host has no supported mediated runner")
+
+
+def ensure_supported():
+    """Exercise namespace creation, the chosen dynamic loader and the writable path before admission."""
+    with tempfile.TemporaryDirectory(prefix="kiros-sandbox-check-") as temp:
+        probe = Path(temp)
+        (probe / ".git").mkdir()
+        command, env = wrap(["/bin/sh", "-c", "echo ready > ready"], probe, probe)
+        process = subprocess.run(
+            command, check=False, env=env, cwd=probe, capture_output=True, timeout=10
+        )
+        if process.returncode or not (probe / "ready").is_file():
+            detail = process.stderr.decode(errors="replace").strip()[:300]
+            raise ValueError(
+                f"Kernel mediation unavailable (exit {process.returncode}): {detail}"
+            )

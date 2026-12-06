@@ -2,7 +2,6 @@
 
 import json
 import platform
-import shutil
 import socket
 import sys
 import tempfile
@@ -10,13 +9,17 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kiros.worker import invoke
+from kiros import isolation
+from kiros.worker import invoke, run_once
 
 
 class MediatedCommands(unittest.TestCase):
     def test_workspace_is_writable_but_host_git_metadata_and_network_are_denied(self):
-        if platform.system() == "Linux" and not shutil.which("bwrap"):
-            self.skipTest("bubblewrap is unavailable")
+        if platform.system() == "Linux":
+            try:
+                isolation.ensure_supported()
+            except ValueError as error:
+                self.skipTest(str(error))
         if platform.system() not in ("Linux", "Darwin"):
             self.skipTest("no kernel mediation adapter on this platform")
         with tempfile.TemporaryDirectory() as temp, socket.socket() as listener:
@@ -87,4 +90,31 @@ print(json.dumps([host_read,host_write,link_write,metadata_write,network,child.r
                     lambda: None,
                     2,
                     sandbox=root,
+                )
+
+    @unittest.skipUnless(platform.system() == "Linux", "Linux namespace admission")
+    def test_linux_worker_rejects_missing_or_denied_namespace_before_claim(self):
+        try:
+            isolation.ensure_supported()
+        except ValueError as error:
+            with self.assertRaises(ValueError):
+                run_once(
+                    lambda *a, **k: self.fail("unavailable host claimed work"),
+                    Path.cwd(),
+                    "codex",
+                    kinds=["verify"],
+                    mediated=True,
+                )
+            self.assertTrue(str(error))
+        else:
+            with (
+                patch("kiros.isolation.shutil.which", return_value=None),
+                self.assertRaises(ValueError),
+            ):
+                run_once(
+                    lambda *a, **k: self.fail("unavailable host claimed work"),
+                    Path.cwd(),
+                    "codex",
+                    kinds=["verify"],
+                    mediated=True,
                 )

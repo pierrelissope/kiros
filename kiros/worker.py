@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import git_material, isolation
+from . import check_observations, git_material, isolation
 from .core import RPCError
 from .evidence import definition_digest
 from .paths import contained, digest, state_root
@@ -248,11 +248,31 @@ def test(checkout, driver, heartbeat, timeout, mediated=False):
         return "unavailable", str(error)
 
 
+def checked_sample(checkout, check, driver, heartbeat, timeout, mediated):
+    oracle = check.get("oracle")
+    try:
+        if oracle:
+            check_observations.verify_sources(checkout, oracle)
+        verdict, log = test(
+            checkout,
+            driver,
+            heartbeat,
+            min(timeout, check["timeout_seconds"]),
+            mediated=mediated,
+        )
+        if oracle:
+            check_observations.verify_sources(checkout, oracle)
+    except (OSError, ValueError) as error:
+        verdict, log = "unavailable", str(error)
+    return check_observations.sample(oracle, verdict, log)
+
+
 def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
     """Claim one non-delivery unit. rpc(method, params, key=None, version=None) returns the result."""
     repo = Path(repository).resolve()
     offered = ["runtime:" + runtime]
     if mediated:
+        isolation.ensure_supported()
         offered.append("isolation:mediated")
     try:
         installed = json.loads(load_inputs(repo, state_root(repo))["profile"])
@@ -354,27 +374,30 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
             timeout = run["limits"]["wall_seconds"]
             assigned = list(checks_for(work, profile))
             baseline = {}
-            if (
-                run["mode"] == "implement"
-                and work["kind"] == "implement"
-                and origin == run["base"]
-            ):
-                for cid, check, driver, mapped in assigned:
-                    verdict, _ = test(
-                        checkout,
-                        driver,
-                        heartbeat,
-                        min(timeout, check["timeout_seconds"]),
-                        mediated=mediated,
-                    )
-                    baseline[cid] = {
-                        "pass": "green",
-                        "fail": "red",
-                        "unavailable": "unknown",
-                    }[verdict]
-                # The implementation starts from a clean baseline even when checks produce files.
-                git(checkout, "reset", "--hard", origin)
+            baseline_artifacts = {}
+            for cid, check, driver, mapped in assigned:
+                if work["kind"] == "investigate" or (
+                    work["kind"] != "implement" and not check.get("oracle")
+                ):
+                    continue
+                git(checkout, "reset", "--hard", run["base"])
                 git(checkout, "clean", "-ffdx")
+                observation = checked_sample(
+                    checkout, check, driver, heartbeat, timeout, mediated
+                )
+                baseline[cid] = observation
+                if check.get("oracle"):
+                    baseline_artifacts[cid] = result_artifact(
+                        rpc,
+                        rid,
+                        observation["log"].encode(),
+                        "text/plain",
+                        "Baseline " + cid,
+                    )["artifact_id"]
+                    artifacts.append(baseline_artifacts[cid])
+            # Project checks can generate files. Restore the selected subject before executing it.
+            git(checkout, "reset", "--hard", origin)
+            git(checkout, "clean", "-ffdx")
             checkpoint(
                 "prepared",
                 1,
@@ -510,13 +533,15 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                 for cid, check, driver, criteria in assigned:
                     git(checkout, "reset", "--hard", candidate)
                     git(checkout, "clean", "-ffdx")
-                    verdict, log = test(
-                        checkout,
-                        driver,
-                        heartbeat,
-                        min(timeout, check["timeout_seconds"]),
-                        mediated=mediated,
+                    observation = checked_sample(
+                        checkout, check, driver, heartbeat, timeout, mediated
                     )
+                    verdict, baseline_state, coverage, diagnosis = (
+                        check_observations.classify(
+                            check.get("oracle"), baseline.get(cid), observation
+                        )
+                    )
+                    log = observation["log"]
                     art = result_artifact(
                         rpc, rid, log.encode(), "text/plain", "Check " + cid
                     )
@@ -527,12 +552,18 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                             "criterion_id": criterion,
                             "definition_digest": definition_digest(profile, cid),
                             "expected": "Pinned check exits successfully",
-                            "observed": log[-3500:] or verdict,
+                            "observed": diagnosis + "\n" + log[-3000:],
                             "verdict": verdict,
-                            "baseline": baseline.get(cid, "unknown"),
+                            "baseline": baseline_state,
+                            "coverage": coverage,
                             "replay": shlex.join(driver["argv"]),
                             "environment": driver["environment"],
-                            "artifact_ids": [art["artifact_id"]],
+                            "artifact_ids": (
+                                [baseline_artifacts[cid]]
+                                if cid in baseline_artifacts
+                                else []
+                            )
+                            + [art["artifact_id"]],
                         }
                         report = rpc(
                             "evidence.record",

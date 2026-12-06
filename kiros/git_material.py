@@ -1,15 +1,28 @@
 """Publish and retrieve exact Git objects for isolated Kiros runs."""
 
 import hashlib
+import os
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+def environment():
+    # The Git control process uses the repository passed by the controller and no host filters.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KIROS_"))}
+    return {
+        **env,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+    }
 
 
 def git(repo, *args, check=True):
     return subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), *args],
         capture_output=True,
+        env=environment(),
         check=check,
         timeout=120,
     )
@@ -32,6 +45,23 @@ def subject(run, candidate):
         key: run[key]
         for key in ("objective_id", "objective_revision", "run_id", "base", "pins")
     } | {"candidate": candidate}
+
+
+def visible(ctx, material):
+    from .artifacts import get_artifact
+
+    subject = material["subject"]
+    if not ctx.has("artifact.read"):
+        return {"subject": subject, "state": "restricted"}
+    locator = material["locator"]
+    if locator["kind"] == "git_bundle":
+        if ctx.find("artifact", locator["artifact_id"]) is None:
+            return {"subject": subject, "state": "restricted"}
+        if get_artifact(ctx, locator["artifact_id"])["state"] != "ready":
+            return {"subject": subject, "state": "unavailable"}
+    elif oid(ctx.repository, subject["candidate"]) != subject["candidate"]:
+        return {"subject": subject, "state": "unavailable"}
+    return material
 
 
 def accept(ctx, run, candidate, locator):

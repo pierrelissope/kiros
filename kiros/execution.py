@@ -61,16 +61,27 @@ def new_unit(spec):
     }
 
 
-def budget(run, data):
+def budget(run, data, ctx=None):
     cap = run["limits"]["cost_limit_microusd"]
     spent = reserved = unpriced = 0
-    for attempt in data["attempts"]:
-        cost = (attempt["usage"] or {}).get("cost_microusd")
-        spent += cost or 0
-        unpriced += int(cost is None)
-        reserved += data["reservations"].get(
-            attempt["work_id"] + "/" + str(attempt["generation"]), 0
+    ledgers = [data]
+    if ctx:
+        table(ctx)
+        others = ctx.db.execute(
+            """SELECT e.document FROM execution_state e JOIN resources r
+            ON r.workspace_id=e.workspace AND r.repository_id=e.repository AND r.kind='run' AND r.resource_id=e.run
+            WHERE e.workspace=? AND e.repository=? AND e.run<>? AND json_extract(r.document,'$.objective_id')=?""",
+            (*ctx.key, run["run_id"], run["objective_id"]),
         )
+        ledgers.extend(json.loads(row[0]) for row in others)
+    for ledger in ledgers:
+        for attempt in ledger["attempts"]:
+            cost = (attempt["usage"] or {}).get("cost_microusd")
+            spent += cost or 0
+            unpriced += int(cost is None)
+            reserved += ledger["reservations"].get(
+                attempt["work_id"] + "/" + str(attempt["generation"]), 0
+            )
     remaining = None if cap is None else max(0, cap - spent - reserved)
     status = (
         "unbounded" if cap is None else ("exhausted" if remaining == 0 else "available")
@@ -116,7 +127,7 @@ def save(ctx, run, data, event):
         "queued_units": counts["queued"],
         "next_actor": wait.get("spec", {}).get("owner", data["owner"]),
         "next_action": wait.get("wait_reason") or run.get("reason") or run["state"],
-        "budget": budget(run, data),
+        "budget": budget(run, data, ctx),
     }
     if run["state"] in TERMINAL and "outcome" not in run:
         kind = {"failed": "failed", "cancelled": "cancelled"}.get(
@@ -142,9 +153,21 @@ def save(ctx, run, data, event):
             run["outcome"]["open_criterion_ids"] = [
                 c for c in data["criteria"] if c not in cleared
             ]
+    previous = ctx.find("run", run["run_id"])
     run["version"] += 1
     store(ctx, run["run_id"], data)
-    return ctx.put("run", run["run_id"], run, event=event, run_id=run["run_id"])
+    ctx.put("run", run["run_id"], run, event=event, run_id=run["run_id"])
+    for changed, kind in (
+        (previous and previous["state"] != run["state"], "run.state_changed"),
+        (previous and previous["progress"] != run["progress"], "run.progressed"),
+        (
+            previous and previous["progress"]["budget"] != run["progress"]["budget"],
+            "run.usage_updated",
+        ),
+    ):
+        if changed and event != kind:
+            ctx.emit("run", run["run_id"], run["version"], kind, run["run_id"])
+    return run
 
 
 def eligible(data, unit):
@@ -203,6 +226,14 @@ def start(ctx, p):
 
     obj = get_revision(ctx, p["objective_id"], p["objective_revision"])
     ctx.cas(obj)
+    if (
+        p["mode"] == "implement"
+        and ctx.get("objective", obj["objective_id"])["objective_revision"]
+        != obj["objective_revision"]
+    ):
+        ctx.fail(
+            "stale_subject", "Implementation requires the current objective revision"
+        )
     raw = load_inputs(ctx.repository, ctx.root)
     snapshots = {k: (v.decode() if isinstance(v, bytes) else v) for k, v in raw.items()}
     profile, policy, lock = [
@@ -257,6 +288,8 @@ def start(ctx, p):
     limits = effective_limits(ctx, profile, policy, p.get("limits", {}))
     if p.get("parent_run_id"):
         parent = ctx.get("run", p["parent_run_id"])
+        if parent["state"] in ("paused", "cancelled", "failed"):
+            ctx.fail("invalid_state", "Parent is not accepting child work")
         if parent["objective_id"] != obj["objective_id"] or ACTIONS.index(
             ceiling
         ) > ACTIONS.index(parent["delivery_ceiling"]):
@@ -266,6 +299,8 @@ def start(ctx, p):
             )
         for k, cap in parent["limits"].items():
             if cap is not None and (limits[k] is None or limits[k] > cap):
+                if k in p.get("limits", {}):
+                    ctx.fail("policy_denied", f"Child requested {k} above parent grant")
                 limits[k] = cap
     playbook = admitted_playbook(ctx, profile, lock, p, obj["spec"]["intent"])
     rid = ctx.id("run")
@@ -360,6 +395,41 @@ def plan(ctx, run, data, p):
     return save(ctx, run, data, "run.planned")
 
 
+def sync_children(ctx, parent, action):
+    # A supervisor owns each admitted child grant. Its cancellation fences the full subtree.
+    children = [
+        r for r in ctx.records("run") if r.get("parent_run_id") == parent["run_id"]
+    ]
+    for child in children:
+        if child["state"] in TERMINAL:
+            continue
+        data = state(ctx, child["run_id"])
+        from .work import fence
+
+        if action == "resume":
+            if (
+                data.pop("paused_by", None) != parent["run_id"]
+                or child["state"] != "paused"
+            ):
+                continue
+            child.update(state="queued")
+            child.pop("reason", None)
+        elif action == "pause":
+            if child["state"] == "paused":
+                continue
+            fence(ctx, child, data)
+            data["paused_by"] = parent["run_id"]
+            child.update(state="paused", reason="Parent execution paused")
+        else:
+            fence(ctx, child, data)
+            child.update(state="cancelled", reason="Parent execution cancelled")
+            for u in data["units"]:
+                if u["state"] not in ("failed", "completed"):
+                    u["state"] = "cancelled"
+        save(ctx, child, data, "run.state_changed")
+        sync_children(ctx, child, action)
+
+
 def offer_delivery(ctx, run_id, delivery_id):
     ctx.get("run", run_id)
     data = state(ctx, run_id)
@@ -403,13 +473,23 @@ def handle(ctx, method, p):
     data = state(ctx, run["run_id"])
     if work.expire(ctx, run, data):
         save(ctx, run, data, "work.expired")
+    if method in ("run.get", "run.progress"):
+        run["progress"]["budget"] = budget(run, data, ctx)
     if method == "run.get":
-        subject = p.get("inspect_subject")
+        subject = p.get("inspect_subject", run.get("verify_subject"))
+        material = run.get("material")
         if subject:
-            material = data["materials"].get(subject["candidate"])
+            if subject["run_id"] != run["run_id"] and subject != run.get(
+                "verify_subject"
+            ):
+                ctx.fail("not_found", "Subject is outside this execution")
+            material = state(ctx, subject["run_id"])["materials"].get(
+                subject["candidate"]
+            )
             if not material or material["subject"] != subject:
                 ctx.fail("not_found", "Unknown candidate subject")
-            return {**run, "material": material}
+        if material:
+            return {**run, "material": git_material.visible(ctx, material)}
         return run
     if method == "run.input":
         key = p["kind"]
@@ -427,18 +507,26 @@ def handle(ctx, method, p):
     if method == "run.pause" and run["state"] not in TERMINAL | {"paused"}:
         work.fence(ctx, run, data)
         run.update(state="paused", reason=p["reason"])
+        sync_children(ctx, run, "pause")
     elif method == "run.cancel" and run["state"] not in TERMINAL:
         work.fence(ctx, run, data)
         run.update(state="cancelled", reason=p["reason"])
+        sync_children(ctx, run, "cancel")
         for u in data["units"]:
             if u["state"] not in ("completed", "failed"):
                 u["state"] = "cancelled"
     elif method == "run.resume" and run["state"] in ("paused", "waiting"):
+        if run.get("parent_run_id") and ctx.get("run", run["parent_run_id"])[
+            "state"
+        ] in ("paused", "cancelled", "failed"):
+            ctx.fail("invalid_state", "Parent is not accepting child execution")
         run.update(state="queued")
+        sync_children(ctx, run, "resume")
         run.pop("reason", None)
         for u in data["units"]:
-            if u["state"] == "waiting":
+            if u["state"] == "waiting" and not u["blocking_decision_ids"]:
                 u["state"] = "queued"
+        work.unblock(ctx, run, data)
     elif method == "run.candidate" and run["state"] == "running":
         claimed = validate_lease(ctx, p["lease"], run["run_id"])
         if claimed["kind"] not in ("implement", "investigate") or (

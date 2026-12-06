@@ -9,9 +9,9 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-from kiros import setup
+from kiros import isolation, setup
 from kiros.core import Registry, RPCError
-from kiros.paths import DATA, state_root
+from kiros.paths import DATA, digest, state_root
 from kiros.worker import run_once
 
 
@@ -37,6 +37,25 @@ class ExecutionTests(unittest.TestCase):
         shutil.copy2(example / "packs.lock.json", config / "packs.lock.json")
         profile = json.loads((example / "profile.json").read_text())
         profile["limits"]["cost_limit_microusd"] = None
+        driver = self.repo / "check_cases.py"
+        driver.write_text("""
+import json, subprocess, sys
+def report(*argv):
+    return subprocess.check_output([sys.executable, 'report.py', *argv], text=True)
+count=json.loads(report('--json'))['row_count']
+cases=[{'id':'count-type','status':'pass' if type(count) is int else 'fail','failure_id':'row-type'},
+       {'id':'text-mode','status':'pass' if report().strip()=='Rows: 2' else 'fail'}]
+print(json.dumps({'format':'kiros.cases.v1','ready':True,'cases':cases}))
+sys.exit(int(any(c['status']=='fail' for c in cases)))
+""")
+        profile["capabilities"]["cli-contract"]["argv"] = ["python3", "check_cases.py"]
+        profile["checks"]["cli-contract"]["oracle"] = {
+            "format": "kiros.cases.v1",
+            "cases": ["count-type", "text-mode"],
+            "sentinels": ["text-mode"],
+            "regression": {"case_id": "count-type", "failure_id": "row-type"},
+            "sources": {"check_cases.py": digest(driver.read_bytes())},
+        }
         git(self.repo, "init", "-b", "main")
         git(self.repo, "config", "user.name", "Test")
         git(self.repo, "config", "user.email", "test@example.org")
@@ -151,6 +170,19 @@ class ExecutionTests(unittest.TestCase):
             },
             repository=self.repo,
         )
+        try:
+            isolation.ensure_supported()
+        except ValueError as error:
+            with self.assertRaises(ValueError):
+                run_once(
+                    self.client(actor),
+                    self.repo,
+                    "codex",
+                    kinds=["verify"],
+                    mediated=True,
+                )
+            self.assertTrue(str(error))
+            return
         result = run_once(
             self.client(actor), self.repo, "codex", kinds=["verify"], mediated=True
         )
@@ -231,4 +263,98 @@ class ExecutionTests(unittest.TestCase):
         self.assertIsNone(claim["work"])
         self.assertIn(
             "budget_unavailable", self.rpc("run.get", r)["progress"]["next_action"]
+        )
+
+    def test_child_budget_reservations_cancellation_and_late_usage(self):
+        quota = {"cost_limit_microusd": 500}
+        parent = self.start(limits=quota)
+        child = self.start(limits=quota, parent_run_id=parent["run_id"])
+        (self.root / "worker-grants.json").write_text(
+            json.dumps({"principals": {"local-owner": {"reservation_microusd": 400}}})
+        )
+        req = {"kinds": ["implement"], "capabilities": ["runtime:codex"]}
+        claim = self.rpc("work.claim", req, key="first")["work"]
+        self.assertIsNotNone(claim)
+        remaining = self.rpc("run.get", {"run_id": child["run_id"]})["progress"][
+            "budget"
+        ]["remaining_microusd"]
+        self.assertEqual(remaining, 100)
+        self.assertIsNone(self.rpc("work.claim", req, key="limited")["work"])
+        # A parent state transition fences both generations, independently of creation order.
+        fresh = self.rpc("run.get", {"run_id": parent["run_id"]})
+        self.rpc(
+            "run.cancel",
+            {"run_id": parent["run_id"], "reason": "Stop this objective"},
+            key="cancel",
+            version=fresh["version"],
+        )
+        self.assertEqual(
+            self.rpc("run.get", {"run_id": child["run_id"]})["state"], "cancelled"
+        )
+        proof = {k: claim["lease"][k] for k in ("work_id", "generation", "lease_id")}
+        with self.assertRaises(RPCError) as stale:
+            self.rpc("work.renew", {"lease": proof}, key="late")
+        self.assertEqual(stale.exception.code, "lease_lost")
+        usage = {
+            "sequence": 1,
+            "elapsed_ms": 125,
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "cost_microusd": 100,
+            "basis": "metered",
+        }
+        rec = {
+            "work_id": proof["work_id"],
+            "generation": proof["generation"],
+            "provider_receipt": "invoice-001",
+            "usage": usage,
+        }
+        settled = self.rpc("usage.reconcile", rec, key="invoice")
+        self.assertEqual(
+            (settled["consumed_microusd"], settled["reserved_microusd"]), (100, 0)
+        )
+        self.assertEqual(settled, self.rpc("usage.reconcile", rec, key="duplicate"))
+        with self.assertRaises(RPCError) as collision:
+            self.rpc(
+                "usage.reconcile",
+                {**rec, "usage": {**usage, "cost_microusd": 120, "sequence": 2}},
+                key="collision",
+            )
+        self.assertEqual(collision.exception.code, "usage_conflict")
+
+    def test_failed_attempt_retries_once_and_does_not_ignore_a_dependency(self):
+        run = self.start(limits={"cost_limit_microusd": None, "repair_attempts": 1})
+        req = {"kinds": ["implement"], "capabilities": ["runtime:codex"]}
+        summary = {
+            "summary": "Reproducible failure",
+            "outcome": "failed",
+            "usage": {
+                "sequence": 1,
+                "elapsed_ms": 1,
+                "input_tokens": None,
+                "output_tokens": None,
+                "cost_microusd": None,
+                "basis": "unpriced",
+            },
+        }
+        for gen in (1, 2):
+            work = self.rpc("work.claim", req, key="claim-" + str(gen))["work"]
+            self.assertEqual(work["lease"]["generation"], gen)
+            proof = {k: work["lease"][k] for k in ("work_id", "generation", "lease_id")}
+            self.rpc("work.finish", dict(summary, lease=proof), key="fail-" + str(gen))
+        self.assertEqual(
+            self.rpc("run.get", {"run_id": run["run_id"]})["state"], "failed"
+        )
+        parent = self.obj["objective_id"]
+        obj = self.rpc(
+            "objective.submit",
+            {"spec": dict(self.obj["spec"], depends_on=[parent])},
+            key="child-objective",
+        )
+        self.obj = obj
+        child = self.start()
+        self.assertIsNone(self.rpc("work.claim", req, key="dependency")["work"])
+        self.assertIn(
+            "dependency_pending",
+            self.rpc("run.get", {"run_id": child["run_id"]})["reason"],
         )
