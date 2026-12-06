@@ -23,7 +23,7 @@ Open a coding session in that project with `kiros` on PATH. Use the installed `k
 
 > Use Kiros to fix clearing the reports filter. Show all the allowed reports after clearing it and keep saved-filter URLs working. Deliver a patch with evidence.
 
-The skill structures the objective and picks a playbook. It can submit the work, start a run and use a local worker. Keep the run ID it reports. If a run is queued and no worker is active, run `kiros worker once --runtime codex` or `kiros worker once --runtime claude` from the project. A standing worker can pick up future runs. [Worker commands](operation.md#dispatch-and-inspect)
+The skill structures the objective and picks a playbook. It can submit the work, start a run and use a local worker. Keep the run ID it reports. Local dispatch writes a Kiros Git ref to retain the run’s base. If the agent sandbox blocks the write, approve the specific Kiros start command through your client, or run the command it shows in your authorized terminal. If a run is queued and no worker is active, run `kiros worker once --runtime codex` or `kiros worker once --runtime claude` from the project. A standing worker can pick up future runs. [Worker commands](operation.md#dispatch-and-inspect)
 
 Use `kiros review RUN_ID` to see the candidate, expected and observed behavior, and any proof still missing. Use `kiros patch RUN_ID --preview` to see whether it can be exported, then `kiros patch RUN_ID --output fix.patch` to save it. A patch can include unfinished work if project policy allows it. Check the review and patch before applying it.
 

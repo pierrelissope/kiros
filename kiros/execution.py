@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import re
+import subprocess
 from datetime import datetime
 
 from . import git_material
@@ -381,9 +382,15 @@ def start(ctx, p):
     for key in ("parent_run_id", "verify_subject"):
         if key in p:
             run[key] = p[key]
-    git_material.git(
-        ctx.repository, "update-ref", git_material.prefix(ctx, rid) + "/base", base
-    )
+    try:
+        git_material.git(
+            ctx.repository, "update-ref", git_material.prefix(ctx, rid) + "/base", base
+        )
+    except subprocess.CalledProcessError:
+        ctx.fail(
+            "invalid_state",
+            "Kiros could not retain the Git baseline. Allow this Kiros start command to write repository Git metadata, or run it from an authorized terminal.",
+        )
     latest = ctx.get("objective", obj["objective_id"])
     latest["version"] += 1
     ctx.put(
