@@ -584,6 +584,11 @@ class ExecutionTests(unittest.TestCase):
         for gen in (1, 2):
             work = self.rpc("work.claim", req, key="claim-" + str(gen))["work"]
             self.assertEqual(work["lease"]["generation"], gen)
+            if gen == 2:
+                self.assertEqual(
+                    work["last_failure"],
+                    {"summary": "Reproducible failure", "evidence_ids": []},
+                )
             proof = {k: work["lease"][k] for k in ("work_id", "generation", "lease_id")}
             self.rpc("work.finish", dict(summary, lease=proof), key="fail-" + str(gen))
         self.assertEqual(

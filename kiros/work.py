@@ -44,6 +44,8 @@ def public_claim(ctx, run, data, u, lease):
         material = ex.state(ctx, sub["run_id"])["materials"].get(sub["candidate"])
         if material:
             item["material"] = git_material.visible(ctx, material)
+    if "last_failure" in u:
+        item["last_failure"] = u["last_failure"]
     checkpoints = [
         a["latest_checkpoint"]
         for a in data["attempts"]
@@ -472,6 +474,11 @@ def finish(ctx, run, data, u, item, p):
         data["findings"] = findings
     data["leases"].pop(item["unit_id"])
     a.update(state=s, finished_at=ctx.now)
+    if s == "failed":
+        u["last_failure"] = {
+            "summary": p["summary"],
+            "evidence_ids": evidence_ids,
+        }
     u.update(
         state={
             "completed": "completed",

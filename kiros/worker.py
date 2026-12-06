@@ -540,6 +540,7 @@ def run_once(
                     "procedure": raw,
                     "pinned_pack_directory": str(procedures),
                     "resume": work.get("resume_checkpoint"),
+                    "last_failure": work.get("last_failure"),
                     "instructions": "Work within this checkout. Summarize the result on stdout. The controller handles publication.",
                 }
                 code, log = invoke(

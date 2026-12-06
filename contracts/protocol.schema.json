@@ -561,6 +561,18 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
         },
+        "last_failure": {
+          "type": "object",
+          "properties": {
+            "summary": {"type": "string", "minLength": 1, "maxLength": 4096},
+            "evidence_ids": {
+              "type": "array",
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"}
+            }
+          },
+          "additionalProperties": false,
+          "required": ["summary", "evidence_ids"]
+        },
         "unit_id": {
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
