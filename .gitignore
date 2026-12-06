@@ -11,3 +11,5 @@ __pycache__/
 /dist/kiros-macos-arm64
 /dist/kiros-linux-amd64
 /dist/SHA256SUMS
+
+/dist/qualification.json

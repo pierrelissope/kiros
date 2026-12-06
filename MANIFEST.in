@@ -1,7 +1,6 @@
 recursive-include contracts *
 recursive-include skills *
-graft vendor/pstack
-graft vendor/cursor-team-kit
+graft vendor
 graft examples
 graft docs
 graft scripts
