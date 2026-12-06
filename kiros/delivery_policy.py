@@ -241,7 +241,7 @@ def evaluate(ctx, binding, decision_ids, capabilities=None):
                 )
             elif (
                 policy["evidence_max_age_seconds"] is not None
-                and instant_age(ctx, e["recorded_at"])
+                and instant_age(ctx, origin.get("observed_at", e["recorded_at"]))
                 > policy["evidence_max_age_seconds"]
             ):
                 problem("check_missing", "Evidence has aged out.")

@@ -140,6 +140,12 @@ def handle(ctx, method, params):
         if d["state"] in TERMINAL:
             ctx.fail("invalid_state", "Delivery already has a terminal outcome.")
         state = "cancelled" if d["state"] == "requested" else "reconciling"
+        origin = ctx.get("delivery-origin", d["delivery_id"])
+        ctx.put(
+            "delivery-origin",
+            d["delivery_id"],
+            dict(origin, cancel_requested=True, version=origin["version"] + 1),
+        )
         _ledger(ctx, d["delivery_id"], state)
         return _save(ctx, d, state, reason=params["reason"])
     ctx.fail("unsupported_method", method)
@@ -169,6 +175,29 @@ def prepare_dispatch(ctx, delivery_id, lease=None):
         "lookup_only": d["state"] != "requested",
         "terminal": d["state"] in TERMINAL,
     }
+    if (
+        plan["lookup_only"]
+        and not plan["terminal"]
+        and origin["provider_config"]["id"] == "github"
+        and d["binding"]["action"] == "pull_request"
+        and not (ctx.root / "restore-paused").exists()
+    ):
+        phase = providers.draft_phase(plan)
+        if phase in ("branch", "branch_ready"):
+            if origin.get("cancel_requested"):
+                if providers.draft_phase(plan, (phase, "stopped")):
+                    _ledger(ctx, delivery_id, "cancelled")
+                    plan.update(
+                        terminal=True,
+                        delivery=_save(
+                            ctx,
+                            d,
+                            "cancelled",
+                            reason="Draft creation stopped. The proposal branch may remain.",
+                        ),
+                    )
+            else:
+                plan["lookup_only"] = False
     if plan["terminal"] or plan["lookup_only"]:
         return plan
     caps = set(ctx.authority(origin["principal"]))
@@ -182,6 +211,17 @@ def prepare_dispatch(ctx, delivery_id, lease=None):
         or not res["eligible"]
         or res["binding"] != d["binding"]
     ):
+        if (
+            d["state"] != "requested"
+            and origin["provider_config"]["id"] == "github"
+            and d["binding"]["action"] == "pull_request"
+        ):
+            phase = providers.draft_phase(plan)
+            if phase not in ("branch", "branch_ready") or not providers.draft_phase(
+                plan, (phase, "stopped")
+            ):
+                plan["lookup_only"] = True
+                return plan
         _ledger(ctx, delivery_id, "cancelled")
         reason = (
             "Effect authority changed before dispatch."

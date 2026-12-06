@@ -101,7 +101,6 @@ class DeliveryTest(unittest.TestCase):
                 },
             )
             c.put("run", "r", r)
-            execution.table(c)
             execution.store(
                 c,
                 "r",

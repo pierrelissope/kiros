@@ -37,6 +37,7 @@ def destination_config(root, action, target, scope):
         choices["github"] = {
             "id": "github",
             "repository": github["repository"],
+            "writer_login": github.get("writer_login"),
             "branches": [tid],
             "guarded_merge": {tid: github["guarded_merge"][tid]}
             if tid in github.get("guarded_merge", {})
@@ -83,6 +84,9 @@ def _ledger(plan):
     )
     db.execute(
         "CREATE TABLE IF NOT EXISTS release_artifacts(scope TEXT,digest TEXT,body BLOB,PRIMARY KEY(scope,digest))"
+    )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS github_draft(scope TEXT,effect TEXT,phase TEXT,PRIMARY KEY(scope,effect))"
     )
     return db
 
@@ -200,6 +204,29 @@ def _gh(method, path, body=None):
     return json.loads(r.stdout)
 
 
+def draft_phase(plan, update=None):
+    """A durable pre-POST marker distinguishes a safe continuation from an ambiguous write."""
+    db = _ledger(plan)
+    key = (json.dumps(plan["scope"], sort_keys=True), plan["delivery"]["delivery_id"])
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT phase FROM github_draft WHERE scope=? AND effect=?", key
+        ).fetchone()
+        before = row[0] if row else None
+        if update:
+            if before != update[0]:
+                return False
+            db.execute(
+                "INSERT OR REPLACE INTO github_draft VALUES(?,?,?)", (*key, update[1])
+            )
+            db.commit()
+            return True
+        return before
+    finally:
+        db.close()
+
+
 def _pull(plan):
     d = plan["delivery"]
     b = d["binding"]
@@ -253,6 +280,14 @@ def _pull(plan):
                 "reason": "GitHub has not confirmed the draft.",
             }
         if not pr:
+            phase = draft_phase(plan)
+            if phase is None and draft_phase(plan, (None, "branch")):
+                phase = "branch"
+            if phase not in ("branch", "branch_ready"):
+                return {
+                    "state": "reconciling",
+                    "reason": "The PR submission may already have reached GitHub. Inspect the correlated PR before any new send.",
+                }
             base = _gh(
                 "GET", path + "/git/ref/heads/" + urllib.parse.quote(target, safe="")
             )["object"]["sha"]
@@ -269,14 +304,31 @@ def _pull(plan):
                     "state": "failed",
                     "reason": "Proposal branch has an unexpected head.",
                 }
+            if phase == "branch":
+                if not refs:
+                    git(
+                        plan["repository"],
+                        "push",
+                        "--force-with-lease=" + ref + ":",
+                        url,
+                        oid + ":" + ref,
+                    )
+                draft_phase(plan, ("branch", "branch_ready"))
+                return {
+                    "state": "reconciling",
+                    "reason": "The proposal branch exists. Revalidate authorization before opening the draft.",
+                    "resume_safe": True,
+                }
             if not refs:
-                git(
-                    plan["repository"],
-                    "push",
-                    "--force-with-lease=" + ref + ":",
-                    url,
-                    oid + ":" + ref,
-                )
+                return {
+                    "state": "failed",
+                    "reason": "The previously published branch is missing.",
+                }
+            if not draft_phase(plan, ("branch_ready", "posting")):
+                return {
+                    "state": "reconciling",
+                    "reason": "Another dispatcher owns the PR submission.",
+                }
             _gh(
                 "POST",
                 path + "/pulls",
@@ -285,7 +337,13 @@ def _pull(plan):
                     "head": branch,
                     "base": target,
                     "draft": True,
-                    "body": "<!-- kiros:" + plan["scope_key"] + ":" + oid + " -->",
+                    "body": "<!-- kiros:"
+                    + plan["scope_key"]
+                    + ":"
+                    + oid
+                    + " -->\n<!-- delivery:"
+                    + did
+                    + " -->",
                 },
             )
             pr = lookup()
@@ -293,6 +351,21 @@ def _pull(plan):
             return {
                 "state": "reconciling",
                 "reason": "Waiting for authoritative PR lookup.",
+            }
+        expected_login = gh.get("writer_login")
+        if not expected_login and target in gh.get("guarded_merge", {}):
+            expected_login = gh["guarded_merge"][target] + "[bot]"
+        if not expected_login:
+            expected_login = _gh("GET", "user")["login"]
+        if (
+            draft_phase(plan) != "posting"
+            or f"<!-- delivery:{did} -->" not in pr["body"]
+            or (pr.get("user") or {}).get("login", "").lower() != expected_login.lower()
+            or pr["head"].get("ref") != branch
+        ):
+            return {
+                "state": "reconciling",
+                "reason": "The observed PR lacks the reserved operation, enrolled publisher or immutable proposal branch.",
             }
         return {
             "state": "succeeded",

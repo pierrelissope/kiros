@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "scope": {
+    "workspace_id": "example",
+    "repository_id": "reports"
+  },
+  "checks": {
+    "cli-contract": {
+      "verifier_repository": "example-org/protected-grader",
+      "verifier_repository_id": 111,
+      "source_repository": "example-org/report-cli",
+      "source_repository_id": 222,
+      "workflow_id": 77,
+      "workflow_revision": "0000000000000000000000000000000000000000",
+      "workflow_path": ".github/workflows/kiros-verify.yml",
+      "workflow_digest": "sha256:22556e542af50a1c654171fa04a0e196c3517b2d514a0fde5d14bb79f9517683",
+      "grader_path": "grader.py",
+      "grader_digest": "sha256:e2367034143556cb62d339f898b741bd0ee1919f97a6eb0ed924a230b3e079ed",
+      "definition_digest": "sha256:234778281ae7c60ec6a46b638f49157e4c0a836424f3593a99ca42af1820a8ed",
+      "environment": "isolated",
+      "job": "Kiros protected CLI check",
+      "image": "python@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "comparison": "regression"
+    }
+  }
+}
