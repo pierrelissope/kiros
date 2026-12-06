@@ -1,3 +1,4 @@
+include mkdocs.yml
 recursive-include contracts *
 recursive-include skills *
 graft vendor

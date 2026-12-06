@@ -25,5 +25,4 @@ The agent turns that request into a tracked objective, chooses an installed play
 
 ## Documentation
 
-- [How Kiros works](docs/how-it-works.md) follows one request from the terminal to a delivery receipt.
-- [Documentation index](docs/README.md) covers everyday use, team setup, extensions and the layout of the source repository.
+Read the [Kiros documentation](https://pierrelissope.github.io/kiros/) for installation, your first patch, how a run works, and how to extend the factory. The [documentation source](docs/README.md) lives in this repository.

@@ -2,7 +2,7 @@
 
 ## Use Kiros
 
-1. [Install Kiros and ship your first patch](getting-started.md)
+1. [Install Kiros](installation.md) and [ship your first patch](getting-started.md).
 2. [Follow an objective through routing, execution, review and delivery](how-it-works.md)
 3. [Operate a factory from the terminal](operation.md), including draft PRs, background workers, backups and recovery
 4. [Configure project checks, limits and playbooks](setup-and-playbooks.md)
@@ -31,5 +31,7 @@
 | [vendor/](../vendor/) | Pinned upstream sources and their licenses. |
 | [scripts/](../scripts/) | Release tooling and the smoke test for the packaged CLI. |
 | `dist/` | Generated wheels, binaries and checksums. See the [original v2 exports](https://github.com/pierrelissope/kiros/tree/42a30881ec1811c83488f09cd1c0d86efeacbe1d/dist) for the frozen specification and source snapshot. |
+
+To preview documentation changes, install the [docs dependencies](https://github.com/pierrelissope/kiros/blob/main/docs/requirements.txt) and run `python -m mkdocs serve` from the repository root. GitHub Actions builds the site with `python -m mkdocs build --strict` and publishes it when changes reach `main`.
 
 The intended product behavior is in the [product specification](product-spec.md) and [user journeys](user-journeys.md). The [acceptance catalog](acceptance.md) describes the conformance tests for that vision. The [implementation plan](implementation.md) records the original delivery sequence. Run [qualification checks](operation.md#installation-qualification) before claiming support for a new path.

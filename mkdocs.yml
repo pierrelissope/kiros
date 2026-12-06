@@ -1,0 +1,76 @@
+site_name: Kiros Docs
+site_description: Install and operate the Kiros software factory.
+site_url: https://pierrelissope.github.io/kiros/
+repo_name: pierrelissope/kiros
+repo_url: https://github.com/pierrelissope/kiros
+edit_uri: edit/main/docs/
+site_dir: dist/docs
+strict: true
+exclude_docs: |
+  requirements.txt
+
+theme:
+  name: material
+  font:
+    text: Inter
+    code: IBM Plex Mono
+  icon:
+    logo: material/book-open-variant
+  features:
+    - content.code.copy
+    - content.action.edit
+    - navigation.footer
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - search.suggest
+  palette:
+    - scheme: default
+      primary: black
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: black
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+hooks:
+  - scripts/docs_links.py
+
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Get started:
+      - Overview: README.md
+      - Installation: installation.md
+      - First patch: getting-started.md
+      - How it works: how-it-works.md
+  - Use Kiros:
+      - Terminal and background workers: operation.md
+      - Repository setup and playbooks: setup-and-playbooks.md
+      - Check observations: check-observations.md
+  - Run for a team:
+      - Workspace pools: workspace-pools.md
+      - PostgreSQL: postgresql.md
+      - Protected GitHub CI: protected-github-ci.md
+  - Extend Kiros:
+      - Author a pack or adapter: extension-authoring.md
+      - Public protocol: integration-contract.md
+      - Worker host contract: host-conformance.md
+      - Upstream packs: upstream-reuse.md
+  - Project design:
+      - Product spec: product-spec.md
+      - User journeys: user-journeys.md
+      - Implementation and parity: implementation.md
+      - Acceptance catalog: acceptance.md

@@ -1,21 +1,6 @@
-# Install Kiros and ship your first patch
+# Ship your first patch
 
-You need Git, Python 3.9 or later and a Git repository with a first commit. To let a model do the work, use an installed and signed-in Codex or Claude Code CLI. You can also try Kiros offline with a deterministic command.
-
-## Install into your project
-
-```sh
-python3 -m venv ~/kiros-venv
-. ~/kiros-venv/bin/activate
-python -m pip install git+https://github.com/pierrelissope/kiros.git
-kiros version
-cd /path/to/your/project
-kiros setup plan
-kiros setup apply --plan PLAN_DIGEST
-kiros doctor
-```
-
-Replace `PLAN_DIGEST` with the `plan` value from the first command. Setup asks Git and project manifests which runtimes and commands are available, then shows the files it proposes to install. It writes the repository profile, pack lock and relevant agent skills when you apply the plan. It stores run state in a private local registry. Check paths and commands before applying. To prove a named check can launch in a disposable checkout, run `kiros doctor --exercise check.CHECK_ID`. [Setup reference](setup-and-playbooks.md)
+[Install Kiros and connect the repository](installation.md) before following this walkthrough.
 
 ## Ask your agent for a change
 
