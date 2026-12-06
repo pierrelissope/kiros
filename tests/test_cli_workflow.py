@@ -234,3 +234,39 @@ print("Updated report")""",
             ],
             "unauthenticated",
         )
+
+    def test_sweep_continues_after_one_repository_fails(self):
+        from unittest.mock import patch
+
+        self.install()
+        record = {
+            "public_origin": "http://127.0.0.1",
+            "principals": [],
+            "repositories": [
+                {
+                    "workspace_id": "team",
+                    "repository_id": "reports",
+                    "state_root": str(self.root),
+                    "repository": str(self.repo),
+                }
+            ],
+        }
+        config = self.directory / "config.json"
+        config.write_bytes(encode(record))
+        service = Service(config)
+        second = dict(
+            record["repositories"][0],
+            repository_id="second",
+            state_root=str(self.directory / "second"),
+        )
+        service.repositories[("team", "second")] = second
+        with (
+            patch(
+                "kiros.host.Registry",
+                side_effect=[ValueError("broken repository"), object()],
+            ),
+            patch("kiros.operations.pending_deliveries", return_value=[]) as pending,
+            self.assertLogs("kiros.host"),
+        ):
+            service.sweep({("team", "second"): float("inf")})
+            pending.assert_called_once()

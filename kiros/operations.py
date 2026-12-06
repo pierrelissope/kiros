@@ -17,18 +17,31 @@ def key():
 def dispatch(registry, delivery_id):
     from . import delivery, providers
 
-    with registry.transaction() as ctx:
-        if (ctx.root / "restore-paused").exists() and ctx.get("delivery", delivery_id)[
-            "state"
-        ] == "requested":
-            ctx.fail(
-                "invalid_state",
-                "Restore must reconcile outstanding effects before publishing",
-            )
-        plan = delivery.prepare_dispatch(ctx, delivery_id)
-    observation = providers.perform(plan)
-    with registry.transaction() as ctx:
-        return delivery.complete_dispatch(ctx, delivery_id, observation)
+    for _ in range(2):
+        with registry.transaction() as ctx:
+            if (ctx.root / "restore-paused").exists() and ctx.get(
+                "delivery", delivery_id
+            )["state"] == "requested":
+                ctx.fail(
+                    "invalid_state",
+                    "Restore must reconcile outstanding effects before publishing",
+                )
+            plan = delivery.prepare_dispatch(ctx, delivery_id)
+            if (
+                (ctx.root / "restore-paused").exists()
+                and not plan["lookup_only"]
+                and not plan["terminal"]
+            ):
+                ctx.fail(
+                    "invalid_state",
+                    "Resume requires lookup-only provider reconciliation",
+                )
+        observation = providers.perform(plan)
+        with registry.transaction() as ctx:
+            result = delivery.complete_dispatch(ctx, delivery_id, observation)
+        if not observation.get("resume_safe"):
+            break
+    return result
 
 
 def pending_deliveries(registry):

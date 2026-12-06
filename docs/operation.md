@@ -82,3 +82,11 @@ The installed profile is a snapshot. To apply an organization policy, put a sche
 - Every wire method is callable as `kiros NOUN VERB --params @params.json`. Supply `--key KEY` for a replayable mutation and `--version N` where the wire schema requires a precondition. Independent clients can send one complete request to `kiros rpc`. The same receipt is available after a lost response. [Integration protocol](integration-contract.md)
 - A campaign holds independent child objectives and advances on their actual destination receipts. The evaluation commands compare paired trials and account for unknown cost and follow-up. [Runnable campaign and evaluation examples](../examples/campaign/README.md)
 - The protected registry, Git objects and provider ledger have one authoritative host per scope in this release. Multiple remote clients and workers can share it. The public release qualification still calls for live provider and organizational assurance trials. [Acceptance catalog](acceptance.md)
+
+## Installation qualification
+
+Run `python contracts/check-package.py` for the public contracts and upstream hashes. Run `python -m unittest discover -s tests -v` for registry, worker, policy, hosted, recovery, campaign and terminal behavior. Build the wheel with `python -m build --wheel --outdir dist`. The two release builders run `scripts/build-release.sh PATH_TO_WHEEL OUTPUT_DIRECTORY` and then `python scripts/smoke-release.py PATH_TO_BINARY` against the actual executable.
+
+The Linux worker requires bubblewrap and a kernel that permits it to create its isolation namespace when mediated execution is selected. Restricted container runtimes can refuse this operation. Kiros probes this before claiming work. macOS uses the platform sandbox. The CI matrix builds on the hosted runner architectures documented by GitHub. [GitHub runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+The registrar, public RPC, Git provider and controlled release environment can be qualified with disposable identities. External production sign-off includes draft-triggered CI, conditional merge on the enrolled protected branch, model-account access and organizational role mappings. The first-party open-source license remains an owner decision before public distribution. [Host qualification scenarios](host-conformance.md)

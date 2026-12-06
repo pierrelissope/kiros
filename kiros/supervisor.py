@@ -78,7 +78,15 @@ def manage(repo, root, args):
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
-                env=dict(os.environ, KIROS_SUPERVISOR=nonce),
+                env={
+                    **os.environ,
+                    "KIROS_SUPERVISOR": nonce,
+                    **(
+                        {"PYINSTALLER_RESET_ENVIRONMENT": "1"}
+                        if getattr(sys, "frozen", False)
+                        else {}
+                    ),
+                },
                 start_new_session=True,
             )
         for _ in range(100):

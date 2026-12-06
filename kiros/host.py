@@ -79,8 +79,8 @@ class Service:
         self.path = config_path.resolve()
         config = read_json(self.path)
         self.origin = endpoint(config["public_origin"])
-        entries = scopes(config)
-        for key, entry in entries.items():
+        self.repositories = scopes(config)
+        for key, entry in self.repositories.items():
             binding = installed(Path(entry["state_root"]))["binding"]
             if (binding["workspace_id"], binding["repository_id"]) != key:
                 raise ValueError("Host scope differs from the installed repository")
@@ -106,7 +106,7 @@ class Service:
 
         actor = records[0]["id"]
         rights = self.authority(key, actor)
-        entry = scopes(config).get(key)
+        entry = self.repositories.get(key)
         if entry is None or not rights:
             raise RPCError("forbidden", "No grant for this repository")
         prefix = (
@@ -135,7 +135,7 @@ class Service:
     def sweep(self, next_collection):
         from .operations import dispatch, pending_deliveries
 
-        for key, entry in scopes(read_json(self.path)).items():
+        for key, entry in self.repositories.items():
             try:
                 root = Path(entry["state_root"])
                 if (root / "restore-paused").exists():
