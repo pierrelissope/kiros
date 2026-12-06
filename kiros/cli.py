@@ -92,7 +92,11 @@ def arguments():
     )
     start.add_argument("--verify", metavar="ORIGIN_RUN")
     start.add_argument("--runtime")
-    start.add_argument("--target", metavar="BRANCH")
+    dest = start.add_mutually_exclusive_group()
+    dest.add_argument("--target", metavar="BRANCH")
+    dest.add_argument(
+        "--environment", help="pin a deployment environment as the destination"
+    )
     start.add_argument(
         "--allow-unpriced",
         action="store_true",
@@ -127,6 +131,20 @@ def arguments():
         default=60,
         help="seconds to wait for hosted patch output",
     )
+    ship = commands.add_parser(
+        "ship", help="preview or request delivery to the admitted destination"
+    )
+    ship.add_argument("run_id")
+    ship.add_argument("action", choices=("pull_request", "merge", "deploy", "rollback"))
+    ship.add_argument("--decision", action="append", default=[])
+    ship.add_argument("--preview", action="store_true")
+    ship.add_argument(
+        "--release-digest", help="SHA-256 of the verified release artifact"
+    )
+    ship.add_argument(
+        "--from-deployment", help="current deployment ID of the target environment"
+    )
+    ship.add_argument("--key", help="operation key for retries")
     ci = group("github-ci", "prepare and import protected workflow observations")
     for verb in ("prepare", "import"):
         sub = ci.add_parser(verb)
@@ -297,7 +315,9 @@ def run(args):
             root,
             args.objective_id,
             args.mode,
-            args.target,
+            {"kind": "environment", "id": args.environment}
+            if args.environment
+            else args.target,
             args.runtime,
             args.verify,
             args.key,
@@ -321,12 +341,21 @@ def run(args):
             kinds=args.kind,
             mediated=args.mediated,
         )
-    if command == "patch":
-        result = operations.patch(
-            client, args.run_id, args.decision, args.key, args.preview
+    if command in {"ship", "patch"}:
+        result = operations.ship(
+            client,
+            args.run_id,
+            args.decision,
+            args.key,
+            args.preview,
+            action=getattr(args, "action", "patch"),
+            release_digest=getattr(args, "release_digest", None),
+            from_deployment=getattr(args, "from_deployment", None),
         )
         if result.get("delivery_id") and client.registry:
             result = operations.dispatch(client.registry, result["delivery_id"])
+        if command == "ship":
+            return result
         if args.output and result.get("delivery_id") and not client.registry:
             deadline = time.monotonic() + args.timeout
             while (
@@ -382,6 +411,10 @@ def main():
             "error" in result
             or result.get("eligible") is False
             or result.get("status") in {"failed", "blocked"}
+            or (
+                args.command in {"ship", "patch"}
+                and result.get("state") in {"cancelled", "failed"}
+            )
         ):
             return 1
         return 0

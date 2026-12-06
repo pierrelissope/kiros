@@ -74,15 +74,15 @@ def start(client, root, objective_id, mode, target, runtime, verify, op_key, unp
     objective = client("objective.get", {"objective_id": objective_id, **revision})
     profile = json.loads(setup.load_inputs(None, root)["profile"])
     ceiling = objective["spec"]["delivery_ceiling"]
+    if isinstance(target, str):
+        target = {"kind": "branch", "id": target}
     params = {
         "objective_id": objective_id,
         "objective_revision": objective["objective_revision"],
         "mode": mode,
         "delivery_ceiling": ceiling,
         "runtime": runtime or profile["default_runtime"],
-        "target": {"kind": "branch", "id": target}
-        if target
-        else {"kind": "checkout", "id": client.scope["repository_id"]},
+        "target": target or {"kind": "checkout", "id": client.scope["repository_id"]},
     }
     if origin:
         params["verify_subject"] = subject(origin)
@@ -138,15 +138,48 @@ def listing(client, params):
 
 
 def patch(client, run_id, decision_ids, op_key, preview):
+    return ship(client, run_id, decision_ids, op_key, preview)
+
+
+def ship(
+    client,
+    run_id,
+    decision_ids,
+    op_key,
+    preview,
+    *,
+    action="patch",
+    release_digest=None,
+    from_deployment=None,
+):
     run = client("run.get", {"run_id": run_id})
-    evidence = list(listing(client, {"resource": "evidence", "run_id": run_id}))
     binding = {
         "subject": subject(run),
-        "action": "patch",
-        "target": {"kind": "checkout", "id": client.scope["repository_id"]},
-        "evidence_ids": [item["resource_id"] for item in evidence],
+        "action": action,
+        "target": run["target"],
+        "evidence_ids": [],
         "policy_digest": run["pins"]["policy_digest"],
     }
+    if action in ("deploy", "rollback"):
+        if run["target"]["kind"] != "environment" or not release_digest:
+            raise ValueError(
+                "This action requires an environment-target run and --release-digest"
+            )
+        if action == "rollback" and not from_deployment:
+            raise ValueError("Rollback requires --from-deployment")
+        binding.update(
+            release_digest=release_digest, from_deployment_id=from_deployment
+        )
+    elif release_digest or from_deployment:
+        raise ValueError("Release arguments apply only to deploy and rollback")
+    elif action == "patch":
+        binding["target"] = {"kind": "checkout", "id": client.scope["repository_id"]}
+    else:
+        if run["target"]["kind"] != "branch":
+            raise ValueError(
+                "Start a branch-target run with --target to ship this action"
+            )
+        binding["expected_target_revision"] = run["base"]
     params = {"binding": binding, "decision_ids": decision_ids}
     review = client("delivery.evaluate", params)
     if preview or not review["eligible"]:

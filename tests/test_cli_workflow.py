@@ -76,7 +76,7 @@ class TerminalWorkflow(unittest.TestCase):
         )
         return setup.installed(root)["binding"]
 
-    def ship(self, repo=None, env=None):
+    def ship(self, repo=None, env=None, ceiling="patch", target=()):
         opts = {"repo": repo, "env": env}
         objective = self.cmd(
             "submit",
@@ -85,9 +85,13 @@ class TerminalWorkflow(unittest.TestCase):
             "report.py",
             "--accept",
             "Print after",
+            "--ceiling",
+            ceiling,
             **opts,
         )
-        run = self.cmd("start", objective["objective_id"], "--allow-unpriced", **opts)
+        run = self.cmd(
+            "start", objective["objective_id"], "--allow-unpriced", *target, **opts
+        )
         result = self.cmd(
             "worker",
             "once",
@@ -128,6 +132,28 @@ print("Updated report")""",
                 self.assertEqual(
                     json.loads(reply.stdout)["error"]["code"], "invalid_request"
                 )
+
+    def test_preview_a_branch_shipment_without_contacting_the_provider(self):
+        self.install({"delivery_ceiling": "pull_request"})
+        (self.root / "providers.json").write_text(
+            json.dumps(
+                {"github": {"repository": "fixture/reports", "branches": ["main"]}}
+            )
+        )
+        run = self.ship(ceiling="pull_request", target=("--target", "main"))
+        draft = self.cmd("ship", run, "pull_request", "--preview")
+        self.assertTrue(draft["eligible"], draft)
+        binding = draft["binding"]
+        self.assertEqual(
+            binding["expected_target_revision"], self.git("rev-parse", "main")
+        )
+        self.assertEqual(binding["target"], {"kind": "branch", "id": "main"})
+        self.assertEqual(self.cmd("review", run, "--json")["delivery"], [])
+        merge = self.cmd("ship", run, "merge", "--preview", ok=False)
+        self.assertFalse(merge["eligible"])
+        self.assertIn(
+            "ceiling_exceeded", [reason["code"] for reason in merge["reasons"]]
+        )
 
     def test_patch_replays_in_an_independent_clone_and_import_is_idempotent(self):
         self.install()
