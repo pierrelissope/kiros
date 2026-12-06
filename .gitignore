@@ -1,15 +1,9 @@
 /.venv/
 /build/
-/dist/*.whl
-/dist/*.tar.gz
+/dist/
 /*.egg-info/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-/dist/kiros-macos-arm64
-/dist/kiros-linux-amd64
-/dist/SHA256SUMS
-
-/dist/qualification.json

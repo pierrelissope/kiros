@@ -14,10 +14,6 @@ REPO = VENDOR.parent
 CHECKOUTS = {
     "pstack": "cursor",
     "cursor-team-kit": "cursor",
-    "factory": "factory",
-    "codeaf": "codeaf",
-    "attractor": "attractor",
-    "bombadil": "bombadil",
 }
 
 
