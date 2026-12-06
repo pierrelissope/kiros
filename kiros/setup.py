@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from . import profile as profiles
+from .discovery import detect
 from .paths import DATA, atomic_write, contained, digest, encode, git, read_json
 
 CHOICES = {
@@ -108,7 +109,7 @@ def plan(repo, root, choices=None, adopt=False):
         previous = (
             read_json(root / "install.json") if (root / "install.json").exists() else {}
         )
-        discovery = profiles.detect(repo)
+        discovery = detect(repo)
         profile_path = contained(repo, FILES["profile"])
         profile = choices.get("profile") or (
             read_json(profile_path)

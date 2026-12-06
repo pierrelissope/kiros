@@ -8,13 +8,13 @@ version = "2.0.0a1"
 description = "A portable software factory for Git repositories"
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = ["jsonschema[format]>=4.25.1,<5"]
+dependencies = ["jsonschema[format]>=4.25.1,<5", "PyYAML>=6,<7"]
 
 [project.scripts]
 kiros = "kiros.cli:main"
 
 [project.optional-dependencies]
-dev = ["ruff>=0.9", "mypy>=1.13", "types-jsonschema", "build"]
+dev = ["ruff>=0.9", "mypy>=1.13", "types-jsonschema", "types-PyYAML", "build"]
 
 [tool.setuptools]
 packages = ["kiros"]

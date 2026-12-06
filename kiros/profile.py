@@ -1,10 +1,8 @@
-from pathlib import Path
-
 """Resolve repository capabilities and validate the inputs admitted by setup."""
 
 import re
-import shutil
 from functools import lru_cache
+from pathlib import Path
 
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
@@ -22,6 +20,8 @@ def schema(name):
 
 
 def validate(repo, profile, policy, lock):
+    from .check_observations import validate_oracle
+
     for name, value in (("profile", profile), ("policy", policy), ("pack-lock", lock)):
         error = next(schema(name).iter_errors(value), None)
         if error:
@@ -34,6 +34,8 @@ def validate(repo, profile, policy, lock):
         if capability["cwd"] != ".":
             contained(repo, capability["cwd"])
     for check in profile["checks"].values():
+        if "oracle" in check:
+            validate_oracle(repo, check["oracle"])
         if check["driver"] not in profile["capabilities"]:
             raise ValueError("Check references an unknown driver: " + check["driver"])
     for source in (profile, policy):
@@ -60,58 +62,6 @@ def validate(repo, profile, policy, lock):
     for route in profile["playbooks"].values():
         if route not in exports:
             raise ValueError("Playbook is missing from the lock: " + route)
-
-
-def detect(repo):
-    checks = []
-    package = repo / "package.json"
-    if package.is_file():
-        manager = next(
-            (
-                name
-                for marker, name in (
-                    ("pnpm-lock.yaml", "pnpm"),
-                    ("bun.lock", "bun"),
-                    ("yarn.lock", "yarn"),
-                )
-                if (repo / marker).exists()
-            ),
-            "npm",
-        )
-        for task in ("test", "lint", "typecheck", "build"):
-            if task in read_json(package).get("scripts", {}):
-                checks.append(
-                    (task, [manager, "run", task], "package.json#scripts." + task)
-                )
-    if (repo / "tests").is_dir() and (repo / "pyproject.toml").is_file():
-        project = (repo / "pyproject.toml").read_text()
-        argv = (
-            ["python3", "-m", "pytest"]
-            if "pytest" in project
-            else ["python3", "-m", "unittest", "discover", "-s", "tests"]
-        )
-        checks.append(("python-tests", argv, "pyproject.toml + tests/"))
-    elif (repo / "go.mod").is_file():
-        checks.append(("go-test", ["go", "test", "./..."], "go.mod"))
-    elif (repo / "Cargo.toml").is_file():
-        checks.append(("cargo-test", ["cargo", "test"], "Cargo.toml"))
-    instructions = [
-        str(p.relative_to(repo))
-        for p in (repo / "AGENTS.md", repo / "CLAUDE.md")
-        if p.is_file()
-    ]
-    workflows = sorted(
-        str(p.relative_to(repo)) for p in (repo / ".github/workflows").glob("*.y*ml")
-    )
-    return {
-        "commands": [
-            {"id": name, "argv": argv, "cwd": ".", "source": source}
-            for name, argv, source in checks
-        ],
-        "instructions": instructions,
-        "ci_files": workflows,
-        "installed_runtimes": [r for r in ("codex", "claude") if shutil.which(r)],
-    }
 
 
 def defaults(repo, discovery):
