@@ -85,6 +85,14 @@ The installed profile is a snapshot. To apply an organization policy, put a sche
 
 A protected GitHub check can run in a separately enrolled verifier repository. Prepare the scoped request with `github-ci prepare`, then import the completed GitHub Actions run. Kiros verifies the workflow, grading sources, checked-out revision, attempt and artifact before recording evidence. [Protected CI guide](protected-github-ci.md)
 
+### Recover a delivery after a controller restart
+
+The hosted service runs a dispatcher for each configured repository. A slow forge in one repository leaves the other dispatchers free to ship. Each dispatcher checks the original requester's current grants, decisions and exact binding before continuing a draft or merge that is still in preflight.
+
+A GitHub draft can continue from its first lookup or from its verified proposal branch. The controller durably records the submission boundary immediately before creating the PR. A guarded merge records its own boundary under the repository and branch lock immediately before the conditional merge request. While a write is uncertain the controller reads the provider, and an uncertain merge keeps its branch guard. A preflight cancellation releases only that delivery's merge guard. Drain controllers using the older merge protocol before upgrading a shared provider ledger. Older merge guards without a recorded boundary require authoritative readback. A backup restored in paused mode requires the provider reconciliation described below.
+
+For a reservation cancelled while still queued, submit a fresh request with a new operation key, a current run version and the required decisions. The new reservation has its own delivery ID. The original delivery and request receipts remain available for audit. A request that may already have reached the provider continues under its original effect identity.
+
 ## Recover, improve and extend
 
 - Use `kiros registry export backup.zip` at the authoritative host. Verify `registry restore backup.zip` in a fresh binding, then apply with `--apply`. A restored controller starts paused. Re-enroll operator-owned credentials and provider mappings before `registry resume`. A provider effect of uncertain outcome requires reconciliation. `registry maintain` reclaims eligible artifact bytes and leaves audit records.

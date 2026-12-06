@@ -79,7 +79,18 @@ def _reservation(ctx, p):
         (*ctx.key, ident),
     ).fetchone()
     if old:
-        return ctx.get("delivery", old[0])
+        previous = ctx.get("delivery", old[0])
+        if previous["state"] != "cancelled":
+            return previous
+        origin = ctx.get("delivery-origin", old[0])
+        # Older ledgers used version 2 for a first transition directly from requested.
+        if not (origin.get("cancelled_before_dispatch") or previous["version"] == 2):
+            return previous
+        ctx.db.execute(
+            "UPDATE effects SET operation_identity = operation_identity || ':cancelled:' || delivery_id "
+            "WHERE workspace_id=? AND repository_id=? AND delivery_id=?",
+            (*ctx.key, old[0]),
+        )
     did = ctx.id("dl")
     doc = {
         "delivery_id": did,
@@ -144,7 +155,12 @@ def handle(ctx, method, params):
         ctx.put(
             "delivery-origin",
             d["delivery_id"],
-            dict(origin, cancel_requested=True, version=origin["version"] + 1),
+            dict(
+                origin,
+                cancel_requested=True,
+                cancelled_before_dispatch=(state == "cancelled"),
+                version=origin["version"] + 1,
+            ),
         )
         _ledger(ctx, d["delivery_id"], state)
         return _save(ctx, d, state, reason=params["reason"])
@@ -175,26 +191,33 @@ def prepare_dispatch(ctx, delivery_id, lease=None):
         "lookup_only": d["state"] != "requested",
         "terminal": d["state"] in TERMINAL,
     }
-    if (
-        plan["lookup_only"]
-        and not plan["terminal"]
-        and origin["provider_config"]["id"] == "github"
-        and d["binding"]["action"] == "pull_request"
-        and not (ctx.root / "restore-paused").exists()
-    ):
-        phase = providers.draft_phase(plan)
-        if phase in ("branch", "branch_ready"):
+    github = origin["provider_config"]["id"] == "github"
+    is_draft = d["binding"]["action"] == "pull_request"
+    phase_of = providers.draft_phase if is_draft else providers.merge_phase
+    resumable = (None, "branch", "branch_ready") if is_draft else ("preflight",)
+    if github and plan["lookup_only"] and not plan["terminal"]:
+        phase = phase_of(plan)
+        if phase in ("stopped", "rejected"):
+            state = "cancelled" if phase == "stopped" else "failed"
+            _ledger(ctx, delivery_id, state)
+            plan.update(
+                terminal=True,
+                delivery=_save(
+                    ctx, d, state, reason="Provider preflight ended before submission."
+                ),
+            )
+        elif phase in resumable and not (ctx.root / "restore-paused").exists():
             if origin.get("cancel_requested"):
-                if providers.draft_phase(plan, (phase, "stopped")):
+                if phase_of(plan, (phase, "stopped")):
                     _ledger(ctx, delivery_id, "cancelled")
+                    reason = (
+                        "Draft creation stopped. The proposal branch may remain."
+                        if is_draft
+                        else "Merge stopped before submission."
+                    )
                     plan.update(
                         terminal=True,
-                        delivery=_save(
-                            ctx,
-                            d,
-                            "cancelled",
-                            reason="Draft creation stopped. The proposal branch may remain.",
-                        ),
+                        delivery=_save(ctx, d, "cancelled", reason=reason),
                     )
             else:
                 plan["lookup_only"] = False
@@ -211,15 +234,9 @@ def prepare_dispatch(ctx, delivery_id, lease=None):
         or not res["eligible"]
         or res["binding"] != d["binding"]
     ):
-        if (
-            d["state"] != "requested"
-            and origin["provider_config"]["id"] == "github"
-            and d["binding"]["action"] == "pull_request"
-        ):
-            phase = providers.draft_phase(plan)
-            if phase not in ("branch", "branch_ready") or not providers.draft_phase(
-                plan, (phase, "stopped")
-            ):
+        if d["state"] != "requested" and github:
+            phase = phase_of(plan)
+            if phase not in resumable or not phase_of(plan, (phase, "stopped")):
                 plan["lookup_only"] = True
                 return plan
         _ledger(ctx, delivery_id, "cancelled")
@@ -254,6 +271,10 @@ def prepare_dispatch(ctx, delivery_id, lease=None):
             return plan
         if d["binding"]["action"] == "deploy":
             plan["release_bytes"] = artifacts.read_bytes(ctx, current[0]["artifact_id"])
+    if github and not is_draft and d["state"] == "requested":
+        initialized = providers.merge_phase(plan, (None, "preflight"))
+        if not initialized and providers.merge_phase(plan) != "preflight":
+            plan["lookup_only"] = True
     _ledger(ctx, delivery_id, "issuing")
     plan["delivery"] = _save(ctx, d, "executing")
     return plan
@@ -263,18 +284,10 @@ def complete_dispatch(ctx, delivery_id, observation):
     d = ctx.get("delivery", delivery_id)
     if d["state"] in TERMINAL:
         return d
-    if d["state"] == "requested" and observation["state"] == "reconciling":
-        return d
     if d["state"] not in ("executing", "reconciling"):
         ctx.fail("invalid_state", "No authorized dispatch for this observation.")
     if observation["state"] != "succeeded":
         state = observation["state"]
-        if state == "deferred" and d["binding"]["action"] == "merge":
-            origin = ctx.get("delivery-origin", delivery_id)
-            if origin["provider_config"]["id"] == "github":
-                state = "cancelled" if origin.get("cancel_requested") else "requested"
-                _ledger(ctx, delivery_id, "pending" if state == "requested" else state)
-                return _save(ctx, d, state, reason=observation["reason"])
         if state not in ("reconciling", "failed"):
             ctx.fail("invalid_state", "Unexpected provider observation.")
         if state == d["state"] and observation.get("reason") == d.get("reason"):

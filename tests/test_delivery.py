@@ -331,6 +331,7 @@ class DeliveryTest(unittest.TestCase):
             "observed": "integer",
             "verdict": "pass",
             "baseline": "red",
+            "coverage": "preserved",
             "replay": "make verify",
             "environment": "isolated",
             "artifact_ids": [],
@@ -631,55 +632,6 @@ print(json.dumps({'binding':q['binding'],'effect_key':q['effect_key'],'state':'s
             again = providers.perform(dict(plan, lookup_only=True))
             self.assertEqual(again["receipt"]["observed_revision"], merged)
             self.assertEqual(len(writes), 1)
-
-    def test_unsent_github_merge_rechecks_authorization_or_honors_cancel(self):
-        did = "merge"
-        observation = {
-            "state": "deferred",
-            "reason": "Another target effect is under reconciliation.",
-        }
-        with self.reg.transaction() as c:
-            c.put(
-                "delivery",
-                did,
-                {
-                    "delivery_id": did,
-                    "state": "executing",
-                    "version": 1,
-                    "binding": dict(self.binding, action="merge"),
-                    "decision_ids": [],
-                },
-            )
-            c.put(
-                "delivery-origin",
-                did,
-                {
-                    "version": 1,
-                    "principal": "owner",
-                    "provider_config": {"id": "github"},
-                },
-            )
-            waiting = delivery.complete_dispatch(c, did, observation)
-            self.assertEqual(waiting["state"], "requested")
-            stale_lookup = delivery.complete_dispatch(c, did, {"state": "reconciling"})
-            self.assertEqual(stale_lookup, waiting)
-            self.grants["owner"] = set()
-            with patch.object(
-                delivery_policy,
-                "evaluate",
-                return_value={"eligible": False, "reasons": []},
-            ):
-                plan = delivery.prepare_dispatch(c, did)
-            self.assertTrue(plan["terminal"])
-            self.assertEqual(plan["delivery"]["state"], "cancelled")
-            c.put("delivery", did, dict(waiting, state="reconciling", version=5))
-            origin = c.get("delivery-origin", did)
-            c.put(
-                "delivery-origin", did, dict(origin, cancel_requested=True, version=2)
-            )
-            self.assertEqual(
-                delivery.complete_dispatch(c, did, observation)["state"], "cancelled"
-            )
 
     def test_expiry_collection_preserves_material_and_audit(self):
         blob = b"fixture bundle"

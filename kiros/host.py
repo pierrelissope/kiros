@@ -131,10 +131,15 @@ class Service:
             for cap in grant["capabilities"]
         }
 
-    def sweep(self, next_collection):
+    def sweep(self, next_collection, *, repository_key=None, stop=None):
         from .operations import dispatch, pending_deliveries
 
-        for key, entry in self.repositories.items():
+        entries = (
+            self.repositories.items()
+            if repository_key is None
+            else [(repository_key, self.repositories[repository_key])]
+        )
+        for key, entry in entries:
             try:
                 root = Path(entry["state_root"])
                 if (root / "restore-paused").exists():
@@ -152,6 +157,8 @@ class Service:
                         artifacts.collect(ctx)
                     next_collection[key] = time.monotonic() + 3600
                 for delivery_id in pending_deliveries(reg):
+                    if stop is not None and stop.is_set():
+                        return
                     try:
                         dispatch(reg, delivery_id)
                     except (OSError, ValueError, RPCError, sqlite3.Error) as exc:
@@ -168,24 +175,35 @@ class Service:
     def run(self, server):
         stop = threading.Event()
 
-        def sweep():
+        def sweep(key):
             next_collection: dict[tuple, float] = {}
             while not stop.is_set():
                 try:
-                    self.sweep(next_collection)
+                    self.sweep(next_collection, repository_key=key, stop=stop)
                 except (ValueError, OSError) as exc:
                     logging.getLogger(__name__).warning(
                         "Service configuration unavailable (%s)", type(exc).__name__
                     )
                 stop.wait(2)
 
-        worker = threading.Thread(target=sweep, name="kiros-dispatch", daemon=True)
-        worker.start()
+        workers = [
+            threading.Thread(
+                target=sweep,
+                args=(key,),
+                name=f"kiros-dispatch-{key[0]}-{key[1]}",
+                daemon=True,
+            )
+            for key in self.repositories
+        ]
+        for worker in workers:
+            worker.start()
         try:
             server.serve_forever()
         finally:
             stop.set()
-            worker.join(5)
+            deadline = time.monotonic() + 5
+            for worker in workers:
+                worker.join(max(0, deadline - time.monotonic()))
 
     def serve(self, host, port):
         if host not in {"127.0.0.1", "localhost"}:

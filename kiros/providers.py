@@ -216,26 +216,66 @@ def _gh(method, path, body=None):
     return json.loads(r.stdout)
 
 
-def draft_phase(plan, update=None):
-    """A durable pre-POST marker distinguishes a safe continuation from an ambiguous write."""
-    db = _ledger(plan)
+def _phase(db, plan, update=None):
+    # The table name predates merge support. Each delivery records its own write boundary.
     key = (json.dumps(plan["scope"], sort_keys=True), plan["delivery"]["delivery_id"])
-    try:
-        _lock_ledger(db, "draft", *key)
-        row = db.execute(
-            "SELECT phase FROM github_draft WHERE scope=? AND effect=?", key
-        ).fetchone()
-        before = row[0] if row else None
-        if update:
-            if before != update[0]:
-                return False
-            db.execute(
-                "INSERT INTO github_draft VALUES(?,?,?) ON CONFLICT(scope,effect) DO UPDATE SET phase=excluded.phase",
-                (*key, update[1]),
-            )
-            db.commit()
-            return True
+    row = db.execute(
+        "SELECT phase FROM github_draft WHERE scope=? AND effect=?", key
+    ).fetchone()
+    before = row[0] if row else None
+    if update is None:
         return before
+    if before != update[0]:
+        return False
+    db.execute(
+        "INSERT INTO github_draft VALUES(?,?,?) ON CONFLICT(scope,effect) DO UPDATE SET phase=excluded.phase",
+        (*key, update[1]),
+    )
+    return True
+
+
+def draft_phase(plan, update=None):
+    db = _ledger(plan)
+    try:
+        _lock_ledger(
+            db,
+            "draft",
+            json.dumps(plan["scope"], sort_keys=True),
+            plan["delivery"]["delivery_id"],
+        )
+        result = _phase(db, plan, update)
+        db.commit()
+        return result
+    finally:
+        db.close()
+
+
+def merge_phase(plan, update=None):
+    """Fence the possibly-issued PUT and its target guard in the same transaction."""
+    lock = (
+        plan["provider_config"]["repository"].lower()
+        + ":"
+        + plan["delivery"]["binding"]["target"]["id"]
+    )
+    did = plan["delivery"]["delivery_id"]
+    db = _ledger(plan)
+    try:
+        _lock_ledger(db, "github", lock)
+        guard = db.execute(
+            "SELECT effect FROM forge_guards WHERE target=?", (lock,)
+        ).fetchone()
+        if update == (None, "preflight") and guard and guard[0] == did:
+            # A pre-upgrade owner may already have sent its PUT.
+            return False
+        if update == ("preflight", "putting") and (not guard or guard[0] != did):
+            return False
+        result = _phase(db, plan, update)
+        if result and update and update[1] in ("stopped", "rejected"):
+            db.execute(
+                "DELETE FROM forge_guards WHERE target=? AND effect=?", (lock, did)
+            )
+        db.commit()
+        return result
     finally:
         db.close()
 
@@ -248,6 +288,7 @@ def _pull(plan):
         if "provider_config" in plan
         else config(plan["root"])["github"]
     )
+    plan = dict(plan, provider_config=gh)
     repo = gh["repository"]
     target = b["target"]["id"]
     oid = b["subject"]["candidate"]
@@ -285,6 +326,8 @@ def _pull(plan):
             )
         return candidates[0] if candidates else None
 
+    if b["action"] == "merge" and not plan["lookup_only"]:
+        merge_phase(plan, (None, "preflight"))
     pr = lookup()
     if b["action"] == "pull_request":
         if not pr and plan["lookup_only"]:
@@ -392,8 +435,11 @@ def _pull(plan):
             ),
         }
     if not pr:
+        unsent = not plan["lookup_only"] and merge_phase(
+            plan, ("preflight", "rejected")
+        )
         return {
-            "state": "reconciling" if plan["lookup_only"] else "failed",
+            "state": "failed" if unsent else "reconciling",
             "reason": "The bound draft PR was not found.",
         }
     number = str(pr["number"])
@@ -408,17 +454,20 @@ def _pull(plan):
         ).fetchone()
         if row and row[0] != did:
             return {
-                "state": "reconciling" if plan["lookup_only"] else "deferred",
+                "state": "reconciling",
                 "reason": "Another target effect is under reconciliation.",
             }
-        if not plan["lookup_only"]:
+        phase = _phase(db, plan)
+        legacy_owner = phase is None and row and row[0] == did
+        may_send = not plan["lookup_only"] and phase == "preflight"
+        if may_send:
             db.execute(
                 "INSERT INTO forge_guards VALUES(?,?) ON CONFLICT(target) DO NOTHING",
                 (lock, did),
             )
         db.commit()
         current = _gh("GET", purl)
-        if not current.get("merged") and plan["lookup_only"]:
+        if not current.get("merged") and not may_send:
             return {
                 "state": "reconciling",
                 "reason": "The provider merge is still unconfirmed.",
@@ -451,13 +500,19 @@ def _pull(plan):
                 or current["head"]["sha"] != oid
                 or current["draft"]
             ):
-                db.execute(
-                    "DELETE FROM forge_guards WHERE target=? AND effect=?", (lock, did)
-                )
-                db.commit()
+                if merge_phase(plan, ("preflight", "rejected")):
+                    return {
+                        "state": "failed",
+                        "reason": "Guard, review readiness, PR head or target base is ineligible.",
+                    }
                 return {
-                    "state": "failed",
-                    "reason": "Guard, review readiness, PR head or target base is ineligible.",
+                    "state": "reconciling",
+                    "reason": "Another dispatcher crossed the merge boundary.",
+                }
+            if not merge_phase(plan, ("preflight", "putting")):
+                return {
+                    "state": "reconciling",
+                    "reason": "Another dispatcher owns or stopped this merge.",
                 }
             _gh("PUT", purl + "/merge", {"sha": oid, "merge_method": "merge"})
             current = _gh("GET", purl)
@@ -465,6 +520,12 @@ def _pull(plan):
             return {
                 "state": "reconciling",
                 "reason": "The requested merge remains unconfirmed.",
+            }
+        if not legacy_owner and merge_phase(plan) != "putting":
+            unsent = merge_phase(plan, ("preflight", "rejected"))
+            return {
+                "state": "failed" if unsent else "reconciling",
+                "reason": "The observed merge cannot be attributed to this submission.",
             }
         merged = current["merge_commit_sha"]
         commit = _gh("GET", path + "/git/commits/" + merged)
