@@ -11,6 +11,7 @@ import urllib.parse
 from pathlib import Path
 
 from . import provider_plugins
+from .database import pg_connect, postgres_config
 from .git_material import git
 
 
@@ -69,6 +70,9 @@ def receipt(plan, provider, remote, ref, **fields):
 
 
 def _ledger(plan):
+    postgres = postgres_config(Path(plan["root"]))
+    if postgres is not None:
+        return pg_connect(postgres)
     db = sqlite3.connect(
         str(Path(plan["root"]) / "provider-effects.sqlite3"), timeout=20
     )
@@ -89,6 +93,14 @@ def _ledger(plan):
         "CREATE TABLE IF NOT EXISTS github_draft(scope TEXT,effect TEXT,phase TEXT,PRIMARY KEY(scope,effect))"
     )
     return db
+
+
+def _lock_ledger(db, *identity):
+    if isinstance(db, sqlite3.Connection):
+        db.execute("BEGIN IMMEDIATE")
+    else:
+        db.execute("BEGIN")
+        db.lock("provider", *identity)
 
 
 def read_environment(root, scope, target):
@@ -119,7 +131,7 @@ def _release(plan):
     did = d["delivery_id"]
     db = _ledger(plan)
     try:
-        db.execute("BEGIN IMMEDIATE")
+        _lock_ledger(db, "release", scope, target)
         old = db.execute(
             "SELECT receipt FROM effect_log WHERE scope=? AND effect=?", (scope, did)
         ).fetchone()
@@ -165,7 +177,7 @@ def _release(plan):
                     "reason": "Artifact bytes do not match the authorized release.",
                 }
             db.execute(
-                "INSERT OR IGNORE INTO release_artifacts VALUES(?,?,?)",
+                "INSERT INTO release_artifacts VALUES(?,?,?) ON CONFLICT(scope,digest) DO NOTHING",
                 (scope, b["release_digest"], body),
             )
         dep = "release-" + did
@@ -178,7 +190,7 @@ def _release(plan):
             release_digest=b["release_digest"],
         )
         db.execute(
-            "INSERT OR REPLACE INTO release_state VALUES (?,?,?,?)",
+            "INSERT INTO release_state VALUES (?,?,?,?) ON CONFLICT(scope,target) DO UPDATE SET deployment=excluded.deployment,digest=excluded.digest",
             (scope, target, dep, b["release_digest"]),
         )
         db.execute("INSERT INTO effect_log VALUES(?,?,?)", (scope, did, json.dumps(r)))
@@ -209,7 +221,7 @@ def draft_phase(plan, update=None):
     db = _ledger(plan)
     key = (json.dumps(plan["scope"], sort_keys=True), plan["delivery"]["delivery_id"])
     try:
-        db.execute("BEGIN IMMEDIATE")
+        _lock_ledger(db, "draft", *key)
         row = db.execute(
             "SELECT phase FROM github_draft WHERE scope=? AND effect=?", key
         ).fetchone()
@@ -218,7 +230,8 @@ def draft_phase(plan, update=None):
             if before != update[0]:
                 return False
             db.execute(
-                "INSERT OR REPLACE INTO github_draft VALUES(?,?,?)", (*key, update[1])
+                "INSERT INTO github_draft VALUES(?,?,?) ON CONFLICT(scope,effect) DO UPDATE SET phase=excluded.phase",
+                (*key, update[1]),
             )
             db.commit()
             return True
@@ -383,10 +396,10 @@ def _pull(plan):
     number = str(pr["number"])
     purl = path + "/pulls/" + number
     # The target guard persists across restarts and ambiguous sends.
-    lock = repo + ":" + target
+    lock = repo.lower() + ":" + target
     db = _ledger(plan)
     try:
-        db.execute("BEGIN IMMEDIATE")
+        _lock_ledger(db, "github", lock)
         row = db.execute(
             "SELECT effect FROM forge_guards WHERE target=?", (lock,)
         ).fetchone()
@@ -395,7 +408,10 @@ def _pull(plan):
                 "state": "reconciling",
                 "reason": "Another target effect is under reconciliation.",
             }
-        db.execute("INSERT OR IGNORE INTO forge_guards VALUES(?,?)", (lock, did))
+        db.execute(
+            "INSERT INTO forge_guards VALUES(?,?) ON CONFLICT(target) DO NOTHING",
+            (lock, did),
+        )
         db.commit()
         current = _gh("GET", purl)
         if not current.get("merged") and plan["lookup_only"]:
