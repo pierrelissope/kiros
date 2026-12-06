@@ -2471,7 +2471,12 @@
     },
     "contract_describe_params": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "source": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        }
+      },
       "additionalProperties": false
     },
     "contract_describe_result": {
@@ -6500,7 +6505,7 @@
       },
       "capability": "contract.read",
       "write": false,
-      "precondition": "Authenticated scope. Advertise the caller's effective capabilities and local limits.",
+      "precondition": "Authenticated scope. Advertise the caller's effective capabilities and local limits. Optional source preflight requires its current enrollment and configured audience.",
       "expected_version": false,
       "error_codes": [
         "invalid_request",

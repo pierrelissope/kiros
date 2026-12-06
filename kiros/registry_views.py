@@ -168,6 +168,18 @@ def handle(ctx, method, params):
         )
         caps = {catalog[name]["capability"] for name in methods}
         caps.update(c for c in ctx.capabilities if c != "*")
+        if "source" in params:
+            system = params["source"]
+            ctx.require("source:" + system)
+            binding = ctx.raw("source_binding", system)
+            if (
+                binding
+                and "principals" in binding
+                and ctx.principal not in binding["principals"]
+            ):
+                ctx.fail("forbidden", "The source binding excludes this principal.")
+            caps.add("source:" + system)
+
         return {
             "version": 2,
             "methods": methods,

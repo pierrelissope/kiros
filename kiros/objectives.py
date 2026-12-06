@@ -154,6 +154,8 @@ def handle(ctx, method, params):
             "created_at": ctx.now,
             "spec": spec,
         }
+        if source and source["system"] == "kiros-improve-personal":
+            ctx.restrict("objective", identity, [ctx.principal])
         event = "objective.submitted"
     ctx.db.execute(
         "INSERT INTO objective_revisions VALUES (?,?,?,?,?)",
