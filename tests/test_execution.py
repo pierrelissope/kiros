@@ -1,0 +1,234 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from kiros import setup
+from kiros.core import Registry, RPCError
+from kiros.paths import DATA, state_root
+from kiros.worker import run_once
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, check=True, text=True
+    ).stdout.strip()
+
+
+class ExecutionTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        home = Path(temp.name)
+        env = patch.dict(os.environ, {"KIROS_HOME": str(home / "home")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.repo = home / "reports"
+        example = DATA / "examples/pack"
+        shutil.copytree(example / "fixture", self.repo)
+        config = self.repo / ".kiros"
+        shutil.copytree(example / "packs", config / "packs")
+        shutil.copy2(example / "packs.lock.json", config / "packs.lock.json")
+        profile = json.loads((example / "profile.json").read_text())
+        profile["limits"]["cost_limit_microusd"] = None
+        git(self.repo, "init", "-b", "main")
+        git(self.repo, "config", "user.name", "Test")
+        git(self.repo, "config", "user.email", "test@example.org")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "baseline")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        self.root = state_root(self.repo)
+        installation = setup.plan(
+            self.repo, self.root, {"profile": profile}, adopt=True
+        )
+        setup.apply(self.repo, self.root, installation["plan"])
+        self.scope = {"workspace_id": "solo", "repository_id": "reports"}
+        self.registry = Registry(self.root, self.scope, repository=self.repo)
+        self.rpc = self.client(self.registry)
+        spec = {
+            "intent": "Fix CLI count",
+            "scope": "Reports CLI",
+            "preserve": ["Text output"],
+            "criteria": [
+                {
+                    "id": "cli-contract",
+                    "description": "An integer row count and preserved text",
+                }
+            ],
+            "delivery_ceiling": "patch",
+        }
+        self.obj = self.rpc("objective.submit", {"spec": spec}, key="submit")
+
+    def client(self, registry):
+        def rpc(method, params, key=None, version=None):
+            q = {
+                "version": 2,
+                "scope": self.scope,
+                "request_id": uuid.uuid4().hex,
+                "method": method,
+                "params": params,
+            }
+            if key:
+                q["idempotency_key"] = key
+            if version is not None:
+                q["expected_version"] = version
+            response = registry.rpc(q)
+            if "error" in response:
+                error = response["error"]
+                raise RPCError(error["code"], error["message"])
+            return response["result"]
+
+        return rpc
+
+    def start(self, **params):
+        actual = self.rpc("objective.get", {"objective_id": self.obj["objective_id"]})
+        p = {
+            "objective_id": self.obj["objective_id"],
+            "objective_revision": 1,
+            "mode": "implement",
+            "target": {"kind": "branch", "id": "main"},
+            "delivery_ceiling": "patch",
+            "limits": {"cost_limit_microusd": None},
+            **params,
+        }
+        return self.rpc("run.start", p, key=uuid.uuid4().hex, version=actual["version"])
+
+    def test_real_candidate_and_independent_verification(self):
+        run = self.start()
+        runner = [
+            sys.executable,
+            "-c",
+            (
+                "from pathlib import Path; import sys,json; brief=json.load(sys.stdin); "
+                "p=Path('report.py');p.write_text(p.read_text().replace('str(count)','count'));print(brief['unit'])"
+            ),
+        ]
+        outcome = run_once(self.rpc, self.repo, "codex", runner, ["implement"])
+        self.assertEqual(outcome["status"], "completed", outcome)
+        completed = self.rpc("run.get", {"run_id": run["run_id"]})
+        self.assertEqual(completed["state"], "completed")
+        self.assertNotEqual(completed["candidate"], self.base)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), self.base)
+        material = completed["material"]
+        self.assertEqual(material["locator"]["kind"], "git_bundle")
+        check = self.rpc("evidence.get", {"evidence_id": outcome["evidence_ids"][0]})[
+            "check"
+        ]
+        self.assertEqual((check["baseline"], check["verdict"]), ("red", "pass"))
+        self.start(mode="verify", verify_subject=material["subject"])
+        grants = {
+            "principals": {
+                "verifier": {
+                    "kinds": ["verify"],
+                    "mediated": True,
+                    "capabilities": ["cli-contract"],
+                    "runtimes": ["codex"],
+                }
+            }
+        }
+        (self.root / "worker-grants.json").write_text(json.dumps(grants))
+        actor = Registry(
+            self.root,
+            self.scope,
+            "verifier",
+            {
+                "work.claim",
+                "work.execute",
+                "run.read",
+                "run.input",
+                "objective.read",
+                "artifact.write",
+                "artifact.read",
+                "evidence.write",
+                "producer:independent",
+                "check:cli-contract",
+            },
+            repository=self.repo,
+        )
+        result = run_once(
+            self.client(actor), self.repo, "codex", kinds=["verify"], mediated=True
+        )
+        self.assertEqual(result["status"], "completed", result)
+        independent = self.rpc(
+            "evidence.get", {"evidence_id": result["evidence_ids"][0]}
+        )
+        self.assertEqual(independent["subject"], material["subject"])
+        self.assertEqual(independent["issuer"], "verifier")
+        with actor.transaction() as ctx:
+            self.assertEqual(
+                ctx.get("evidence-origin", independent["evidence_id"])["producer"],
+                "independent",
+            )
+
+    def test_checkpoint_survives_pause_resume_and_fences_old_owner(self):
+        run = self.start()
+        request = {"kinds": ["implement"], "capabilities": ["runtime:codex"]}
+        claim = self.rpc("work.claim", request, key="claim")["work"]
+        proof = {k: claim["lease"][k] for k in ("work_id", "generation", "lease_id")}
+        cp = {
+            "sequence": 1,
+            "phase": "investigated",
+            "completed_steps": ["Found cause"],
+            "remaining_steps": ["Fix"],
+            "pending_check_ids": [],
+            "artifact_ids": [],
+            "base": self.base,
+            "candidate": None,
+        }
+        self.rpc("work.renew", {"lease": proof, "checkpoint": cp}, key="cp")
+        run = self.rpc("run.get", {"run_id": run["run_id"]})
+        pause = self.rpc(
+            "run.pause",
+            {"run_id": run["run_id"], "reason": "Maintenance"},
+            key="pause",
+            version=run["version"],
+        )
+        with self.assertRaises(RPCError) as err:
+            self.rpc("work.renew", {"lease": proof}, key="late")
+        self.assertEqual(err.exception.code, "lease_lost")
+        self.rpc(
+            "run.resume",
+            {"run_id": run["run_id"], "reason": "Ready"},
+            key="resume",
+            version=pause["version"],
+        )
+        next_claim = self.rpc("work.claim", request, key="reclaim")["work"]
+        self.assertEqual(next_claim["resume_checkpoint"]["entry"], cp)
+        self.assertEqual(next_claim["lease"]["generation"], 2)
+
+    def test_plan_rejects_cycle_and_unknown_price(self):
+        run = self.start(limits={"cost_limit_microusd": 500})
+        r = {"run_id": run["run_id"]}
+        template = {
+            "title": "Investigate",
+            "kind": "investigate",
+            "required_capabilities": [],
+            "criterion_ids": [],
+        }
+        units = [
+            dict(template, unit_id="a", depends_on=["b"]),
+            dict(template, unit_id="b", depends_on=["a"]),
+        ]
+        with self.assertRaises(RPCError) as err:
+            self.rpc(
+                "run.plan",
+                {**r, "units": units, "reason": "Split"},
+                key="cycle",
+                version=run["version"],
+            )
+        self.assertEqual(err.exception.code, "invalid_request")
+        claim = self.rpc(
+            "work.claim",
+            {"kinds": ["implement"], "capabilities": ["runtime:codex"]},
+            key="no-price",
+        )
+        self.assertIsNone(claim["work"])
+        self.assertIn(
+            "budget_unavailable", self.rpc("run.get", r)["progress"]["next_action"]
+        )
