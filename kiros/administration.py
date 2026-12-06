@@ -154,6 +154,20 @@ def restore(repo, root, path, apply):
                 shutil.copyfileobj(src, dst, length=2**20)
             if file_digest(out) != checksum:
                 raise ValueError("Snapshot digest mismatch: " + name)
+        inputs = setup.load_inputs(repo, target)
+        profile, policy, lock = (
+            json.loads(inputs[key]) for key in ("profile", "policy", "lock")
+        )
+        setup.profiles.validate(repo, profile, policy, lock)
+        for pack in lock["packs"]:
+            directory = setup.pack_root(
+                repo, target, pack["id"], digest(inputs["lock"])
+            )
+            if any(
+                file_digest(contained(directory, name)) != expected
+                for name, expected in pack["files"].items()
+            ):
+                raise ValueError("Snapshot pack differs from its pinned inventory")
         binding = setup.installed(target)["binding"]
         if (
             any(binding[k] != v for k, v in manifest["scope"].items())

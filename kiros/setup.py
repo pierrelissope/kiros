@@ -190,9 +190,19 @@ def plan(repo, root, choices=None, adopt=False):
             if missing:
                 return {"required_choices": missing, "changes": []}
             binding["service_url"] = endpoint(binding["service_url"])
+        active_paths = sorted(proposed)
+        originals = dict(previous.get("originals", {}))
+        before_images = {}
         changes, conflicts = [], []
         for name in sorted(proposed.keys() | previous.get("managed", {}).keys()):
             current = read_if(contained(repo, name))
+            before_images[name] = (
+                base64.b64encode(current).decode() if current is not None else None
+            )
+            if name not in originals:
+                originals[name] = before_images[name]
+            if name not in active_paths and originals[name] is not None:
+                proposed[name] = base64.b64decode(originals[name])
             old = digest(current) if current is not None else None
             expected = previous.get("managed", {}).get(name)
             content = proposed.get(name)
@@ -218,6 +228,10 @@ def plan(repo, root, choices=None, adopt=False):
             )
         record = {
             "repository": str(repo),
+            "previous_plan": previous.get("plan"),
+            "before_images": before_images,
+            "active_paths": active_paths,
+            "originals": originals,
             "base": git(repo, "rev-parse", "--verify", "HEAD", required=False),
             "changes": changes,
             "binding": binding,
@@ -256,6 +270,10 @@ def apply(repo, root, plan_id):
                 "Review local changes and replan with --adopt: "
                 + ", ".join(plan["conflicts"])
             )
+        ledger_path = root / "install.json"
+        current_plan = read_json(ledger_path)["plan"] if ledger_path.is_file() else None
+        if current_plan not in {plan_id, plan.get("previous_plan")}:
+            raise ValueError("A newer installation exists. Generate a fresh plan")
         pending = root / "pending.json"
         if pending.exists() and read_json(pending)["plan"] != plan_id:
             raise ValueError(
@@ -301,7 +319,8 @@ def apply(repo, root, plan_id):
             "plan": plan_id,
             "binding": plan["binding"],
             "pins": pins,
-            "managed": {p: digest(data) for p, data in files.items()},
+            "managed": {p: digest(files[p]) for p in plan["active_paths"]},
+            "originals": {p: plan["originals"][p] for p in plan["active_paths"]},
         }
         atomic_write(root / "install.json", encode(ledger))
         pending.unlink()
@@ -315,21 +334,64 @@ def apply(repo, root, plan_id):
 def remove(repo, root, execute=False):
     with installation_lock(root, True):
         ledger = installed(root)
-        removable, retained = [], []
+        if (root / "pending.json").exists():
+            raise ValueError("Resume or abort the pending setup plan first")
+        removable, retained, restore = [], [], {}
         for name, expected in ledger["managed"].items():
-            path = contained(repo, name)
-            data = read_if(path)
+            data = read_if(contained(repo, name))
             if data is None:
                 continue
-            if digest(data) != expected:
+            originals = ledger.get("originals", {})
+            if digest(data) != expected or name not in originals:
                 retained.append(name)
-            else:
+            elif originals[name] is None:
                 removable.append(name)
+            elif base64.b64decode(originals[name]) != data:
+                restore[name] = base64.b64decode(originals[name])
+            else:
+                retained.append(name)
         if execute:
             for name in removable:
                 contained(repo, name).unlink()
+            for name, content in restore.items():
+                atomic_write(contained(repo, name), content, 0o644)
             (root / "install.json").unlink()
-        return {"applied": execute, "paths": removable, "retained": retained}
+        return {
+            "applied": execute,
+            "paths": removable,
+            "retained": retained,
+            "restore": list(restore),
+        }
+
+
+def abort(repo, root, plan_id):
+    with installation_lock(root, True):
+        pending = root / "pending.json"
+        if not pending.exists() or read_json(pending)["plan"] != plan_id:
+            raise ValueError("This is not the pending installation")
+        plan = read_json(root / "plans" / (plan_id + ".json"))
+        if str(repo) != plan["repository"]:
+            raise ValueError("Plan belongs to a different checkout")
+        if (root / "install.json").exists() and installed(root)["plan"] == plan_id:
+            pending.unlink()
+            return {"status": "applied"}
+        retained = []
+        for change in plan["changes"]:
+            path = contained(repo, change["path"])
+            current = read_if(path)
+            hashed = digest(current) if current is not None else None
+            if hashed == change["before"]:
+                continue
+            if hashed != change["after"]:
+                retained.append(change["path"])
+                continue
+            previous = plan["before_images"][change["path"]]
+            if previous is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_write(path, base64.b64decode(previous), 0o644)
+        pending.unlink()
+        return {"status": "aborted", "retained": retained}
 
 
 def doctor(repo, root):

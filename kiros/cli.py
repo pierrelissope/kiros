@@ -48,6 +48,8 @@ def arguments():
     )
     apply = json_flag(installer.add_parser("apply"))
     apply.add_argument("--plan", required=True)
+    abort = json_flag(installer.add_parser("abort"))
+    abort.add_argument("--plan", required=True)
     remove = json_flag(installer.add_parser("remove"))
     remove.add_argument("--apply", action="store_true")
     doctor = json_flag(
@@ -122,6 +124,13 @@ def arguments():
         default=60,
         help="seconds to wait for hosted patch output",
     )
+    ci = group("github-ci", "prepare and import protected workflow observations")
+    for verb in ("prepare", "import"):
+        sub = ci.add_parser(verb)
+        for option in ("run", "check", "criterion"):
+            sub.add_argument("--" + option, required=True)
+        if verb == "import":
+            sub.add_argument("--github-run", type=int, required=True)
     admin = group("registry", "export, import or reconnect private registry state")
     for verb in (
         "export",
@@ -202,12 +211,24 @@ def run(args):
             )
         if args.verb == "apply":
             return setup.apply(repo, root, args.plan)
+        if args.verb == "abort":
+            return setup.abort(repo, root, args.plan)
         return setup.remove(repo, root, args.apply)
     if command == "doctor":
         return (
             operations.exercise(repo, root, args.exercise)
             if args.exercise
             else setup.doctor(repo, root)
+        )
+    if command == "github-ci":
+        from . import github_ci
+        from .administration import local_registry
+
+        registry = local_registry(repo, root)
+        if args.verb == "prepare":
+            return github_ci.challenge(registry, args.run, args.check, args.criterion)
+        return github_ci.import_run(
+            registry, args.run, args.check, args.criterion, args.github_run
         )
     if command == "registry":
         from . import administration

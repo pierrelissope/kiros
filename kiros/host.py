@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import logging
+import sqlite3
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -103,19 +104,8 @@ class Service:
             raise RPCError("invalid_request", "Invalid repository scope")
         key = (scope["workspace_id"], scope["repository_id"])
 
-        def authority(name):
-            live = read_json(self.path)
-            return {
-                cap
-                for principal in live["principals"]
-                if principal["id"] == name
-                for grant in principal["grants"]
-                if (grant["workspace_id"], grant["repository_id"]) == key
-                for cap in grant["capabilities"]
-            }
-
         actor = records[0]["id"]
-        rights = authority(actor)
+        rights = self.authority(key, actor)
         entry = scopes(config).get(key)
         if entry is None or not rights:
             raise RPCError("forbidden", "No grant for this repository")
@@ -129,53 +119,64 @@ class Service:
             rights,
             repository=Path(entry["repository"]),
             transfer_base=prefix,
-            authority=authority,
+            authority=lambda name: self.authority(key, name),
         )
 
-    def run(self, server):
+    def authority(self, key, name):
+        return {
+            cap
+            for principal in read_json(self.path)["principals"]
+            if principal["id"] == name
+            for grant in principal["grants"]
+            if (grant["workspace_id"], grant["repository_id"]) == key
+            for cap in grant["capabilities"]
+        }
+
+    def sweep(self, next_collection):
         from .operations import dispatch, pending_deliveries
 
+        for key, entry in scopes(read_json(self.path)).items():
+            try:
+                root = Path(entry["state_root"])
+                if (root / "restore-paused").exists():
+                    continue
+                reg = Registry(
+                    root,
+                    dict(zip(("workspace_id", "repository_id"), key)),
+                    "kiros-dispatch",
+                    {"*"},
+                    repository=Path(entry["repository"]),
+                    authority=lambda name, key=key: self.authority(key, name),
+                )
+                if time.monotonic() >= next_collection.get(key, 0):
+                    with reg.transaction() as ctx:
+                        artifacts.collect(ctx)
+                    next_collection[key] = time.monotonic() + 3600
+                for delivery_id in pending_deliveries(reg):
+                    try:
+                        dispatch(reg, delivery_id)
+                    except (OSError, ValueError, RPCError, sqlite3.Error) as exc:
+                        logging.getLogger(__name__).warning(
+                            "Delivery %s awaits reconciliation (%s)",
+                            delivery_id,
+                            type(exc).__name__,
+                        )
+            except (OSError, ValueError, RPCError, sqlite3.Error) as exc:
+                logging.getLogger(__name__).warning(
+                    "Repository %s unavailable (%s)", key, type(exc).__name__
+                )
+
+    def run(self, server):
         stop = threading.Event()
 
         def sweep():
             next_collection: dict[tuple, float] = {}
             while not stop.is_set():
                 try:
-                    for key, entry in scopes(read_json(self.path)).items():
-                        root = Path(entry["state_root"])
-                        if (root / "restore-paused").exists():
-                            continue
-
-                        # Provider authority belongs to the publisher service. The gate
-                        # separately resolves the requesting principal at dispatch time.
-                        def authority(name, key=key):
-                            return {
-                                cap
-                                for principal in read_json(self.path)["principals"]
-                                if principal["id"] == name
-                                for grant in principal["grants"]
-                                if (grant["workspace_id"], grant["repository_id"])
-                                == key
-                                for cap in grant["capabilities"]
-                            }
-
-                        reg = Registry(
-                            root,
-                            dict(zip(("workspace_id", "repository_id"), key)),
-                            "kiros-dispatch",
-                            {"*"},
-                            repository=Path(entry["repository"]),
-                            authority=authority,
-                        )
-                        if time.monotonic() >= next_collection.get(key, 0):
-                            with reg.transaction() as ctx:
-                                artifacts.collect(ctx)
-                            next_collection[key] = time.monotonic() + 3600
-                        for delivery_id in pending_deliveries(reg):
-                            dispatch(reg, delivery_id)
-                except (ValueError, OSError, RPCError) as exc:
+                    self.sweep(next_collection)
+                except (ValueError, OSError) as exc:
                     logging.getLogger(__name__).warning(
-                        "Dispatch sweep could not complete (%s)", type(exc).__name__
+                        "Service configuration unavailable (%s)", type(exc).__name__
                     )
                 stop.wait(2)
 

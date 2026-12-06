@@ -141,3 +141,18 @@ class SetupTests(unittest.TestCase):
             cmd("run", id="local-command")
         cmd("remove", id="local-command", apply=True)
         self.assertEqual(cmd("list")["registrations"], [])
+
+    def test_removal_preserves_preexisting_profile_and_restores_adopted_skill(self):
+        profile = setup.profiles.defaults(self.repo, setup.detect(self.repo))
+        folder = self.repo / ".kiros"
+        folder.mkdir()
+        original = encode(profile)
+        (folder / "profile.json").write_bytes(original)
+        skill = self.repo / ".agents/skills/kiros-work/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_bytes(b"my previous skill")
+        p = setup.plan(self.repo, self.root, {"runtimes": ["codex"]}, adopt=True)
+        setup.apply(self.repo, self.root, p["plan"])
+        setup.remove(self.repo, self.root, True)
+        self.assertEqual((folder / "profile.json").read_bytes(), original)
+        self.assertEqual(skill.read_bytes(), b"my previous skill")
