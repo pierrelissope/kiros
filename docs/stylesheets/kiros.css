@@ -15,19 +15,20 @@
 }
 
 [data-md-color-scheme="slate"] {
-  --kiros-canvas: #151c24;
-  --kiros-surface: #19222d;
-  --kiros-muted: #a9b5c3;
-  --kiros-line: #344252;
-  --kiros-link: #abc6c8;
-  --kiros-active: #25343e;
+  --md-hue: 0;
+  --kiros-canvas: #101010;
+  --kiros-surface: #181818;
+  --kiros-muted: #b4b4b4;
+  --kiros-line: #353535;
+  --kiros-link: #d3d3d3;
+  --kiros-active: #262626;
   --md-default-bg-color: var(--kiros-canvas);
-  --md-default-fg-color: #ecf1f5;
+  --md-default-fg-color: #efefef;
   --md-default-fg-color--light: var(--kiros-muted);
-  --md-accent-fg-color: #c6dddf;
+  --md-accent-fg-color: #fff;
   --md-typeset-a-color: var(--kiros-link);
-  --md-code-bg-color: #202c38;
-  --md-code-fg-color: #e3edf4;
+  --md-code-bg-color: #1d1d1d;
+  --md-code-fg-color: #e7e7e7;
 }
 
 [data-md-color-scheme] {
@@ -193,6 +194,12 @@
   color: #e3edf4;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .docs-output pre > code {
+  background: var(--md-code-bg-color);
+  border-color: var(--kiros-line);
+  color: var(--md-code-fg-color);
 }
 
 .md-typeset .docs-output .md-code__button {
