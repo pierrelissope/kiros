@@ -1,0 +1,35 @@
+# Kiros documentation
+
+## Use Kiros
+
+1. [Install Kiros and ship your first patch](getting-started.md)
+2. [Follow an objective through routing, execution, review and delivery](how-it-works.md)
+3. [Operate a factory from the terminal](operation.md), including draft PRs, background workers, backups and recovery
+4. [Configure project checks, limits and playbooks](setup-and-playbooks.md)
+
+## Run Kiros for a team
+
+- [Run a shared registry](operation.md#run-a-shared-service)
+- [Share worker slots across repositories](workspace-pools.md) and [run multiple controller hosts](postgresql.md)
+- [Use protected GitHub CI evidence](protected-github-ci.md) and [record individual check observations](check-observations.md)
+
+## Build on Kiros
+
+- [Use the public protocol](integration-contract.md) from your own bot, UI or intake adapter.
+- [Bring a playbook, worker, verifier or forge](extension-authoring.md) and [qualify a worker host](host-conformance.md).
+- [See which upstream sources are included](upstream-reuse.md).
+
+## Contribute to Kiros
+
+| Path | What you will find |
+| --- | --- |
+| [kiros/](../kiros/) | CLI, registry, worker and delivery code. Start with `cli.py` for terminal commands, `execution.py` for run admission, `worker.py` for execution and `delivery.py` for shipping. |
+| [skills/](../skills/) | The `kiros-setup` and `kiros-work` instructions installed in coding agents. |
+| [contracts/](../contracts/) | Protocol and configuration schemas, fixtures and contract checks. |
+| [examples/](../examples/) | Runnable examples for intake, campaigns, external packs and protected CI. |
+| [tests/](../tests/) | Integration tests, including end-to-end CLI and recovery paths. |
+| [vendor/](../vendor/) | Pinned upstream sources and their licenses. |
+| [scripts/](../scripts/) | Release tooling and the smoke test for the packaged CLI. |
+| [dist/](../dist/) | Local build output such as wheels, binaries and checksums. Git also tracks the original v2 specification export and implementation snapshot in this directory. Use the live guides and source for current behavior. |
+
+The intended product behavior is in the [product specification](product-spec.md) and [user journeys](user-journeys.md). The [acceptance catalog](acceptance.md) describes the conformance tests for that vision. The [implementation plan](implementation.md) records the original delivery sequence. Run [qualification checks](operation.md#installation-qualification) before claiming support for a new path.
