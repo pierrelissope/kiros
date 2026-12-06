@@ -34,19 +34,33 @@ def postgres_config(root):
         )
     try:
         config = read_json(path)
-        if isinstance(config, dict) and len(config) == 1:
-            service = config.get("service")
-            variable = config.get("dsn_env")
-            if isinstance(service, str) and re.fullmatch(
-                r"[a-zA-Z][a-zA-Z0-9._-]{0,62}", service
-            ):
-                return config
-            if isinstance(variable, str) and re.fullmatch(
-                r"[a-zA-Z_][a-zA-Z0-9_]{0,126}", variable
-            ):
-                return config
     except (OSError, ValueError):
-        pass
+        config = {}
+    connection_keys = {
+        "service": r"[a-zA-Z][a-zA-Z0-9._-]{0,62}",
+        "dsn_env": r"[a-zA-Z_][a-zA-Z0-9_]{0,126}",
+    }
+    if isinstance(config, dict) and len(config) == 1:
+        key, value = next(iter(config.items()))
+        if (
+            key in connection_keys
+            and isinstance(value, str)
+            and re.fullmatch(connection_keys[key], value)
+        ):
+            marker = root / "postgres-bound.json"
+            if marker.exists():
+                try:
+                    identity = read_json(marker)["instance"]
+                except (KeyError, OSError, TypeError, ValueError):
+                    identity = None
+                if not isinstance(identity, str) or not re.fullmatch(
+                    r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", identity
+                ):
+                    raise BackendError(
+                        "The enrolled PostgreSQL registry identity is unreadable."
+                    )
+                config["expected_instance"] = identity
+            return config
     raise BackendError(
         "PostgreSQL configuration requires a libpq service name or an environment-variable name."
     )
@@ -144,6 +158,29 @@ def pg_connect(config):
                     "The configured PostgreSQL connection environment variable is unavailable."
                 )
             conn = psycopg.connect(dsn, **options)
+        expected = config.get("expected_instance")
+        if expected is not None:
+            try:
+                row = conn.execute(
+                    "SELECT version,instance_id FROM kiros_v2.storage_version WHERE singleton"
+                ).fetchone()
+            except psycopg.Error as error:
+                conn.close()
+                if error.sqlstate in {"42P01", "3F000"}:
+                    raise BackendError(
+                        "The configured PostgreSQL database differs from the enrolled registry."
+                    ) from None
+                raise
+            if row is None or str(row[1]) != expected:
+                conn.close()
+                raise BackendError(
+                    "The configured PostgreSQL database differs from the enrolled registry."
+                )
+            if row[0] != 1:
+                conn.close()
+                raise BackendError(
+                    "This service cannot operate the installed PostgreSQL schema version."
+                )
         return PgConnection(conn, psycopg.Error)
     except psycopg.Error:
         raise BackendError(
@@ -185,18 +222,20 @@ class PostgresBackend:
         return pg_connect(self.config)
 
     def initialize(self, scope):
-        instance = initialize_postgres(self.config)
-        marker = self.root / "postgres-bound.json"
-        # Serialize first enrollment even when configured roots live on a shared filesystem.
-        with (self.root / "postgres-enrollment.lock").open("a+b") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            if marker.exists():
-                if read_json(marker) != {"instance": instance}:
-                    raise BackendError(
-                        "The configured PostgreSQL database differs from the enrolled registry."
-                    )
-            else:
-                atomic_write(marker, encode({"instance": instance}))
+        if "expected_instance" not in self.config:
+            instance = initialize_postgres(self.config)
+            marker = self.root / "postgres-bound.json"
+            # Serialize first enrollment even when configured roots live on a shared filesystem.
+            with (self.root / "postgres-enrollment.lock").open("a+b") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if marker.exists():
+                    if read_json(marker) != {"instance": instance}:
+                        raise BackendError(
+                            "The configured PostgreSQL database differs from the enrolled registry."
+                        )
+                else:
+                    atomic_write(marker, encode({"instance": instance}))
+            self.config = dict(self.config, expected_instance=instance)
         db = self.connect()
         try:
             self.begin(db, scope)

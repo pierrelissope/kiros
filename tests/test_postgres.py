@@ -81,24 +81,25 @@ class PostgreSQLTests(PostgresProviderCases, unittest.TestCase):
         cls.container = "kiros-pg-" + uuid.uuid4().hex[:12]
         # Credentials and all data are generated only for this disposable loopback instance.
         passwd = secrets.token_hex(18)
-        name = docker(
-            "run",
-            "-d",
-            "--rm",
-            "--name",
-            cls.container,
-            "-p",
-            "127.0.0.1::5432",
-            "-e",
-            "POSTGRES_USER=kiros_fixture",
-            "-e",
-            "POSTGRES_DB=kiros_fixture",
-            "-e",
-            "POSTGRES_PASSWORD=" + passwd,
-            "--tmpfs",
-            "/var/lib/postgresql/data",
-            "postgres:16-alpine",
-        )
+        with patch.dict(os.environ, {"POSTGRES_PASSWORD": passwd}):
+            name = docker(
+                "run",
+                "-d",
+                "--rm",
+                "--name",
+                cls.container,
+                "-p",
+                "127.0.0.1::5432",
+                "-e",
+                "POSTGRES_USER=kiros_fixture",
+                "-e",
+                "POSTGRES_DB=kiros_fixture",
+                "-e",
+                "POSTGRES_PASSWORD",
+                "--tmpfs",
+                "/var/lib/postgresql/data",
+                "postgres:16-alpine",
+            )
         cls.fixture.callback(docker, "rm", "-f", name)
         port = docker("port", name, "5432/tcp").rsplit(":", 1)[1]
         cls.config = {"dsn_env": "KIROS_PG_TEST_DISPOSABLE"}
@@ -320,6 +321,26 @@ class PostgreSQLTests(PostgresProviderCases, unittest.TestCase):
             self.assertRaisesRegex(BackendError, "differs from"),
         ):
             Registry(self.root, self.scope)
+        with (
+            patch.dict(
+                os.environ,
+                {variable: make_conninfo(os.environ[variable], dbname=fresh_db)},
+            ),
+            self.assertRaisesRegex(BackendError, "differs from"),
+            reg.transaction(),
+        ):
+            self.fail("An existing registry should fence a switched connection.")
+        self.assertEqual(
+            execute(
+                "psql",
+                "-At",
+                "--username=kiros_fixture",
+                "--dbname=" + fresh_db,
+                "-c",
+                "SELECT count(*) FROM pg_namespace WHERE nspname='kiros_v2'",
+            ),
+            "0",
+        )
 
     def test_two_host_processes_publish_one_controlled_release(self):
         from kiros import profile as profiles
