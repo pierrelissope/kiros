@@ -2,6 +2,7 @@
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
@@ -47,6 +48,27 @@ def wrap(argv, checkout, cwd, procedures=None, *, read_only=False):
             for p in root.parents
         )
         read_pack = '(allow file-read* (subpath (param "PACK")))' if procedures else ""
+        framework_versions = Path("/Library/Frameworks/Python.framework/Versions")
+        framework = next(
+            (
+                parent
+                for parent in Path(executable).parents
+                if parent.parent == framework_versions
+                and re.fullmatch(r"[0-9]+\.[0-9]+", parent.name)
+                and Path(executable).parent == parent / "bin"
+                and re.fullmatch(r"python[0-9.]*", Path(executable).name)
+            ),
+            None,
+        )
+        python_read = (
+            "(allow file-read-metadata file-test-existence "
+            '(literal "/Library/Frameworks") '
+            '(literal "/Library/Frameworks/Python.framework") '
+            '(literal "/Library/Frameworks/Python.framework/Versions"))\n'
+            '(allow file-read* file-map-executable (subpath (param "PYTHON")))'
+            if framework
+            else ""
+        )
         workspace_write = (
             '(allow file-write* (subpath (param "ROOT")))' if not read_only else ""
         )
@@ -55,6 +77,7 @@ def wrap(argv, checkout, cwd, procedures=None, *, read_only=False):
 (import "dyld-support.sb")
 (allow file-read-metadata file-test-existence (literal "/Library") (literal "/Library/Developer") (literal "/opt") (literal "/opt/homebrew") (literal "/usr"))
 {read_pack}
+{python_read}
 (allow process-exec process-fork sysctl-read)
 (allow signal (target self))
 (allow file-read-metadata {ancestors})
@@ -75,6 +98,7 @@ def wrap(argv, checkout, cwd, procedures=None, *, read_only=False):
             "-D",
             "GIT=" + str(root / ".git"),
             *(["-D", "PACK=" + str(procedures)] if procedures else []),
+            *(["-D", "PYTHON=" + str(framework)] if framework else []),
             "-p",
             profile,
             executable,
