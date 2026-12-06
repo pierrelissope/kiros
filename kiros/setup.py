@@ -45,7 +45,7 @@ def installed(root):
     path = root / "install.json"
     if not path.is_file():
         raise ValueError(
-            "This checkout needs 'kiros setup plan' and 'kiros setup apply'"
+            "Kiros is not connected here. Run 'kiros setup' in this checkout."
         )
     return read_json(path)
 
@@ -255,7 +255,9 @@ def plan(repo, root, choices=None, adopt=False):
 
 def apply(repo, root, plan_id):
     if not re.fullmatch("[0-9a-f]{64}", plan_id):
-        raise ValueError("Invalid plan digest")
+        raise ValueError(
+            "Invalid plan digest. Run 'kiros setup plan' and copy the apply command it prints."
+        )
     with installation_lock(root, True):
         content = (root / "plans" / (plan_id + ".json")).read_bytes()
         if digest(content)[7:] != plan_id:

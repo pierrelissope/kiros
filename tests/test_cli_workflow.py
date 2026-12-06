@@ -1,6 +1,7 @@
 """Drive the installed public interface from an independent repository and process."""
 
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kiros import setup
+from kiros import cli, setup
 from kiros.host import Service
 from kiros.paths import DATA, encode, state_root
 
@@ -75,6 +76,41 @@ class TerminalWorkflow(unittest.TestCase):
             self.cmd("setup", "apply", "--plan", plan["plan"], repo=repo)["updated"], []
         )
         return setup.installed(root)["binding"]
+
+    def test_setup_in_terminal_previews_and_requires_confirmation(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        def terminal(*args, answer=""):
+            output = Terminal()
+            with (
+                patch.object(cli, "repository", return_value=self.repo),
+                patch.object(sys, "argv", ["kiros", *args]),
+                patch.object(sys, "stdin", Terminal(answer)),
+                patch.object(sys, "stdout", output),
+            ):
+                code = cli.main()
+            self.assertEqual(code, 0, output.getvalue())
+            return output.getvalue()
+
+        preview = terminal("setup", "plan")
+        self.assertIn("Add .kiros/profile.json", preview)
+        machine_plan = self.cmd("setup", "plan", "--json")
+        self.assertIn(f"kiros setup apply --plan {machine_plan['plan']}", preview)
+
+        cancelled = terminal("setup", answer="\n")
+        self.assertIn("Apply this plan? [y/N]", cancelled)
+        self.assertIn("Setup cancelled", cancelled)
+        self.assertFalse((self.repo / ".kiros/profile.json").exists())
+
+        applied = terminal("setup", answer="y\n")
+        self.assertIn("Kiros is connected (local)", applied)
+        self.assertIn("use kiros-work", applied)
+        self.assertTrue((self.repo / ".kiros/profile.json").exists())
+        self.assertEqual(setup.installed(self.root)["plan"], machine_plan["plan"])
+        self.assertIn("Kiros is connected", terminal("doctor"))
+        self.assertEqual(self.cmd("doctor", "--json")["binding"]["state"], "local")
 
     def ship(self, repo=None, env=None, ceiling="patch", target=()):
         opts = {"repo": repo, "env": env}

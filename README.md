@@ -14,10 +14,9 @@ Grab Git and Python, then run this in the repo you want to try.
 python3 -m venv ~/kiros-venv
 . ~/kiros-venv/bin/activate
 python -m pip install git+https://github.com/pierrelissope/kiros.git
-cd /path/to/your/project
-kiros setup plan
-kiros setup apply --plan PLAN_DIGEST
 ```
+
+From the repo you want to connect, run `kiros setup`. It shows the files it will change and asks before applying.
 
 Open Codex or Claude Code there and use `kiros-work`. Pick something small enough to check yourself.
 

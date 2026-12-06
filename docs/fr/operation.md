@@ -20,13 +20,12 @@ Avec une CLI compatible, le skill demande jusqu’où l’agent peut aller, quel
 ```
 
 ```sh
-kiros setup plan --choices choices.json --json
-kiros setup apply --plan PLAN_DIGEST --json
-kiros registry info
-kiros doctor --json
+kiros setup plan --choices choices.json
 ```
 
-Le plan affiche les étapes de CI et les commandes de packages détectées, avec leurs chemins, arguments et répertoires de travail. Relis-le avant de l’appliquer. Les instructions, checks et skills personnalisés existants peuvent demander une adoption explicite. Si l’application s’interrompt, relance-la avec le même digest ou annule-la avec `kiros setup abort --plan PLAN_DIGEST`. Le control plane admet les runs une fois la configuration complète installée. Commit les fichiers proposés selon le workflow du repo. `kiros setup remove` prévisualise la désinstallation. Ajoute `--apply` pour retirer les fichiers générés et restaurer les originaux.
+Relis le plan, puis copie la commande d’application complète qu’il affiche. Ajoute `--json` au plan pour les détails et les diffs. Dans un script, lis le champ `plan` de ce JSON et passe-le à `kiros setup apply --plan`. Les fichiers personnalisés peuvent demander une adoption explicite. Si l’application s’interrompt, relance-la avec le même digest ou passe ce digest à `kiros setup abort --plan`. Kiros admet les runs une fois la configuration complète installée. Commit les fichiers selon le workflow du repo. `kiros setup remove` prévisualise la désinstallation. Ajoute `--apply` pour retirer les fichiers générés et restaurer les originaux.
+
+Après application, lance `kiros registry info` pour voir le binding et `kiros doctor` pour voir ce qui est prêt.
 
 Définis `KIROS_HOME` pour choisir un emplacement privé pour le registry. Sur macOS, le défaut est le dossier utilisateur `Library/Application Support/Kiros`. Sur Linux, c’est le dossier `kiros` sous `XDG_STATE_HOME` ou `~/.local/state`. Le chemin affiché par `registry info` contient la base SQLite qui fait autorité, les entrées admises, les procédures conservées, le journal du setup et la configuration administrative. Tu peux relier un clone propre à un registry local existant avec `registry link ORIGINAL_STATE_ROOT`, puis `--apply` après avoir inspecté le binding.
 

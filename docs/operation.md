@@ -20,13 +20,12 @@ With a compatible installed CLI, the skill asks how far the agent can go, which 
 ```
 
 ```sh
-kiros setup plan --choices choices.json --json
-kiros setup apply --plan PLAN_DIGEST --json
-kiros registry info
-kiros doctor --json
+kiros setup plan --choices choices.json
 ```
 
-The plan displays discovered CI steps and package commands with their paths, arguments and working directories. Review them before applying. Existing instructions, project checks, and personalized skills may require explicit adoption. An interrupted apply can be retried with the same digest or rolled back with `kiros setup abort --plan PLAN_DIGEST`. The control plane admits work only against the complete installed configuration. Commit the proposed project files through the repository's normal workflow. Use `kiros setup remove` to preview uninstall and `--apply` to remove generated files and restore originals.
+Review the plan, then copy the complete apply command it prints. Add `--json` to planning for details and diffs. In scripts, read the `plan` field from that JSON and pass it to `kiros setup apply --plan`. Existing instructions, project checks and personalized skills may require explicit adoption. Retry an interrupted apply with the same digest or pass that digest to `kiros setup abort --plan`. Kiros admits work once the configuration is fully installed. Commit the proposed files through the repo’s normal workflow. Use `kiros setup remove` to preview uninstall and `--apply` to remove generated files and restore originals.
+
+After applying, run `kiros registry info` to see the binding and `kiros doctor` to inspect readiness.
 
 Set `KIROS_HOME` to choose a private location for registry state. The default on macOS is the user's Library/Application Support/Kiros directory. On Linux it is the kiros directory under XDG_STATE_HOME or ~/.local/state. The path printed by `registry info` holds the authoritative SQLite database, admitted inputs, retained procedures, setup ledger and administrative configuration. A clean clone can be linked to an existing local registry using `registry link ORIGINAL_STATE_ROOT` and then `--apply` after inspecting the binding.
 

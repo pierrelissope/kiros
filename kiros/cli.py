@@ -6,7 +6,17 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, adapters, campaigns, intake, operations, pool, review, setup
+from . import (
+    __version__,
+    adapters,
+    campaigns,
+    intake,
+    operations,
+    pool,
+    review,
+    setup,
+    setup_cli,
+)
 from .core import RPCError, protocol
 from .paths import read_json, repository, state_root, wire_json
 from .transport import Client
@@ -41,24 +51,7 @@ def arguments():
     json_flag(
         commands.add_parser("version", help="show release and supported interfaces")
     )
-    installer = group("setup", "plan or apply repository integration")
-    plan = json_flag(installer.add_parser("plan"))
-    plan.add_argument("--choices", type=Path)
-    plan.add_argument(
-        "--adopt",
-        action="store_true",
-        help="include reviewed changes to existing managed files",
-    )
-    apply = json_flag(installer.add_parser("apply"))
-    apply.add_argument("--plan", required=True)
-    abort = json_flag(installer.add_parser("abort"))
-    abort.add_argument("--plan", required=True)
-    remove = json_flag(installer.add_parser("remove"))
-    remove.add_argument("--apply", action="store_true")
-    doctor = json_flag(
-        commands.add_parser("doctor", help="inspect the installed factory")
-    )
-    doctor.add_argument("--exercise", metavar="CHECK")
+    setup_cli.configure(commands)
     skills = commands.add_parser(
         "skill", help="export a release skill into an agent discovery directory"
     )
@@ -238,22 +231,8 @@ def run(args):
         return campaigns.run(args, repo, root)
     if command == "adapter":
         return adapters.run(args, repo, root)
-    if command == "setup":
-        if args.verb == "plan":
-            return setup.plan(
-                repo, root, read_json(args.choices) if args.choices else {}, args.adopt
-            )
-        if args.verb == "apply":
-            return setup.apply(repo, root, args.plan)
-        if args.verb == "abort":
-            return setup.abort(repo, root, args.plan)
-        return setup.remove(repo, root, args.apply)
-    if command == "doctor":
-        return (
-            operations.exercise(repo, root, args.exercise)
-            if args.exercise
-            else setup.doctor(repo, root)
-        )
+    if command in {"setup", "doctor"}:
+        return setup_cli.run(args, repo, root)
     if command == "playbooks":
         from .playbooks import catalog
 

@@ -15,15 +15,14 @@ Keep that virtual environment active when you open your coding terminal. That’
 
 ## <span class="step-number" aria-hidden="true">2</span> Connect a repository { #connect-a-repository .docs-step }
 
+From the repo you want to connect, run:
+
 ```sh
-cd /path/to/your/project
-kiros setup plan
-kiros setup apply --plan PLAN_DIGEST
-kiros doctor
+kiros setup
 ```
 
-Look over the plan first. It shows the runtimes Kiros found, the checks it’s proposing, and the profile, pack lock, and skills it’ll install. Copy the `plan` value into `PLAN_DIGEST` when you’re ready to apply it.
+Kiros shows the agent CLIs it found, how many project commands it detected, and which files it will change. Type `y` to apply the plan, or press Enter to cancel. Once it’s connected, open your agent in the repo and use `kiros-work`.
 
-Local runs start with patch delivery and a private registry on your machine. Want to see whether a check actually runs? Try `kiros doctor --exercise check.CHECK_ID` to run it in a disposable checkout.
+New local setups start with patch delivery and a private registry on your machine. Run `kiros doctor` for a readiness summary. Use `kiros doctor --json` for every check ID and its status.
 
 Continue with [your first patch](getting-started.md), [customize the repository profile](setup-and-playbooks.md), or [set up a shared service](shared-service.md).

@@ -15,15 +15,14 @@ Garde cet environnement virtuel actif quand tu ouvres ton terminal de dev. C’e
 
 ## <span class="step-number" aria-hidden="true">2</span> Branche un repo { #connect-a-repository .docs-step }
 
+Dans le repo que tu veux brancher, lance la commande suivante.
+
 ```sh
-cd /path/to/your/project
-kiros setup plan
-kiros setup apply --plan PLAN_DIGEST
-kiros doctor
+kiros setup
 ```
 
-Regarde d’abord le plan. Il liste les runtimes détectés, les checks proposés et ce que Kiros compte installer. Tu y trouveras le profil, le pack lock et les skills. Quand le plan te va, remplace `PLAN_DIGEST` par la valeur de `plan`.
+Kiros affiche les agents détectés, le nombre de commandes projet trouvées et les fichiers qu’il va modifier. Tape `y` pour appliquer le plan ou appuie sur Entrée pour annuler. Une fois le repo branché, ouvre ton agent dedans et utilise `kiros-work`.
 
-En local, les runs démarrent avec une sortie en patch et un registry privé sur ta machine. Tu veux voir si un check tourne vraiment ? Essaie `kiros doctor --exercise check.CHECK_ID` dans un checkout jetable.
+Un nouveau setup local commence avec une sortie en patch et un registry privé sur ta machine. `kiros doctor` résume ce qui est prêt. `kiros doctor --json` donne l’ID et le statut de chaque check.
 
 Passe à [ton premier patch](getting-started.md), [personnalise le profil du repo](setup-and-playbooks.md) ou [mets en place un service partagé](shared-service.md).
