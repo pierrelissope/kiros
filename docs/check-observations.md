@@ -37,8 +37,8 @@ For an assigned check, configure `regression_overlay` with `test_paths` and `fai
 
 ```json
 {
-  "test_paths": ["tests/test_report_filter.py"],
-  "failure_marker": "clearing the filter must restore permitted rows"
+  "test_paths": ["tests/test_report_cli.py"],
+  "failure_marker": "row_count must be an integer"
 }
 ```
 

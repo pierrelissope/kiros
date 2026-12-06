@@ -1,6 +1,6 @@
 # How Kiros works
 
-You clear the reports filter. Half the list is still gone. Ask your agent to bring back every report you’re allowed to see and keep the old saved-filter links working. Here’s where that request goes.
+Give your agent a task and say what should still work after the change. Here’s what Kiros does with that request.
 
 | Step | What you can see |
 | --- | --- |

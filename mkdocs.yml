@@ -40,6 +40,48 @@ theme:
         icon: material/weather-sunny
         name: Switch to light mode
 
+plugins:
+  - search
+  - i18n:
+      docs_structure: folder
+      fallback_to_default: false
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: fr
+          name: Français
+          build: true
+          site_name: Kiros Docs
+          site_description: Installe et utilise la software factory Kiros.
+          nav_translations:
+            Overview: Vue d’ensemble
+            Start here: Démarrage
+            How it works: Comment ça marche
+            Installation: Installation
+            First patch: Premier patch
+            Use Kiros: Utiliser Kiros
+            Operate Kiros: Kiros au quotidien
+            Configure a repository: Configurer un repo
+            Verify a change: Vérifier un changement
+            Run for a team: En équipe
+            Set up a shared service: Configurer un service partagé
+            Enroll protected CI: Brancher une CI protégée
+            Share worker capacity: Partager les workers
+            Run with PostgreSQL: Utiliser PostgreSQL
+            Extend Kiros: Étendre Kiros
+            Add a capability or adapter: Ajouter une capability ou un adaptateur
+            Use the public API: Utiliser l’API publique
+            Qualify a worker host: Qualifier un host de workers
+            Update upstream packs: Mettre à jour les packs upstream
+            Contribute: Contribuer
+            Repository guide: Guide du repo
+            Product vision: Vision produit
+            User journeys: Parcours utilisateurs
+            Implementation and parity: Implémentation et parité
+            Acceptance catalog: Scénarios d’acceptation
+
 extra_css:
   - stylesheets/kiros.css
 

@@ -21,10 +21,10 @@ kiros setup apply --plan PLAN_DIGEST
 
 Open Codex or Claude Code there and use `kiros-work`. Pick something small enough to check yourself.
 
-> Use Kiros to fix the reports filter. Clearing it should show all the reports again. Keep existing saved-filter links working. Give me a patch and show me how you checked it.
+> Use Kiros to fix the CLI so `--json` returns an integer for `row_count`. Keep the regular text output unchanged. Give me a patch and show me how you checked it.
 
 Your agent picks a playbook and starts a run. Open the review when it’s done. You’ll see the change, what passed, and what still needs a look. Local setup starts with patches. To open a PR through Kiros, connect GitHub and set the rules for that destination. [Installation and first run](docs/getting-started.md)
 
 ## Documentation
 
-See how a run works, ship your first patch, or bring your own tools. [Kiros docs](https://pierrelissope.github.io/kiros/) · [Docs source](docs/README.md)
+See how a run works, ship your first patch, or bring your own tools. [Kiros docs](https://pierrelissope.github.io/kiros/) · [Docs source](docs/README.md) · [Documentation en français](https://pierrelissope.github.io/kiros/fr/)

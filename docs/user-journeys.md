@@ -27,20 +27,20 @@ The journeys below specify observable product behavior. Example names, timings, 
 
 ## Install into an existing project
 
-Mina opens the repo in her preferred agent and asks, “Set up Kiros here. I work locally and publish my own branches.” The install skill inspects the project and presents a proposed profile with concrete findings. An example preview follows.
+Run the setup skill in the repo to preview the detected commands, local permissions and proposed files.
 
 ```text
 Project          report-viewer
 Build and test   pnpm test from the project CI, run in packages/viewer
 Run the app      pnpm dev from the project manifest
-Data             one disposable test workspace required for the filter journey
+Data             disposable test workspace required for the browser checks
 Delivery         local patch on this machine
-Decisions        Mina in this terminal
+Decisions        local owner in this terminal
 Learning         private friction history
 Changes          repository profile, runtime adapter instructions, fixture recipe
 ```
 
-Mina can inspect the diff, change delivery to a draft PR or enable the local profile. When she enables it, the installer validates the profile and displays passive readiness results. Mina can exercise a detected entry point in the authorized environment and retain its observed result. The preview and a passive check alone cannot certify that the app runs. For a service needing organization access the installer identifies the missing capability, its impact and the shortest owner action. Other usable capabilities remain available. Running installation again shows a diff against repository-owned settings and preserves manual edits.
+Inspect the diff and apply the local profile, or change the destination to a draft PR. The installer validates the profile and displays passive readiness results. Run a detected entry point in the authorized environment to confirm it works and retain the result. If a capability needs organization access, setup identifies what’s missing, what it affects and who can enable it. Other capabilities remain available. Running installation again shows a diff against repository-owned settings and preserves manual edits.
 
 For a team repository, Kiros can prepare the profile in a branch under the team's existing review rules. Org-wide constraints and repo choices are visible together, including which one determines a blocked action. A reviewer can approve a narrower repo profile. A new clone can reuse the versioned profile while obtaining local runtime identities and test data through the configured environment. When a project has several packages, intake binds the objective to the relevant package or asks which one is intended if discovery leaves a genuine ambiguity.
 
@@ -50,7 +50,7 @@ For a team repository, Kiros can prepare the profile in a branch under the team'
 
 ## Shape and dispatch a request
 
-“Why did report filtering change last week?” asks for an answer. “What would it take to fix the old link behavior?” asks for a proposal. “Fix it and open a draft PR” requests work. The intake skill recovers intent from the conversation, resolves repository facts itself and uses the effective permissions of the submitting principal. A configured Slack or tracker intake may create the same objective. A retry of the same upstream request returns its existing objective. Material follow-up changes remain attributable to their author.
+The intake skill distinguishes a question, a request to plan and a request to start work. It resolves repo facts and uses the caller’s effective permissions. A configured Slack or tracker integration can submit the same kind of objective. A retry of the same upstream request returns its existing objective, and material follow-up changes remain attributable to their author.
 
 For a routine request the card contains the desired observable outcome, the behavior to preserve, the affected product surface, one or more success checks and the delivery destination. The agent supplies reasonable implementation details. When two plausible interpretations would deliver different behavior, it asks about that specific choice and explains the effect. A direct, authorized instruction with sufficient scope can proceed immediately. A proposed brief created during brainstorming waits for dispatch.
 
@@ -74,11 +74,11 @@ Public clients must use the contract's run modes `investigate`, `implement` and 
 
 **J03 — Discovery and dispatch.** Ask for a plan and then ask to revise its scope. The proposal reflects both turns and there is no execution. Say “Ship this through a draft PR” and the card shows one objective with that target. Terminate the intake process between objective submission and run creation, then deliver the same intake event twice. Restore exactly one objective and one run. Repeat with the first start response lost after commit. A deliberate new attempt after completion produces a different run ID on the same objective.
 
-**J04 — Scope changes.** Given an active change to filter behavior, a request to add a new sharing model presents the effect on scope, cost and acceptance. Accepted amendments are versioned and linked to affected runs. Prior work remains discoverable. Independent follow-up work can receive a separate objective.
+**J04 — Scope changes.** Add a second acceptance criterion to an active objective. Show the effect on scope, cost and acceptance. Accepted amendments are versioned and linked to affected runs. Prior work remains discoverable. Independent follow-up work can receive a separate objective.
 
 ## Ship a feature in a new project
 
-An application owner asks for the first useful release of a command-line report exporter. “Read a local CSV and print the project totals as JSON. Give me a patch I can inspect.” The feature playbook reads the new project and the team's sample input. A Git project needs a real baseline revision. If its branch has no first commit, setup exposes the missing baseline and offers an explicit, owner-authorized initial commit. Two sample rows share a project and one amount is zero. The requested totals are clear. A malformed row is ambiguous. The agent asks whether to fail the export or skip that row. The owner chooses a nonzero exit with a useful row number.
+Start with a small CLI feature that reads CSV and returns totals as JSON. The feature playbook reads the repo and the sample input. It needs a Git baseline. If the branch is empty, setup offers an explicit initial commit for the owner to authorize. Agree what to do with a malformed row before dispatch. Here the criterion is a nonzero exit with the row number.
 
 The run implements a vertical slice, exercises the executable from its normal entry point with a valid file and a malformed file, and checks stdout, stderr and exit codes. The delivery card lists the initial artifact, commands, results, patch location and how to inspect the diff. The local patch target is fulfilled when the deliverable can be reopened from its receipt, including after worker cleanup. Publishing a package would require a separately authorized target. A team can use the same objective with a PR target and its own review policy.
 
@@ -86,18 +86,17 @@ The run implements a vertical slice, exercises the executable from its normal en
 
 ## Correct a brownfield defect across two runtimes
 
-Mina reports that clearing a date filter leaves an empty report list. The accepted outcome restores the unfiltered list, keeps historical filtered URLs working and preserves role-based visibility. A bug-fix run starts on a known base. It reproduces through the browser using stable test data for two roles. It records a baseline failure in an unrelated test and the accepted policy for that test.
+Fix the CLI so `--json` returns an integer `row_count` and the default text output stays the same. Reproduce the type mismatch on a known base with stable fixture data. Record any unrelated baseline failure and the rule that applies to it.
 
-The worker fixes the filter primitive, adds a deterministic regression and performs the before/after exercise. The new test must fail on the base for the specified symptom and pass on the candidate. A fixture boot error yields an inconclusive reproduction. The operating policy determines whether an independent reviewer or CI must replay the effect. An artifact expiration or lost browser login makes the affected check unavailable until fresh evidence is obtained. The worker reports the affected criteria and the owner able to restore access.
+Add a deterministic regression test that fails for the expected reason on the baseline and passes on the candidate. A fixture startup error is inconclusive. The project policy determines whether an independent verifier or CI must replay the check. If an artifact expires or access is lost, the worker names the affected criteria and who can restore them.
 
-Mina closes her first terminal. A colleague opens another runtime and looks up the objective. The review card can present the following facts.
+Close the first terminal and open the same objective in a different runtime. The review card can show the following.
 
 ```text
 Requested delivery      merge into main
 Candidate               c2, PR 84
-Clear filter            passed on c2, browser replay and recording available
-Open old filtered URL   passed on c2
-Visibility              two roles checked on c2
+JSON row_count          integer on c2, replay command available
+Default text output     unchanged on c2
 Known unrelated failure present on baseline and c2, existing repository waiver linked
 Decision needed         repository maintainer may authorize merge of c2
 ```

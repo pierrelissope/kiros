@@ -15,7 +15,7 @@
 
 **Mediated execution.** The supervisor controls the effective process tree, workspace, writable paths, network destinations, credentials, lifetime and access to Kiros. A worktree alone shares Git administration with its parent. An isolated runner uses its own Git metadata or confines all access to common metadata and other worktrees. It cannot reach the user's provider session, forge writer, control-plane store, writable pack cache or verifier identity through any enabled tool, plug-in or inherited handle. Permit only the task capabilities and destinations its grant needs. Test the actual boundary in a disposable fixture. If one of these controls is unavailable, advertise observed execution or dispatch to another worker. A hosted process and a second model invocation acquire no additional authority merely by running elsewhere.
 
-The client and the worker can therefore have different modes. Maya may keep her regular Claude terminal with her existing tools, submit a patch-only request, then give the managed worker a strictly patch-only grant. Its owner can publish a draft through a separately authorized adapter later. The same personal shell acting as both client and implementer can record a useful patch, but the UI must describe the authority it actually exercises.
+The client and worker can run in different modes. You can keep your usual terminal, give a managed worker a patch-only grant and publish separately through an authorized adapter. When the same terminal acts as client and implementer, the UI shows the authority it actually exercises.
 
 ## Activating and running a playbook
 

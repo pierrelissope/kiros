@@ -194,7 +194,12 @@ def check_storage():
 
 
 def check_docs():
-    files = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "skills").rglob("SKILL.md"))]
+    docs = ROOT / "docs"
+    english = sorted(docs.glob("*.md"))
+    french = sorted((docs / "fr").glob("*.md"))
+    missing = {path.name for path in english} - {path.name for path in french}
+    require(not missing, f"missing French docs: {', '.join(sorted(missing))}")
+    files = [ROOT / "README.md", *english, *french, *sorted((ROOT / "skills").rglob("SKILL.md"))]
     for path in files:
         body = path.read_text()
         require(body.count("```") % 2 == 0, f"unclosed fence: {path.name}")
@@ -202,7 +207,7 @@ def check_docs():
             base = unquote(target.split("#")[0])
             if not base or "://" in base or base.startswith("mailto:"):
                 continue
-            require((path.parent / base).exists(), f"{path.name}: missing {base}")
+            require((path.parent / base).exists(), f"{path.relative_to(ROOT)}: missing {base}")
     print(f"{len(files)} first-party documents checked for broken file links and fences.")
 
 

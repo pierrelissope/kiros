@@ -33,12 +33,12 @@ Set `KIROS_HOME` to choose a private location for registry state. The default on
 ## Dispatch and inspect
 
 ```sh
-kiros submit 'Clearing the report filter should restore the list' \
-  --scope 'Reports filter' --accept 'reports-filter=The permitted rows reappear' \
-  --preserve 'Existing saved-filter URLs continue to work' --key filter-17
+kiros submit 'Return an integer row_count with --json' \
+  --scope 'Report CLI JSON' --accept 'cli-contract=row_count is an integer' \
+  --preserve 'Keep the existing text output' --key report-cli-17
 kiros playbooks --runtime codex
-kiros start OBJECTIVE_ID --runtime codex --allow-unpriced --key dispatch-filter-17 \
-  --playbook pstack/bug-fix --playbook-reason 'Clearing the filter regressed'
+kiros start OBJECTIVE_ID --runtime codex --allow-unpriced --key dispatch-report-cli-17 \
+  --playbook pstack/bug-fix --playbook-reason 'The JSON CLI returns a string count'
 kiros worker once --runtime codex
 kiros review RUN_ID
 kiros inbox

@@ -6,7 +6,7 @@
 
 Open your coding terminal in the repo with `kiros` on PATH. Use `kiros-work` and say what you want fixed, what needs to keep working, and where the agent should stop.
 
-> Use Kiros to fix clearing the reports filter. Show all the allowed reports after clearing it and keep saved-filter URLs working. Deliver a patch with evidence.
+> Use Kiros to fix the CLI so `--json` returns an integer for `row_count`. Keep the regular text output unchanged. Give me a patch and show me how you checked it.
 
 The skill turns that into an objective and picks a playbook. It can queue the job, start the run, and use a local worker. Hang on to the run ID.
 
@@ -38,10 +38,10 @@ An excerpt from a completed patch run.
 Run run-… · completed · pstack/bug-fix
 
 Acceptance
-  Clearing restores permitted reports
-    PASS · reports-filter · local-owner
-    Expected  Full list visible
-    Observed  Full list restored
+  JSON contains an integer row_count
+    PASS · cli-contract · local-owner
+    Expected  row_count is an integer
+    Observed  row_count is 2
 ```
 
 </div>
