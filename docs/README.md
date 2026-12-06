@@ -1,11 +1,32 @@
 # Kiros documentation
 
-## Use Kiros
+Install Kiros, give an agent a task, and follow the run through review and delivery.
 
-1. [Install Kiros](installation.md) and [ship your first patch](getting-started.md).
-2. [Follow an objective through routing, execution, review and delivery](how-it-works.md)
-3. [Operate a factory from the terminal](operation.md), including draft PRs, background workers, backups and recovery
-4. [Configure project checks, limits and playbooks](setup-and-playbooks.md)
+<div class="docs-paths" markdown="1">
+<div class="docs-path" markdown="1">
+
+## [Installation](installation.md)
+
+Set up the CLI, connect a Git repository and check that your runtime is ready.
+
+</div>
+<div class="docs-path" markdown="1">
+
+## [First patch](getting-started.md)
+
+Give your agent a bug to fix, inspect the evidence and export the patch.
+
+</div>
+<div class="docs-path" markdown="1">
+
+## [How it works](how-it-works.md)
+
+Follow one request through playbook selection, execution, review and delivery.
+
+</div>
+</div>
+
+For everyday commands, see [Operate Kiros](operation.md). To change how work runs in a repository, see [Setup and playbooks](setup-and-playbooks.md).
 
 ## Run Kiros for a team
 

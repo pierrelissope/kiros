@@ -1,0 +1,209 @@
+[data-md-color-scheme="default"] {
+  --kiros-canvas: #f9fafb;
+  --kiros-surface: #fff;
+  --kiros-muted: #52616d;
+  --kiros-line: #dce2e7;
+  --kiros-link: #355a63;
+  --kiros-active: #e9eff1;
+  --md-default-bg-color: var(--kiros-canvas);
+  --md-default-fg-color: #1d2732;
+  --md-default-fg-color--light: var(--kiros-muted);
+  --md-accent-fg-color: #294d57;
+  --md-typeset-a-color: var(--kiros-link);
+  --md-code-bg-color: #edf1f4;
+  --md-code-fg-color: #243543;
+}
+
+[data-md-color-scheme="slate"] {
+  --kiros-canvas: #151c24;
+  --kiros-surface: #19222d;
+  --kiros-muted: #a9b5c3;
+  --kiros-line: #344252;
+  --kiros-link: #abc6c8;
+  --kiros-active: #25343e;
+  --md-default-bg-color: var(--kiros-canvas);
+  --md-default-fg-color: #ecf1f5;
+  --md-default-fg-color--light: var(--kiros-muted);
+  --md-accent-fg-color: #c6dddf;
+  --md-typeset-a-color: var(--kiros-link);
+  --md-code-bg-color: #202c38;
+  --md-code-fg-color: #e3edf4;
+}
+
+[data-md-color-scheme] {
+  --md-primary-fg-color: var(--kiros-surface);
+  --md-primary-bg-color: var(--md-default-fg-color);
+  --md-primary-bg-color--light: var(--kiros-muted);
+}
+
+.md-grid {
+  max-width: 77rem;
+}
+
+.md-header {
+  background: var(--kiros-surface);
+  border-bottom: 1px solid var(--kiros-line);
+  box-shadow: none;
+}
+
+.md-header--shadow {
+  box-shadow: 0 1px 5px #111c2912;
+}
+
+.md-header__title {
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+
+.md-search__form {
+  background: var(--kiros-canvas);
+  border: 1px solid var(--kiros-line);
+  border-radius: .45rem;
+}
+
+.md-search__form:hover {
+  background: var(--kiros-active);
+}
+
+.md-search__input::placeholder {
+  color: var(--kiros-muted);
+}
+
+.md-nav__item .md-nav__link {
+  border-radius: .3rem;
+  padding: .3rem .45rem;
+}
+
+.md-nav__item .md-nav__link--active {
+  background: var(--kiros-active);
+  color: var(--kiros-link);
+  font-weight: 650;
+}
+
+.md-typeset {
+  font-size: .83rem;
+  line-height: 1.65;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-size: clamp(1.7rem, 3.2vw, 2.45rem);
+  font-weight: 700;
+  letter-spacing: -.045em;
+  line-height: 1.15;
+  margin-bottom: .85rem;
+}
+
+.md-typeset h2 {
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+
+.md-typeset h3 {
+  font-weight: 650;
+}
+
+.md-typeset h1 + p {
+  color: var(--kiros-muted);
+  font-size: 1.05em;
+  max-width: 64ch;
+}
+
+.md-typeset p a {
+  text-decoration: underline;
+  text-decoration-color: var(--kiros-line);
+  text-underline-offset: .15em;
+}
+
+.md-typeset p a:hover {
+  text-decoration-color: currentColor;
+}
+
+.md-typeset blockquote {
+  background: var(--kiros-surface);
+  border-left: .14rem solid var(--kiros-link);
+  border-radius: 0 .4rem .4rem 0;
+  color: var(--md-default-fg-color);
+  padding: .05rem .85rem;
+}
+
+.md-typeset pre > code,
+.md-typeset .highlighttable {
+  border: 1px solid var(--kiros-line);
+  border-radius: .5rem;
+}
+
+.md-typeset .docs-paths,
+.md-typeset .docs-example {
+  display: grid;
+  gap: .75rem;
+  margin-block: 1.15rem 1.6rem;
+}
+
+.md-typeset .docs-path,
+.md-typeset .docs-output {
+  background: var(--kiros-surface);
+  border: 1px solid var(--kiros-line);
+  border-radius: .55rem;
+  min-width: 0;
+  padding: .9rem 1rem;
+}
+
+.md-typeset .docs-path h2,
+.md-typeset .docs-output h3 {
+  font-size: .95rem;
+  margin-block: 0 .35rem;
+}
+
+.md-typeset .docs-path p,
+.md-typeset .docs-output p {
+  color: var(--kiros-muted);
+  margin: 0;
+}
+
+.md-typeset .docs-output .highlight {
+  margin-bottom: 0;
+}
+
+.md-typeset .docs-output pre > code {
+  background: #202c38;
+  border-color: #344252;
+  color: #e3edf4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.md-typeset .docs-output .md-code__button {
+  display: none;
+}
+
+.md-typeset .docs-step {
+  align-items: baseline;
+  display: flex;
+  gap: .6rem;
+}
+
+.md-typeset .step-number {
+  background: var(--kiros-active);
+  border: 1px solid var(--kiros-line);
+  border-radius: 50%;
+  color: var(--kiros-link);
+  display: inline-grid;
+  flex: 0 0 1.45rem;
+  font: 600 .68rem var(--md-code-font-family);
+  height: 1.45rem;
+  place-items: center;
+}
+
+@media (min-width: 760px) {
+  .md-typeset .docs-paths {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1160px) {
+  .md-typeset .docs-example {
+    align-items: start;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  }
+}

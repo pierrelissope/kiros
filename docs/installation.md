@@ -2,7 +2,7 @@
 
 You need Git, Python 3.9 or later and a project with an initial Git commit. To let a model run your work, install and sign in to Codex or Claude Code. A project can also use its own command worker.
 
-## Install the CLI
+## <span class="step-number" aria-hidden="true">1</span> Install the CLI { #install-the-cli .docs-step }
 
 ```sh
 python3 -m venv ~/kiros-venv
@@ -13,7 +13,7 @@ kiros version
 
 Activate the virtual environment before opening the coding terminal so the agent can run `kiros`.
 
-## Connect a repository
+## <span class="step-number" aria-hidden="true">2</span> Connect a repository { #connect-a-repository .docs-step }
 
 ```sh
 cd /path/to/your/project

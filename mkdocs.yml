@@ -26,22 +26,27 @@ theme:
     - search.suggest
   palette:
     - scheme: default
-      primary: black
-      accent: teal
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
     - scheme: slate
-      primary: black
-      accent: teal
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
+
+extra_css:
+  - stylesheets/kiros.css
 
 hooks:
   - scripts/docs_links.py
 
 markdown_extensions:
+  - attr_list
+  - md_in_html
   - pymdownx.highlight
   - pymdownx.inlinehilite
   - pymdownx.superfences:
