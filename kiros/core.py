@@ -1,4 +1,4 @@
-"""Transactional, scope-bound local implementation of the Kiros RPC boundary."""
+"""Transactional, scope-bound implementation of the Kiros RPC boundary."""
 
 import hashlib
 import json
@@ -15,6 +15,13 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from .database import (
+    BackendError,
+    PgConnection,
+    PostgresBackend,
+    SQLiteBackend,
+    postgres_config,
+)
 from .paths import DATA
 
 PUBLIC_KINDS = {
@@ -68,42 +75,6 @@ class RPCError(Exception):
         self.details = details
 
 
-SUPPLEMENT = """
-CREATE TABLE IF NOT EXISTS visibility_epochs (
- workspace_id TEXT, repository_id TEXT, value INTEGER NOT NULL,
- PRIMARY KEY (workspace_id,repository_id)
-);
-CREATE TABLE IF NOT EXISTS visibility (
- workspace_id TEXT, repository_id TEXT, kind TEXT, resource_id TEXT, audience TEXT NOT NULL,
- PRIMARY KEY (workspace_id,repository_id,kind,resource_id)
-);
-CREATE TABLE IF NOT EXISTS objective_sources (
- workspace_id TEXT, repository_id TEXT, system TEXT, event_id TEXT, objective_id TEXT, submitted TEXT,
- PRIMARY KEY (workspace_id,repository_id,system,event_id)
-);
-CREATE TABLE IF NOT EXISTS registry_cursors (
- token TEXT PRIMARY KEY, workspace_id TEXT, repository_id TEXT, principal TEXT, grants TEXT,
- method TEXT, query TEXT, watermark INTEGER, items TEXT, expires REAL
-);
-CREATE INDEX IF NOT EXISTS registry_cursor_expiry ON registry_cursors(expires);
-CREATE UNIQUE INDEX IF NOT EXISTS event_cursor_position ON registry_cursors(
- workspace_id,repository_id,principal,grants,method,watermark
-) WHERE method='event.list';
-"""
-
-
-def execute_script(db, script, skip_pragmas=False):
-    statement = ""
-    for line in script.splitlines():
-        if line.strip().startswith("--"):
-            continue
-        statement += line + "\n"
-        if sqlite3.complete_statement(statement):
-            if not (skip_pragmas and statement.strip().upper().startswith("PRAGMA")):
-                db.execute(statement)
-            statement = ""
-
-
 class Context:
     def __init__(self, registry, db, request):
         self.db = db
@@ -116,7 +87,8 @@ class Context:
         self.capabilities = registry.capabilities
         self.authority = registry.authority
         self.request = request
-        self.now = utc_now()
+        self.now = db.now() if isinstance(db, PgConnection) else utc_now()
+        self.epoch = datetime.fromisoformat(self.now.replace("Z", "+00:00")).timestamp()
 
     @staticmethod
     def id(prefix):
@@ -151,7 +123,7 @@ class Context:
     def visibility_changed(self):
         self.db.execute(
             """INSERT INTO visibility_epochs VALUES (?,?,1)
-                        ON CONFLICT(workspace_id,repository_id) DO UPDATE SET value=value+1""",
+                        ON CONFLICT(workspace_id,repository_id) DO UPDATE SET value=visibility_epochs.value+1""",
             self.key,
         )
 
@@ -159,7 +131,7 @@ class Context:
         if self.raw(kind, identity):
             self.visibility_changed()
         self.db.execute(
-            "INSERT OR REPLACE INTO visibility VALUES (?,?,?,?,?)",
+            "INSERT INTO visibility VALUES (?,?,?,?,?) ON CONFLICT(workspace_id,repository_id,kind,resource_id) DO UPDATE SET audience=excluded.audience",
             (*self.key, kind, identity, canonical(sorted(set(principals)))),
         )
 
@@ -312,54 +284,34 @@ class Registry:
         )
         self.transfer_base = transfer_base
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.path = self.root / "registry.sqlite3"
-        self.initialize()
+        config = postgres_config(self.root)
+        self.backend = (
+            PostgresBackend(self.root, config)
+            if config is not None
+            else SQLiteBackend(self.root)
+        )
+        self.backend.initialize(
+            (self.scope["workspace_id"], self.scope["repository_id"])
+        )
 
     def connect(self):
-        db = sqlite3.connect(self.path, isolation_level=None, timeout=15)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA foreign_keys = ON")
-        return db
+        return self.backend.connect()
 
-    def initialize(self):
-        db = self.connect()
-        try:
-            deadline = time.monotonic() + 15
-            while True:
-                try:
-                    if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
-                        db.execute("PRAGMA journal_mode = WAL")
-                    break
-                except sqlite3.OperationalError as error:
-                    if (
-                        "locked" not in str(error).lower()
-                        or time.monotonic() >= deadline
-                    ):
-                        raise
-                    time.sleep(0.02)
-            db.execute("BEGIN IMMEDIATE")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                execute_script(
-                    db, (DATA / "contracts/store.sql").read_text(), skip_pragmas=True
-                )
-                db.execute("PRAGMA user_version = 2")
-            elif version != 2:
-                raise ValueError(f"Unsupported registry schema version {version}.")
-            execute_script(db, SUPPLEMENT)
-            db.execute(
-                "INSERT OR IGNORE INTO repositories(workspace_id,repository_id) VALUES (?,?)",
-                (self.scope["workspace_id"], self.scope["repository_id"]),
+    @property
+    def path(self):
+        if not isinstance(self.backend, SQLiteBackend):
+            raise BackendError(
+                "The PostgreSQL registry requires native database backup and restore."
             )
-            db.commit()
-        finally:
-            db.close()
+        return self.backend.path
 
     @contextmanager
     def transaction(self, request=None):
         db = self.connect()
         try:
-            db.execute("BEGIN IMMEDIATE")
+            self.backend.begin(
+                db, (self.scope["workspace_id"], self.scope["repository_id"])
+            )
             yield Context(self, db, request or {})
             db.commit()
         except BaseException:
@@ -430,6 +382,12 @@ class Registry:
                 "message": str(error),
                 "retryable": error.code in {"unavailable", "rate_limited"},
                 **error.details,
+            }
+        except BackendError as error:
+            response["error"] = {
+                "code": "unavailable",
+                "message": str(error),
+                "retryable": True,
             }
         except sqlite3.OperationalError as error:
             if "locked" not in str(error).lower() and "busy" not in str(error).lower():

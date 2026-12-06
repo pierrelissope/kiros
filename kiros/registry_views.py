@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import time
 
 from .core import PUBLIC_KINDS, canonical, protocol
 
@@ -30,7 +29,7 @@ def cursor(ctx, token):
     row = ctx.db.execute(
         """SELECT * FROM registry_cursors WHERE token=? AND workspace_id=? AND repository_id=?
            AND principal=? AND grants=? AND expires>?""",
-        (token, *ctx.key, ctx.principal, grants(ctx), time.time()),
+        (token, *ctx.key, ctx.principal, grants(ctx), ctx.epoch),
     ).fetchone()
     if not row:
         ctx.fail("cursor_expired", "Fetch a fresh authorized snapshot.")
@@ -39,8 +38,11 @@ def cursor(ctx, token):
 
 def add_cursor(ctx, method, query, position, items=None):
     membership = grants(ctx)
-    now = time.time()
-    ctx.db.execute("DELETE FROM registry_cursors WHERE expires<=?", (now,))
+    now = ctx.epoch
+    ctx.db.execute(
+        "DELETE FROM registry_cursors WHERE workspace_id=? AND repository_id=? AND expires<=?",
+        (*ctx.key, now),
+    )
     if method == "event.list":
         existing = ctx.db.execute(
             """SELECT token FROM registry_cursors WHERE workspace_id=? AND repository_id=? AND principal=?

@@ -2,7 +2,7 @@
 
 ## Boundaries and implementation order
 
-Build a local control plane, the hosted equivalent and an English skill distribution against a shared schema and fixture corpus. Use the same domain reducer for both deployments. The reference design uses SQLite for a single-host registry and PostgreSQL transactions plus an artifact store for multi-host service operation. SQLite can back the hosted contract on a single authoritative host during development. A production multi-replica backend must meet the same atomicity and recovery criteria. The transport, conformance corpus and resulting user behavior are public. Storage engine and application language are private implementation choices.
+Build a local control plane, the hosted equivalent and an English skill distribution against a shared schema and fixture corpus. Use the same domain reducer for both deployments. The reference design uses SQLite for a single-host registry and PostgreSQL transactions plus an artifact store for multi-host service operation. SQLite can back the hosted contract on a single authoritative host during development. The optional PostgreSQL backend shares registry, artifact, pool and provider state across service replicas. Configure its shared protected inputs and recovery procedure before admitting work. The transport, conformance corpus and resulting user behavior are public. Storage engine and application language are private implementation choices. [Operate a PostgreSQL-backed factory](postgresql.md)
 
 | Increment | Entry condition and implementation | Exit condition |
 | --- | --- | --- |

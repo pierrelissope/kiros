@@ -11,6 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from . import objectives, setup
 from .core import Registry, validator
+from .database import BackendError, postgres_config
 from .paths import atomic_write, contained, digest, encode, git, home
 
 
@@ -55,6 +56,8 @@ def coordinator_file(name):
 
 
 def export(repo, root, path):
+    if postgres_config(root) is not None:
+        raise BackendError("Use native PostgreSQL backup and retain the protected host inputs for this registry.")
     registry = local_registry(repo, root)
     with tempfile.TemporaryDirectory() as working:
         folder = Path(working)
@@ -117,6 +120,8 @@ def export(repo, root, path):
 
 
 def restore(repo, root, path, apply):
+    if postgres_config(root) is not None:
+        raise BackendError("Use native PostgreSQL restore and reconcile provider effects before resuming the service.")
     if root.exists():
         raise ValueError(
             "Restore requires a new checkout binding with an empty state directory"

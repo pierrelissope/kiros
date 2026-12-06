@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 
 from . import git_material
+from .database import json_field
 
 ACTIONS = ("patch", "pull_request", "merge", "deploy")
 TERMINAL = {"completed", "failed", "cancelled"}
@@ -15,14 +16,7 @@ def moment(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def table(ctx):
-    ctx.db.execute("""CREATE TABLE IF NOT EXISTS execution_state (
-        workspace TEXT NOT NULL, repository TEXT NOT NULL, run TEXT NOT NULL, document TEXT NOT NULL,
-        PRIMARY KEY (workspace, repository, run))""")
-
-
 def state(ctx, run_id):
-    table(ctx)
     row = ctx.db.execute(
         "SELECT document FROM execution_state WHERE workspace=? AND repository=? AND run=?",
         (*ctx.key, run_id),
@@ -33,9 +27,8 @@ def state(ctx, run_id):
 
 
 def store(ctx, run_id, data):
-    table(ctx)
     ctx.db.execute(
-        "INSERT OR REPLACE INTO execution_state VALUES(?,?,?,?)",
+        "INSERT INTO execution_state VALUES(?,?,?,?) ON CONFLICT(workspace,repository,run) DO UPDATE SET document=excluded.document",
         (*ctx.key, run_id, json.dumps(data, separators=(",", ":"))),
     )
 
@@ -66,11 +59,10 @@ def budget(run, data, ctx=None):
     spent = reserved = unpriced = 0
     ledgers = [data]
     if ctx:
-        table(ctx)
         others = ctx.db.execute(
-            """SELECT e.document FROM execution_state e JOIN resources r
+            f"""SELECT e.document FROM execution_state e JOIN resources r
             ON r.workspace_id=e.workspace AND r.repository_id=e.repository AND r.kind='run' AND r.resource_id=e.run
-            WHERE e.workspace=? AND e.repository=? AND e.run<>? AND json_extract(r.document,'$.objective_id')=?""",
+            WHERE e.workspace=? AND e.repository=? AND e.run<>? AND {json_field(ctx.db, "objective_id", "r.document")}=?""",
             (*ctx.key, run["run_id"], run["objective_id"]),
         )
         ledgers.extend(json.loads(row[0]) for row in others)

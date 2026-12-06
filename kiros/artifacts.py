@@ -8,6 +8,8 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
+from .database import json_field, sql_instant
+
 MAX_BYTES = 64 * 1024 * 1024
 INLINE_BYTES = 1024 * 1024
 
@@ -24,14 +26,7 @@ def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def _tables(ctx):
-    ctx.db.execute(
-        "CREATE TABLE IF NOT EXISTS artifact_content (workspace TEXT, repository TEXT, id TEXT, body BLOB NOT NULL, PRIMARY KEY(workspace,repository,id))"
-    )
-
-
 def _bytes(ctx, key):
-    _tables(ctx)
     row = ctx.db.execute(
         "SELECT body FROM artifact_content WHERE workspace=? AND repository=? AND id=?",
         (*ctx.key, key),
@@ -40,14 +35,12 @@ def _bytes(ctx, key):
 
 
 def _save_bytes(ctx, key, data):
-    _tables(ctx)
     ctx.db.execute(
         "INSERT INTO artifact_content VALUES(?,?,?,?)", (*ctx.key, key, data)
     )
 
 
 def _delete_bytes(ctx, key):
-    _tables(ctx)
     ctx.db.execute(
         "DELETE FROM artifact_content WHERE workspace=? AND repository=? AND id=?",
         (*ctx.key, key),
@@ -298,7 +291,7 @@ def _preserve_material(ctx, art):
             and run.get("candidate") == candidate
         )
         dependent = ctx.db.execute(
-            "SELECT 1 FROM resources WHERE workspace_id=? AND repository_id=? AND ((kind='run' AND json_extract(document,'$.state') NOT IN ('completed','cancelled','failed') AND json_extract(document,'$.verify_subject.run_id')=? AND json_extract(document,'$.verify_subject.candidate')=?) OR (kind='delivery' AND json_extract(document,'$.state') IN ('requested','executing','reconciling') AND json_extract(document,'$.binding.subject.run_id')=? AND json_extract(document,'$.binding.subject.candidate')=?)) LIMIT 1",
+            f"""SELECT 1 FROM resources WHERE workspace_id=? AND repository_id=? AND ((kind='run' AND {json_field(ctx.db, "state")} NOT IN ('completed','cancelled','failed') AND {json_field(ctx.db, "verify_subject.run_id")}=? AND {json_field(ctx.db, "verify_subject.candidate")}=?) OR (kind='delivery' AND {json_field(ctx.db, "state")} IN ('requested','executing','reconciling') AND {json_field(ctx.db, "binding.subject.run_id")}=? AND {json_field(ctx.db, "binding.subject.candidate")}=?)) LIMIT 1""",
             (*ctx.key, rid, candidate, rid, candidate),
         ).fetchone()
         if not acl and git_material.oid(ctx.repository, candidate) == candidate:
@@ -343,8 +336,13 @@ def collect(ctx, limit=100):
     ctx.require("registry.maintain")
     if not isinstance(limit, int) or not 1 <= limit <= 1000:
         raise ValueError("Maintenance batch must be between 1 and 1000.")
+    expiry = sql_instant(ctx.db, json_field(ctx.db, "expires_at"))
     rows = ctx.db.execute(
-        "SELECT kind,resource_id,document FROM resources WHERE workspace_id=? AND repository_id=? AND kind IN ('artifact','upload') AND julianday(json_extract(document,'$.expires_at'))<=julianday(?) AND (kind='artifact' AND json_extract(document,'$.state')='ready' OR kind='upload' AND json_extract(document,'$.collected') IS NULL) ORDER BY julianday(json_extract(document,'$.expires_at')),resource_id LIMIT ?",
+        f"""SELECT kind,resource_id,document FROM resources WHERE workspace_id=? AND repository_id=?
+        AND kind IN ('artifact','upload') AND {expiry}<={sql_instant(ctx.db, "?")}
+        AND (kind='artifact' AND {json_field(ctx.db, "state")}='ready' OR
+             kind='upload' AND {json_field(ctx.db, "collected")} IS NULL)
+        ORDER BY {expiry},resource_id LIMIT ?""",
         (*ctx.key, ctx.now, limit),
     ).fetchall()
     counts = {"expired_artifacts": 0, "expired_uploads": 0, "bytes_removed": 0}
