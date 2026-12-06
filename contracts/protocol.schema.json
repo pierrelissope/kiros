@@ -354,6 +354,11 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
         },
+        "playbook_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
         "progress": {
           "$ref": "#/$defs/Progress"
         },
@@ -2711,6 +2716,11 @@
         "playbook": {
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
+        },
+        "playbook_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
         },
         "owner": {
           "type": "string",

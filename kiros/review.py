@@ -81,6 +81,8 @@ def render_card(report):
         f"Base   {subject['base']}",
         f"Head   {subject.get('candidate') or 'pending'}",
     ]
+    if run.get("playbook_reason"):
+        lines.append("Route  " + run["playbook_reason"])
     if run.get("outcome"):
         lines.append(run["outcome"].get("summary", ""))
     lines.extend(["", "Acceptance"])

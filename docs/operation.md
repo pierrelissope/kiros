@@ -2,7 +2,7 @@
 
 ## Install and choose a working mode
 
-A release includes a Python wheel and standalone executables for macOS arm64 and Linux amd64. Git must be on PATH. Use a project virtual environment for a source install. The offline proof in the README uses a deterministic worker and needs Python 3 and Git. The command adapter also accepts any locally installed executable.
+A release includes a Python wheel and standalone executables for macOS arm64 and Linux amd64. Git must be on PATH. Use a project virtual environment for a source install. The offline proof in the [first-run guide](getting-started.md#try-it-without-a-model-account) uses a deterministic worker and needs Python 3 and Git. The command adapter also accepts any locally installed executable.
 
 Generate a setup plan inside the target Git checkout. You can give the setup skill the same conversation you would have with a teammate. To install the skill into a client discovery directory, run one of these commands with an approved destination.
 
@@ -34,7 +34,9 @@ Set `KIROS_HOME` to choose a private location for registry state. The default on
 kiros submit 'Clearing the report filter should restore the list' \
   --scope 'Reports filter' --accept 'reports-filter=The permitted rows reappear' \
   --preserve 'Existing saved-filter URLs continue to work' --key filter-17
-kiros start OBJECTIVE_ID --runtime codex --allow-unpriced --key dispatch-filter-17
+kiros playbooks --runtime codex
+kiros start OBJECTIVE_ID --runtime codex --allow-unpriced --key dispatch-filter-17 \
+  --playbook pstack/bug-fix --playbook-reason 'Clearing the filter regressed'
 kiros worker once --runtime codex
 kiros review RUN_ID
 kiros inbox

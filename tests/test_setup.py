@@ -70,6 +70,20 @@ class SetupTests(unittest.TestCase):
         self.assertFalse((self.repo / "executed").exists())
         self.assertFalse((self.repo / ".kiros").exists())
 
+    def test_make_check_is_discovered_but_requires_an_exercise(self):
+        (self.repo / "Makefile").write_text("check:\n\t@touch executed\n")
+        plan = setup.plan(self.repo, self.root)
+        command = next(
+            c for c in plan["discovery"]["commands"] if c["id"] == "make-check"
+        )
+        self.assertEqual(command["source"], "Makefile#check")
+        self.assertEqual(command["argv"], ["make", "check"])
+        setup.apply(self.repo, self.root, plan["plan"])
+        capabilities = setup.doctor(self.repo, self.root)["capabilities"]
+        result = next(c for c in capabilities if c["id"] == "check.make-check")
+        self.assertIn(result["status"], {"untested", "missing"})
+        self.assertFalse((self.repo / "executed").exists())
+
     def test_rejects_pack_drift_and_symlinked_install_paths(self):
         (self.repo / ".kiros").symlink_to(self.directory, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "symlink"):

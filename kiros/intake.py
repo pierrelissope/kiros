@@ -176,7 +176,15 @@ def receive(client, root, source, event, action):
             dispatch = event.get("execution")
             require(
                 isinstance(dispatch, dict)
-                and set(dispatch) <= {"mode", "target", "runtime", "limits"}
+                and set(dispatch)
+                <= {
+                    "mode",
+                    "target",
+                    "runtime",
+                    "limits",
+                    "playbook",
+                    "playbook_reason",
+                }
                 and dispatch.get("mode") in {"investigate", "implement"},
                 "Dispatch needs a bounded target and run mode.",
             )

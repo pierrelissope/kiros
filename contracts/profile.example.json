@@ -81,6 +81,7 @@
     "bug": "pstack/bug-fix",
     "feature": "pstack/feature",
     "investigation": "pstack/investigation",
+    "planning": "pstack/multi-phase-plan",
     "performance": "pstack/perf-issue",
     "refactor": "pstack/refactoring",
     "improvement": "pstack/eval"

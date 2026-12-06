@@ -85,6 +85,10 @@ def arguments():
     submit.add_argument("--preserve", action="append", default=[])
     submit.add_argument("--ceiling", choices=setup.ACTIONS, default="patch")
     submit.add_argument("--key")
+    routes = commands.add_parser(
+        "playbooks", help="list installed routes for a runtime"
+    )
+    routes.add_argument("--runtime")
     start = commands.add_parser("start", help="dispatch an accepted objective")
     start.add_argument("objective_id")
     start.add_argument(
@@ -92,6 +96,8 @@ def arguments():
     )
     start.add_argument("--verify", metavar="ORIGIN_RUN")
     start.add_argument("--runtime")
+    start.add_argument("--playbook", help="select an installed playbook ID")
+    start.add_argument("--playbook-reason", help="record why this playbook fits")
     dest = start.add_mutually_exclusive_group()
     dest.add_argument("--target", metavar="BRANCH")
     dest.add_argument(
@@ -245,6 +251,10 @@ def run(args):
             if args.exercise
             else setup.doctor(repo, root)
         )
+    if command == "playbooks":
+        from .playbooks import catalog
+
+        return catalog(repo, root, args.runtime)
     if command == "github-ci":
         from . import github_ci
         from .administration import local_registry
@@ -322,6 +332,8 @@ def run(args):
             args.verify,
             args.key,
             args.allow_unpriced,
+            playbook=args.playbook,
+            playbook_reason=args.playbook_reason,
         )
     if command == "worker":
         from .worker import run_once

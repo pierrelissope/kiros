@@ -55,10 +55,26 @@ def pending_deliveries(registry):
         ]
 
 
-def start(client, root, objective_id, mode, target, runtime, verify, op_key, unpriced):
-    fingerprint = digest(
-        encode([objective_id, mode, target, runtime, verify, unpriced, client.scope])
-    )
+def start(
+    client,
+    root,
+    objective_id,
+    mode,
+    target,
+    runtime,
+    verify,
+    op_key,
+    unpriced,
+    *,
+    playbook=None,
+    playbook_reason=None,
+):
+    if playbook_reason and not playbook:
+        raise ValueError("--playbook-reason requires --playbook")
+    identity = [objective_id, mode, target, runtime, verify, unpriced, client.scope]
+    if playbook is not None:
+        identity.extend([playbook, playbook_reason])
+    fingerprint = digest(encode(identity))
     receipt = root / "intents" / digest(encode(["run.start", op_key]))[7:]
     if op_key and receipt.exists():
         saved = read_json(receipt)
@@ -84,6 +100,10 @@ def start(client, root, objective_id, mode, target, runtime, verify, op_key, unp
         "runtime": runtime or profile["default_runtime"],
         "target": target or {"kind": "checkout", "id": client.scope["repository_id"]},
     }
+    if playbook is not None:
+        params["playbook"] = playbook
+    if playbook_reason is not None:
+        params["playbook_reason"] = playbook_reason
     if origin:
         params["verify_subject"] = subject(origin)
         params["mode"] = "verify"

@@ -113,6 +113,62 @@ print("Updated report")""",
         self.assertEqual(completed["state"], "completed", completed)
         return run["run_id"]
 
+    def test_selects_an_installed_route_for_a_french_request(self):
+        self.install()
+        catalog = self.cmd("playbooks")
+        self.assertIn("Match the task", catalog["pstack_routing"])
+        planning = next(
+            route for route in catalog["routes"] if route["intent"] == "planning"
+        )
+        self.assertEqual(planning["status"], "ready")
+        self.assertEqual(planning["modes"], ["investigate"])
+        objective = self.cmd(
+            "submit",
+            "Le filtre reste actif après effacement.",
+            "--scope",
+            "report.py",
+            "--accept",
+            "La liste complète réapparaît",
+        )
+        oid = objective["objective_id"]
+        blocked = self.cmd(
+            "start",
+            oid,
+            "--allow-unpriced",
+            "--playbook",
+            planning["playbook"],
+            ok=False,
+        )
+        self.assertEqual(blocked["error"]["code"], "policy_denied")
+        self.assertIn("investigate", blocked["error"]["message"])
+        start = (
+            "start",
+            oid,
+            "--allow-unpriced",
+            "--key",
+            "bug",
+            "--playbook",
+            "pstack/bug-fix",
+            "--playbook-reason",
+            "Régression observable sur le filtre",
+        )
+        run = self.cmd(*start)
+        self.assertEqual(run["playbook"], "pstack/bug-fix")
+        self.assertEqual(run["playbook_reason"], "Régression observable sur le filtre")
+        self.assertEqual(self.cmd(*start)["run_id"], run["run_id"])
+        conflict = self.cmd(*start[:-1], "Different reason", ok=False)
+        self.assertIn("different start command", str(conflict))
+        plan = self.cmd(
+            "start",
+            oid,
+            "--allow-unpriced",
+            "--mode",
+            "investigate",
+            "--playbook",
+            planning["playbook"],
+        )
+        self.assertEqual(plan["playbook"], "pstack/multi-phase-plan")
+
     def test_rpc_rejects_ambiguous_or_non_utf8_requests(self):
         self.install()
         for data in (

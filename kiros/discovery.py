@@ -119,6 +119,20 @@ def detect(repo):
                     cwd,
                     path + "#scripts." + task,
                 )
+    root_names = {path.name for path in repo.iterdir()}
+    makefile = next(
+        (
+            name
+            for name in ("GNUmakefile", "makefile", "Makefile")
+            if name in root_names and (repo / name).is_file()
+        ),
+        None,
+    )
+    if makefile:
+        source = contained(repo, makefile).read_text(errors="replace")
+        for task in ("test", "check", "lint"):
+            if re.search(rf"^{task}[ \t]*:(?!=)", source, re.MULTILINE):
+                add(f"make-{task}", ["make", task], ".", f"{makefile}#{task}")
     if (repo / "tests").is_dir() and (repo / "pyproject.toml").is_file():
         argv = (
             ["python3", "-m", "pytest"]

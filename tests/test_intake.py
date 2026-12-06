@@ -114,6 +114,8 @@ class IntakeTests(unittest.TestCase):
             "execution": {
                 "mode": "implement",
                 "runtime": "command",
+                "playbook": "pstack/refactoring",
+                "playbook_reason": "Preserve report behavior while restructuring",
                 "limits": {"cost_limit_microusd": None},
                 "target": {"kind": "checkout", "id": "fixture"},
             },
@@ -141,6 +143,9 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(
             first, intake.receive(offline, self.root, "chat", event, "dispatch")
         )
+        run = self.client("run.get", {"run_id": first["run_id"]})
+        self.assertEqual(run["playbook"], "pstack/refactoring")
+        self.assertEqual(run["playbook_reason"], event["execution"]["playbook_reason"])
         self.assertEqual(len(self.client("objective.list", {})["items"]), 1)
         self.assertEqual(
             len(self.client("state.list", {"resource": "run"})["items"]), 1

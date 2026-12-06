@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import re
 from datetime import datetime
 
 from . import git_material
@@ -188,9 +189,12 @@ def effective_limits(ctx, profile, policy, requested):
     return limits
 
 
-def admitted_playbook(ctx, profile, lock, p, intent):
+def admitted_playbook(ctx, profile, lock, pins, p, intent, runtime):
+    from . import playbooks
+
     routes = profile["playbooks"]
     proposed = p.get("playbook")
+    reason = p.get("playbook_reason")
     if not proposed:
         kind = "investigation" if p["mode"] == "investigate" else "feature"
         lower = intent.lower()
@@ -200,18 +204,28 @@ def admitted_playbook(ctx, profile, lock, p, intent):
             ("performance", "performance"),
             ("refactor", "refactor"),
         ):
-            if word in lower and p["mode"] != "investigate":
+            if p["mode"] != "investigate" and re.search(rf"\b{word}\b", lower):
                 kind = shape
                 break
-        proposed = routes.get(kind) or next(iter(routes.values()), None)
+        proposed = routes.get(kind)
+        if not proposed and len(set(routes.values())) == 1:
+            proposed = next(iter(routes.values()))
+        reason = f"Default routing for {kind}."
     if not proposed or proposed not in routes.values():
         ctx.fail("policy_denied", "Select an installed repository playbook")
-    pack_id, _, name = proposed.partition("/")
-    pack: dict = next((item for item in lock["packs"] if item["id"] == pack_id), {})
-    export = pack.get("exports", {}).get(name)
-    if not export:
-        ctx.fail("policy_denied", "Selected playbook has no pinned export")
-    return proposed
+    try:
+        _, binding = playbooks.resolve(
+            ctx.repository, ctx.root, lock, pins["lock_digest"], proposed, runtime
+        )
+        if "modes" in binding and p["mode"] not in binding["modes"]:
+            ctx.fail(
+                "policy_denied",
+                f"{proposed} permits {', '.join(binding['modes'])} mode",
+            )
+
+    except (ValueError, OSError) as exc:
+        ctx.fail("policy_denied", str(exc))
+    return proposed, reason or "Caller selected this playbook."
 
 
 def start(ctx, p):
@@ -298,7 +312,9 @@ def start(ctx, p):
                 if k in p.get("limits", {}):
                     ctx.fail("policy_denied", f"Child requested {k} above parent grant")
                 limits[k] = cap
-    playbook = admitted_playbook(ctx, profile, lock, p, obj["spec"]["intent"])
+    playbook, playbook_reason = admitted_playbook(
+        ctx, profile, lock, pins, p, obj["spec"]["intent"], runtime
+    )
     rid = ctx.id("run")
     criteria = [c["id"] for c in obj["spec"]["criteria"]]
     spec = {
@@ -335,6 +351,7 @@ def start(ctx, p):
         "created_at": ctx.now,
         "runtime": runtime,
         "playbook": playbook,
+        "playbook_reason": playbook_reason,
         "limits": limits,
     }
     for key in ("parent_run_id", "verify_subject"):

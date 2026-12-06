@@ -13,11 +13,11 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import check_observations, git_material, isolation
+from . import check_observations, git_material, isolation, playbooks
 from .core import RPCError
 from .evidence import definition_digest
 from .paths import contained, digest, state_root
-from .setup import load_inputs, pack_root
+from .setup import load_inputs
 
 
 def key():
@@ -59,47 +59,19 @@ def pinned_input(rpc, run, kind):
 
 
 def procedure(repo, root, run, lock, destination):
-    pack_id, export = run["playbook"].split("/", 1)
-    packs = {p["id"]: p for p in lock["packs"]}
-    source = packs[pack_id]
-    path = source["exports"][export]["path"]
-
-    def read(pack, relative):
-        directory = pack_root(repo, root, pack["id"], run["pins"]["lock_digest"])
-        content = contained(directory, relative).read_bytes()
-        if digest(content) != pack["files"][relative]:
-            raise ValueError("Pinned procedure or binding digest mismatch")
-        return content
-
-    raw = read(source, path)
-    expected = {
-        "pack": pack_id,
-        "export": export,
-        "path": path,
-        "revision": source["revision"],
-        "sha256": digest(raw),
-    }
-    binding_name = f"bindings/{pack_id}/{export}.json"
-    matches = []
-    for pack in packs.values():
-        if binding_name in pack["files"]:
-            binding = json.loads(read(pack, binding_name))
-            if binding.get("source") == expected and binding.get("target") in (
-                "portable",
-                run["runtime"],
-            ):
-                matches.append(binding)
-    if len(matches) != 1:
-        raise ValueError(
-            f"Install one reviewed route binding for {run['playbook']} and {run['runtime']}"
-        )
-    for pack in packs.values():
+    lock_digest = run["pins"]["lock_digest"]
+    procedure_text, binding = playbooks.resolve(
+        repo, root, lock, lock_digest, run["playbook"], run["runtime"]
+    )
+    for pack in lock["packs"]:
         for relative in pack["files"]:
             target = contained(destination / pack["id"], relative)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(read(pack, relative))
+            target.write_bytes(
+                playbooks.read_pin(repo, root, lock_digest, pack, relative)
+            )
             target.chmod(0o444)
-    return raw.decode(), matches[0]
+    return procedure_text, binding
 
 
 def fetch_bundle(rpc, artifact_id, checksum, path):

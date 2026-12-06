@@ -395,6 +395,8 @@ def abort(repo, root, plan_id):
 
 
 def doctor(repo, root):
+    from .playbooks import catalog
+
     inputs = load_inputs(repo, root)
     profile = json.loads(inputs["profile"])
     records = []
@@ -449,12 +451,18 @@ def doctor(repo, root):
                 ),
             )
         )
-        add(
-            "check." + name,
-            workdir.is_dir() and exists,
-            str(cap["argv"]),
-            "Install the project prerequisites",
-            "repository",
+        records.append(
+            {
+                "id": "check." + name,
+                "status": "untested" if workdir.is_dir() and exists else "missing",
+                "reason": str(cap["argv"]),
+                "next_action": (
+                    f"Run kiros doctor --exercise check.{name}"
+                    if workdir.is_dir() and exists
+                    else "Install the project prerequisites"
+                ),
+                "owner": "repository",
+            }
         )
     for pack in json.loads(inputs["lock"])["packs"]:
         directory = pack_root(repo, root, pack["id"], digest(inputs["lock"]))
@@ -469,4 +477,15 @@ def doctor(repo, root):
             "Reapply the reviewed setup plan",
             "setup",
         )
+    policy = json.loads(inputs["policy"])
+    for runtime in sorted(set(profile["runtimes"]) & set(policy["runtimes"])):
+        for route in catalog(repo, root, runtime, inputs=inputs)["routes"]:
+            ready = route["status"] == "ready"
+            add(
+                f"playbook.{runtime}.{route['intent']}",
+                ready,
+                route.get("reason", route["playbook"]),
+                "Install or repair the reviewed route binding",
+                "setup",
+            )
     return {"binding": installed(root)["binding"], "capabilities": records}
