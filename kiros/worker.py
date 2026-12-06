@@ -58,7 +58,7 @@ def pinned_input(rpc, run, kind):
     return json.loads(raw)
 
 
-def procedure(repo, run, lock):
+def procedure(repo, run, lock, destination):
     pack_id, export = run["playbook"].split("/", 1)
     packs = {p["id"]: p for p in lock["packs"]}
     source = packs[pack_id]
@@ -94,6 +94,12 @@ def procedure(repo, run, lock):
         raise ValueError(
             f"Install one reviewed route binding for {run['playbook']} and {run['runtime']}"
         )
+    for pack in packs.values():
+        for relative in pack["files"]:
+            target = contained(destination / pack["id"], relative)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(read(pack, relative))
+            target.chmod(0o444)
     return raw.decode(), matches[0]
 
 
@@ -113,8 +119,11 @@ def prepare(repo, checkout, run, work, rpc):
         ],
         check=True,
         capture_output=True,
+        env=git_material.environment(),
         timeout=120,
     )
+    if work.get("material", {}).get("state", "available") != "available":
+        raise ValueError("The required candidate material is restricted or unavailable")
     wanted = work.get("subject", {}).get("candidate") or run["base"]
     if not git_material.oid(checkout, wanted):
         material = work.get("material", {}).get("locator", {})
@@ -163,7 +172,9 @@ def prepare(repo, checkout, run, work, rpc):
     return wanted
 
 
-def invoke(argv, cwd, prompt, heartbeat, timeout, provider=None, sandbox=None):
+def invoke(
+    argv, cwd, prompt, heartbeat, timeout, provider=None, sandbox=None, procedures=None
+):
     allowed = {
         "PATH",
         "LANG",
@@ -185,7 +196,7 @@ def invoke(argv, cwd, prompt, heartbeat, timeout, provider=None, sandbox=None):
         )
     environment = {k: v for k, v in os.environ.items() if k in allowed}
     if sandbox is not None:
-        argv, environment = isolation.wrap(argv, sandbox, cwd)
+        argv, environment = isolation.wrap(argv, sandbox, cwd, procedures=procedures)
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as input_file:
         input_file.write(prompt.encode())
         input_file.seek(0)
@@ -360,16 +371,53 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
         )
         profile = pinned_input(rpc, run, "profile")
         lock = pinned_input(rpc, run, "lock")
-        raw, binding = procedure(repo, run, lock)
         if runtime != run["runtime"]:
             raise ValueError("Run resolved to a different runtime")
+        resume_candidate = False
         if work.get("resume_checkpoint"):
             prior = work["resume_checkpoint"]["entry"]
             for aid in prior["artifact_ids"]:
                 if rpc("artifact.get", {"artifact_id": aid})["state"] != "ready":
                     raise ValueError("Checkpoint dependency expired: " + aid)
+            prior_gen = work["resume_checkpoint"]["generation"]
+            if (
+                prior.get("candidate")
+                and prior["candidate"] == run["candidate"]
+                and prior["phase"] in ("candidate", "observed")
+                and prior_gen == proof["generation"] - 1
+            ):
+                history = rpc(
+                    "work.history",
+                    {"run_id": rid, "unit_id": work["unit_id"], "limit": 200},
+                )
+                while True:
+                    prior_attempt = next(
+                        (a for a in history["items"] if a["generation"] == prior_gen),
+                        None,
+                    )
+                    if prior_attempt:
+                        resume_candidate = prior_attempt["state"] in (
+                            "expired",
+                            "cancelled",
+                            "blocked",
+                            "unknown",
+                        )
+                        break
+                    if not history["next_cursor"]:
+                        break
+                    history = rpc(
+                        "work.history",
+                        {
+                            "run_id": rid,
+                            "unit_id": work["unit_id"],
+                            "limit": 200,
+                            "cursor": history["next_cursor"],
+                        },
+                    )
         with tempfile.TemporaryDirectory(prefix="kiros-work-") as temp:
             checkout = Path(temp) / "checkout"
+            procedures = Path(temp).resolve() / "procedures"
+            raw, binding = procedure(repo, run, lock, procedures)
             origin = prepare(repo, checkout, run, work, rpc)
             timeout = run["limits"]["wall_seconds"]
             assigned = list(checks_for(work, profile))
@@ -405,7 +453,7 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                 ["Complete assigned work"],
                 run.get("candidate"),
             )
-            if work["kind"] in ("investigate", "implement"):
+            if work["kind"] in ("investigate", "implement") and not resume_candidate:
                 if argv is None and (
                     mediated or run["limits"]["cost_limit_microusd"] is not None
                 ):
@@ -425,6 +473,7 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                     "baseline": run["base"],
                     "route": binding,
                     "procedure": raw,
+                    "pinned_pack_directory": str(procedures),
                     "resume": work.get("resume_checkpoint"),
                     "instructions": "Work within this checkout. Summarize the result on stdout. The controller handles publication.",
                 }
@@ -436,6 +485,7 @@ def run_once(rpc, repository, runtime, argv=None, kinds=None, mediated=False):
                     timeout,
                     provider=runtime if argv is None else None,
                     sandbox=checkout if mediated else None,
+                    procedures=procedures,
                 )
                 art = result_artifact(
                     rpc, rid, log.encode(), "text/plain", "Agent output"

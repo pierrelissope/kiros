@@ -358,3 +358,55 @@ sys.exit(int(any(c['status']=='fail' for c in cases)))
             "dependency_pending",
             self.rpc("run.get", {"run_id": child["run_id"]})["reason"],
         )
+
+    def test_expired_generation_resumes_saved_candidate_without_repeating_agent_command(
+        self,
+    ):
+        from kiros import execution
+
+        run = self.start()
+        source = (
+            "from pathlib import Path; import sys,json; brief=json.load(sys.stdin); "
+            "assert (Path(brief['pinned_pack_directory'])/'cli-contract/playbooks/cli-contract.md').is_file();"
+            "p=Path('report.py');p.write_text(p.read_text().replace('str(count)','count'))"
+        )
+
+        def interrupted(method, p, key=None, version=None):
+            if method == "work.finish":
+                raise ConnectionError("simulated host termination before finish")
+            return self.rpc(method, p, key=key, version=version)
+
+        try:
+            isolation.ensure_supported()
+            mediated = True
+        except ValueError:
+            mediated = False
+        with self.assertRaisesRegex(ConnectionError, "simulated host termination"):
+            run_once(
+                interrupted,
+                self.repo,
+                "codex",
+                [sys.executable, "-c", source],
+                ["implement"],
+                mediated=mediated,
+            )
+        pinned = self.rpc("run.get", {"run_id": run["run_id"]})["candidate"]
+        self.assertIsNotNone(pinned)
+        with self.registry.transaction() as ctx:
+            data = execution.state(ctx, run["run_id"])
+            data["leases"]["main"]["expires_at"] = "2000-01-01T00:00:00Z"
+            execution.store(ctx, run["run_id"], data)
+        second = run_once(
+            self.rpc,
+            self.repo,
+            "codex",
+            [sys.executable, "-c", "raise SystemExit(75)"],
+            ["implement"],
+            mediated=mediated,
+        )
+        self.assertEqual(second["status"], "completed", second)
+        self.assertEqual(
+            self.rpc("run.get", {"run_id": run["run_id"]})["candidate"], pinned
+        )
+        history = self.rpc("work.history", {"run_id": run["run_id"]})["items"]
+        self.assertEqual([a["state"] for a in history], ["expired", "completed"])

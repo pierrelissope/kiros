@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 
-def wrap(argv, checkout, cwd):
+def wrap(argv, checkout, cwd, procedures=None):
     root = Path(checkout).resolve()
     workdir = Path(cwd).resolve()
     workdir.relative_to(root)
@@ -46,10 +46,12 @@ def wrap(argv, checkout, cwd):
             '(literal "' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '")'
             for p in root.parents
         )
+        read_pack = '(allow file-read* (subpath (param "PACK")))' if procedures else ""
         profile = f"""(version 1)
 (deny default)
 (import "dyld-support.sb")
 (allow file-read-metadata file-test-existence (literal "/Library") (literal "/Library/Developer") (literal "/opt") (literal "/opt/homebrew") (literal "/usr"))
+{read_pack}
 (allow process-exec process-fork sysctl-read)
 (allow signal (target self))
 (allow file-read-metadata {ancestors})
@@ -68,6 +70,7 @@ def wrap(argv, checkout, cwd):
             "ROOT=" + str(root),
             "-D",
             "GIT=" + str(root / ".git"),
+            *(["-D", "PACK=" + str(procedures)] if procedures else []),
             "-p",
             profile,
             executable,
@@ -110,6 +113,8 @@ def wrap(argv, checkout, cwd):
                 str(workdir),
             ]
         )
+        if procedures:
+            cmd.extend(["--ro-bind", str(procedures), str(procedures)])
         for k, v in env.items():
             cmd.extend(["--setenv", k, v])
         if executable.startswith((str(root) + "/", "/usr/", "/bin/")):
