@@ -30,6 +30,6 @@
 | [tests/](../tests/) | Integration tests, including end-to-end CLI and recovery paths. |
 | [vendor/](../vendor/) | Pinned upstream sources and their licenses. |
 | [scripts/](../scripts/) | Release tooling and the smoke test for the packaged CLI. |
-| [dist/](../dist/) | Local build output such as wheels, binaries and checksums. Git also tracks the original v2 specification export and implementation snapshot in this directory. Use the live guides and source for current behavior. |
+| `dist/` | Local build output such as wheels, binaries and checksums. Git also tracks the original v2 specification export and implementation snapshot in this directory. Use the live guides and source for current behavior. |
 
 The intended product behavior is in the [product specification](product-spec.md) and [user journeys](user-journeys.md). The [acceptance catalog](acceptance.md) describes the conformance tests for that vision. The [implementation plan](implementation.md) records the original delivery sequence. Run [qualification checks](operation.md#installation-qualification) before claiming support for a new path.
