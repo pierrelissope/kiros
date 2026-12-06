@@ -61,6 +61,12 @@ A normal Codex or Claude Code worker uses its configured CLI session. Observed m
 
 `--allow-unpriced` makes an unpriced subscription worker eligible only within the configured controls. To enforce a finite cap, enroll a bounded quote in the host's private worker-grants.json. Each principal entry lists runtimes, kinds and capabilities. An optional integer reservation_microusd is the maximum enforceable cost of that attempt. Enroll zero only for work the operator can enforce as free. Leave unknown charges unknown.
 
+### Turn a plan into dependent work
+
+Start a planning run with `--mode investigate --playbook pstack/multi-phase-plan`. Its review links to the plan output. Refine the scope and acceptance criteria before using the plan to start implementation. For a single delivery, save the agreed work units in a JSON array and pass it to `kiros start OBJECTIVE_ID --units units.json`. The registry validates the dependency graph before a worker can claim any unit. A hosted caller needs `run.plan` in addition to `run.start`.
+
+Use an `investigate` unit to answer a question, an `implement` unit to update the candidate, and `verify` or `review` units for checks on that candidate. Set `depends_on` to prerequisite unit IDs, `criterion_ids` to criteria from the objective and `required_capabilities` to the capabilities a worker must offer. A worker receives the assigned unit and summaries of its completed dependencies. Research can run concurrently. Implementation takes one writer slot per run so each edit starts from the current candidate. For independent PRs with separate landing receipts, use a [campaign](../examples/campaign/README.md).
+
 ## Run a shared service
 
 Provision a Git checkout and apply a **local** setup on the authoritative host with the intended workspace and repository IDs. That host needs durable Git objects as well as a private state volume. Use `registry info` to find its state root. Give the service process an operator-owned configuration such as the following. Choose a high-entropy service credential through the organization's provisioning system. Store its SHA-256 hex digest in this file and provision its value separately to the client.

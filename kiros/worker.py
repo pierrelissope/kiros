@@ -533,6 +533,8 @@ def run_once(
                 brief = {
                     "objective": obj["spec"],
                     "unit": work["unit_id"],
+                    "assignment": work.get("assignment"),
+                    "dependency_summaries": work.get("dependency_summaries", {}),
                     "role": work["kind"],
                     "effective_delivery_ceiling": run["delivery_ceiling"],
                     "baseline": run["base"],
@@ -541,7 +543,11 @@ def run_once(
                     "pinned_pack_directory": str(procedures),
                     "resume": work.get("resume_checkpoint"),
                     "last_failure": work.get("last_failure"),
-                    "instructions": "Work within this checkout. Summarize the result on stdout. The controller handles publication.",
+                    "instructions": (
+                        "Perform only the assigned unit. Use dependency summaries as context. "
+                        "Work within this checkout and summarize the result on stdout. "
+                        "The controller handles publication."
+                    ),
                 }
                 code, log = invoke(
                     command,
@@ -589,58 +595,60 @@ def run_once(
                         )
                     candidate = git(checkout, "rev-parse", "HEAD")
                 else:
-                    candidate = run["base"]
-                git(checkout, "update-ref", "refs/kiros/base", run["base"])
-                git(checkout, "update-ref", "refs/kiros/candidate", candidate)
-                bundle = Path(temp) / "candidate.bundle"
-                git(
-                    checkout,
-                    "bundle",
-                    "create",
-                    str(bundle),
-                    "refs/kiros/base",
-                    "refs/kiros/candidate",
-                )
-                art = result_artifact(
-                    rpc,
-                    rid,
-                    bundle.read_bytes(),
-                    "application/x-git-bundle",
-                    "Candidate Git bundle",
-                )
-                artifacts.append(art["artifact_id"])
-                locator = {
-                    "kind": "git_bundle",
-                    "artifact_id": art["artifact_id"],
-                    "digest": art["sha256"],
-                }
-                for _ in range(3):
-                    current = rpc("run.get", {"run_id": rid})
-                    if current["candidate"] not in (run["candidate"], candidate):
-                        raise ValueError(
-                            "Another unit published a candidate. Rebase against the latest subject"
-                        )
-                    try:
-                        run = rpc(
-                            "run.candidate",
-                            {
-                                "run_id": rid,
-                                "candidate": candidate,
-                                "lease": proof,
-                                "locator": locator,
-                            },
-                            key=key(),
-                            version=current["version"],
-                        )
-                        break
-                    except RPCError as error:
-                        if error.code != "version_conflict":
-                            raise
-                else:
-                    raise ValueError(
-                        "Candidate changed concurrently. Reconcile this attempt"
+                    candidate = run.get("candidate")
+                if work["kind"] == "implement" or run["mode"] == "investigate":
+                    candidate = candidate or run["base"]
+                    git(checkout, "update-ref", "refs/kiros/base", run["base"])
+                    git(checkout, "update-ref", "refs/kiros/candidate", candidate)
+                    bundle = Path(temp) / "candidate.bundle"
+                    git(
+                        checkout,
+                        "bundle",
+                        "create",
+                        str(bundle),
+                        "refs/kiros/base",
+                        "refs/kiros/candidate",
                     )
-                sub = git_material.subject(run, candidate)
+                    art = result_artifact(
+                        rpc,
+                        rid,
+                        bundle.read_bytes(),
+                        "application/x-git-bundle",
+                        "Candidate Git bundle",
+                    )
+                    artifacts.append(art["artifact_id"])
+                    locator = {
+                        "kind": "git_bundle",
+                        "artifact_id": art["artifact_id"],
+                        "digest": art["sha256"],
+                    }
+                    for _ in range(3):
+                        current = rpc("run.get", {"run_id": rid})
+                        if current["candidate"] not in (run["candidate"], candidate):
+                            raise ValueError(
+                                "Another unit published a candidate. Rebase against the latest subject"
+                            )
+                        try:
+                            run = rpc(
+                                "run.candidate",
+                                {
+                                    "run_id": rid,
+                                    "candidate": candidate,
+                                    "lease": proof,
+                                    "locator": locator,
+                                },
+                                key=key(),
+                                version=current["version"],
+                            )
+                            break
+                        except RPCError as error:
+                            if error.code != "version_conflict":
+                                raise
+                    else:
+                        raise ValueError(
+                            "Candidate changed concurrently. Reconcile this attempt"
+                        )
+                    sub = git_material.subject(run, candidate)
             else:
                 sub = work.get("subject")
                 if not sub:

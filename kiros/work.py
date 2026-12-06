@@ -44,8 +44,16 @@ def public_claim(ctx, run, data, u, lease):
         material = ex.state(ctx, sub["run_id"])["materials"].get(sub["candidate"])
         if material:
             item["material"] = git_material.visible(ctx, material)
-    if "last_failure" in u:
-        item["last_failure"] = u["last_failure"]
+    failure = data.get("unit_failures", {}).get(spec["unit_id"])
+    if failure:
+        item["last_failure"] = failure
+    item["assignment"] = spec
+    results = data.get("unit_results", {})
+    item["dependency_summaries"] = {
+        unit_id: results[unit_id]
+        for unit_id in spec["depends_on"]
+        if unit_id in results
+    }
     checkpoints = [
         a["latest_checkpoint"]
         for a in data["attempts"]
@@ -217,12 +225,24 @@ def claim(ctx, p):
             >= limits["active_runs"]
         ):
             continue
+        active_kinds = {
+            u["spec"]["kind"]
+            for u in data["units"]
+            if u["spec"]["unit_id"] in data["leases"]
+        }
         for u in data["units"]:
             spec = u["spec"]
             if (
                 u["state"] != "queued"
                 or spec["kind"] not in allowed_kinds
                 or not ex.eligible(data, u)
+                or (
+                    spec["kind"] == "implement"
+                    and active_kinds & {"implement", "verify", "review"}
+                )
+                or (
+                    spec["kind"] in {"verify", "review"} and "implement" in active_kinds
+                )
             ):
                 continue
             if (
@@ -472,10 +492,13 @@ def finish(ctx, run, data, u, item, p):
                 "An existing fix requires an observed revision and evidence",
             )
         data["findings"] = findings
+        data.setdefault("unit_artifacts", {})[item["unit_id"]] = findings[
+            "artifact_ids"
+        ]
     data["leases"].pop(item["unit_id"])
     a.update(state=s, finished_at=ctx.now)
     if s == "failed":
-        u["last_failure"] = {
+        data.setdefault("unit_failures", {})[item["unit_id"]] = {
             "summary": p["summary"],
             "evidence_ids": evidence_ids,
         }
@@ -502,6 +525,8 @@ def finish(ctx, run, data, u, item, p):
         )
     if s in ("blocked", "unknown"):
         u["wait_reason"] = p.get("wait_reason", p["summary"])
+    if s == "completed":
+        data.setdefault("unit_results", {})[item["unit_id"]] = p["summary"]
     data["last_summary"] = p["summary"]
     ex.save(ctx, run, data, "work.finished")
     return {"work_id": item["work_id"], "recorded": True}

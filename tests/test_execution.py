@@ -99,6 +99,65 @@ class ExecutionTests(unittest.TestCase):
         }
         return self.rpc("run.start", p, key=uuid.uuid4().hex, version=actual["version"])
 
+    def test_admitted_units_pass_findings_and_keep_the_implementation_candidate(self):
+        def unit(uid, kind, depends_on):
+            return {
+                "unit_id": uid,
+                "title": f"Own only {uid}",
+                "kind": kind,
+                "depends_on": depends_on,
+                "criterion_ids": ["cli-contract"] if kind == "implement" else [],
+                "required_capabilities": [],
+            }
+
+        run = self.start(
+            units=[
+                unit("trace", "investigate", []),
+                unit("fix", "implement", ["trace"]),
+                unit("inspect", "investigate", ["fix"]),
+            ],
+        )
+        self.assertFalse(
+            run_once(
+                self.rpc, self.repo, "codex", [sys.executable], kinds=["implement"]
+            )["worked"]
+        )
+        trace = run_once(
+            self.rpc,
+            self.repo,
+            "codex",
+            [sys.executable, "-c", "print('count is a string')"],
+        )
+        self.assertEqual(trace["status"], "completed", trace)
+        command = (
+            "from pathlib import Path; import sys,json; brief=json.load(sys.stdin); "
+            "assert brief['assignment']['title'] == 'Own only fix'; "
+            "assert brief['dependency_summaries'] == {'trace':'count is a string'}; "
+            "p=Path('report.py'); p.write_text(p.read_text().replace('str(count)','count')); "
+            "print('fixed count')"
+        )
+        fix = run_once(self.rpc, self.repo, "codex", [sys.executable, "-c", command])
+        self.assertEqual(fix["status"], "completed", fix)
+        completed_fix = self.rpc("run.get", {"run_id": run["run_id"]})
+        inspect = run_once(
+            self.rpc,
+            self.repo,
+            "codex",
+            [
+                sys.executable,
+                "-c",
+                "import json,sys; assert json.load(sys.stdin)['dependency_summaries'] == {'fix':'fixed count'}; print('inspected')",
+            ],
+        )
+        self.assertEqual(inspect["status"], "completed", inspect)
+        done = self.rpc("run.get", {"run_id": run["run_id"]})
+        self.assertEqual(done["candidate"], completed_fix["candidate"])
+        self.assertNotEqual(done["candidate"], run["base"])
+        self.assertEqual(done["state"], "completed")
+        self.assertEqual(done["outcome"]["kind"], "change")
+        self.assertFalse(done["outcome"]["open_criterion_ids"])
+        self.assertGreaterEqual(len(done["outcome"]["artifact_ids"]), 3)
+
     def test_real_candidate_and_independent_verification(self):
         run = self.start()
         runner = [

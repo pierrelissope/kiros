@@ -128,26 +128,45 @@ def save(ctx, run, data, event):
         kind = {"failed": "failed", "cancelled": "cancelled"}.get(
             run["state"], "change" if run["candidate"] else "findings"
         )
-        reports = list(dict.fromkeys(eid for u in units for eid in u["evidence_ids"]))
+        report_ids = {eid for u in units for eid in u["evidence_ids"]}
+        current = run.get("verify_subject") or (
+            git_material.subject(run, run["candidate"]) if run["candidate"] else None
+        )
+        reports = [
+            e
+            for e in ctx.records("evidence")
+            if e["evidence_id"] in report_ids and e["subject"] == current
+        ]
         cleared = {
             e["check"]["criterion_id"]
-            for e in ctx.records("evidence")
-            if e["evidence_id"] in reports and e["check"]["verdict"] == "pass"
+            for e in reports
+            if e["check"]["verdict"] == "pass"
         }
+        artifacts = list(
+            dict.fromkeys(
+                artifact
+                for ids in data.get("unit_artifacts", {}).values()
+                for artifact in ids
+            )
+        )
         run["outcome"] = {
             "kind": kind,
             "summary": data.get("last_summary") or run.get("reason") or run["state"],
-            "artifact_ids": [],
-            "evidence_ids": reports,
+            "artifact_ids": artifacts,
+            "evidence_ids": [e["evidence_id"] for e in reports],
             "open_criterion_ids": [
                 cid for cid in data["criteria"] if cid not in cleared
             ],
         }
         if data.get("findings") and run["state"] == "completed":
-            run["outcome"].update(data["findings"])
-            run["outcome"]["open_criterion_ids"] = [
-                c for c in data["criteria"] if c not in cleared
-            ]
+            findings = data["findings"]
+            run["outcome"]["summary"] = findings["summary"]
+            if run["mode"] == "investigate" or len(units) == 1:
+                run["outcome"]["kind"] = findings["kind"]
+                if "fixed_revision" in findings:
+                    run["outcome"]["fixed_revision"] = findings["fixed_revision"]
+            if not artifacts:
+                run["outcome"]["artifact_ids"] = findings["artifact_ids"]
     previous = ctx.find("run", run["run_id"])
     run["version"] += 1
     store(ctx, run["run_id"], data)
@@ -325,10 +344,14 @@ def start(ctx, p):
         "criterion_ids": criteria,
         "required_capabilities": [],
     }
+    units = [new_unit(spec)]
+    if "units" in p:
+        ctx.require("run.plan")
+        units = planned_specs(ctx, p["mode"], criteria, [], p["units"])
     data = {
         "inputs": snapshots,
         "criteria": criteria,
-        "units": [new_unit(spec)],
+        "units": units,
         "attempts": [],
         "leases": {},
         "reservations": {},
@@ -372,12 +395,11 @@ def start(ctx, p):
     return save(ctx, run, data, "run.started")
 
 
-def plan(ctx, run, data, p):
-    specs = p["units"]
+def planned_specs(ctx, mode, criteria, current, specs):
     by_id = {u["unit_id"]: u for u in specs}
     if len(by_id) != len(specs):
         ctx.fail("invalid_request", "Unit IDs must be unique")
-    old = {u["spec"]["unit_id"]: u for u in data["units"]}
+    old = {u["spec"]["unit_id"]: u for u in current}
     for uid, u in old.items():
         if u["attempts"] and u["spec"] != by_id.get(uid):
             ctx.fail("invalid_state", "An admitted unit is immutable")
@@ -385,12 +407,12 @@ def plan(ctx, run, data, p):
         "investigate": {"investigate", "review"},
         "verify": {"verify", "review"},
         "implement": {"investigate", "implement", "verify", "review"},
-    }[run["mode"]]
+    }[mode]
     done: set[str] = set()
     for u in specs:
         if (
             u["kind"] not in permitted
-            or not set(u["criterion_ids"]) <= set(data["criteria"])
+            or not set(u["criterion_ids"]) <= set(criteria)
             or not set(u["depends_on"]) <= set(by_id)
         ):
             ctx.fail(
@@ -404,10 +426,16 @@ def plan(ctx, run, data, p):
                 "Cyclic unit dependencies: " + ", ".join(sorted(set(by_id) - done)),
             )
         done.update(reachable)
-    data["units"] = [
+    return [
         old[k] if k in old and old[k]["spec"] == u else new_unit(u)
         for k, u in by_id.items()
     ]
+
+
+def plan(ctx, run, data, p):
+    data["units"] = planned_specs(
+        ctx, run["mode"], data["criteria"], data["units"], p["units"]
+    )
     return save(ctx, run, data, "run.planned")
 
 
@@ -546,7 +574,8 @@ def handle(ctx, method, p):
     elif method == "run.candidate" and run["state"] == "running":
         claimed = validate_lease(ctx, p["lease"], run["run_id"])
         if claimed["kind"] not in ("implement", "investigate") or (
-            claimed["kind"] == "investigate" and p["candidate"] != run["base"]
+            claimed["kind"] == "investigate"
+            and (run["mode"] != "investigate" or p["candidate"] != run["base"])
         ):
             ctx.fail("invalid_state", "This worker cannot publish that candidate")
         material = git_material.accept(ctx, run, p["candidate"], p.get("locator"))

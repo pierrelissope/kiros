@@ -96,6 +96,9 @@ def arguments():
     )
     start.add_argument("--verify", metavar="ORIGIN_RUN")
     start.add_argument("--runtime")
+    start.add_argument(
+        "--units", type=Path, help="admit a JSON list of dependent work units"
+    )
     start.add_argument("--playbook", help="select an installed playbook ID")
     start.add_argument("--playbook-reason", help="record why this playbook fits")
     dest = start.add_mutually_exclusive_group()
@@ -334,6 +337,7 @@ def run(args):
             args.allow_unpriced,
             playbook=args.playbook,
             playbook_reason=args.playbook_reason,
+            units=read_json(args.units) if args.units else None,
         )
     if command == "worker":
         from .worker import run_once

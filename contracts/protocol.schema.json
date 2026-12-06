@@ -561,6 +561,13 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"
         },
+        "assignment": {
+          "$ref": "#/$defs/UnitSpec"
+        },
+        "dependency_summaries": {
+          "type": "object",
+          "additionalProperties": {"type": "string", "maxLength": 4096}
+        },
         "last_failure": {
           "type": "object",
           "properties": {
@@ -2733,6 +2740,12 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096
+        },
+        "units": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/UnitSpec"},
+          "minItems": 1,
+          "maxItems": 256
         },
         "owner": {
           "type": "string",

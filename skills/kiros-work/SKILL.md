@@ -11,6 +11,8 @@ Before dispatch, run `kiros playbooks` (add `--runtime RUNTIME` when selecting a
 
 Pass the selected ID as `kiros start OBJECTIVE_ID --playbook PACK/EXPORT --playbook-reason 'Brief reason grounded in the request'`, or supply the same fields as `playbook` and `playbook_reason` to `run.start`. Report a relevant blocked route and its reason. Preserve the resolved intent, selected route and reason on retries.
 
+For an agreed plan with several dependent units in one delivery, use `kiros start OBJECTIVE_ID --units units.json`. Supply the unit ID, title, kind, prerequisites, criterion IDs and required capabilities for each unit. Keep separate destinations in separate objectives or a campaign. Check that the caller has planning authority before including a graph.
+
 After dispatch, confirm which authorized worker can claim the run. Use the existing worker when available, or run `kiros worker once --runtime RUNTIME` for an installed, authorized local runtime. Report a precise blocker if a worker or model session is unavailable. Follow the run with `kiros review RUN_ID`.
 
 Under an assigned run, load the pinned playbook and use the registered workspace and capabilities. Capture actual observations from the relevant surface. Attach evidence to the exact subject. For a reproducible defect, show that the test fails for the expected reason on the baseline and passes on the candidate. A missing dependency or ambiguous product choice becomes a decision or a scoped blocker with an owner and a next action.

@@ -68,12 +68,15 @@ def start(
     *,
     playbook=None,
     playbook_reason=None,
+    units=None,
 ):
     if playbook_reason and not playbook:
         raise ValueError("--playbook-reason requires --playbook")
     identity = [objective_id, mode, target, runtime, verify, unpriced, client.scope]
     if playbook is not None:
         identity.extend([playbook, playbook_reason])
+    if units is not None:
+        identity.append({"units": units})
     fingerprint = digest(encode(identity))
     receipt = root / "intents" / digest(encode(["run.start", op_key]))[7:]
     if op_key and receipt.exists():
@@ -104,6 +107,8 @@ def start(
         params["playbook"] = playbook
     if playbook_reason is not None:
         params["playbook_reason"] = playbook_reason
+    if units is not None:
+        params["units"] = units
     if origin:
         params["verify_subject"] = subject(origin)
         params["mode"] = "verify"
