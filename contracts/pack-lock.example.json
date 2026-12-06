@@ -34,17 +34,47 @@
     },
     {
       "exports": {
-        "pstack-bug-fix": {
+        "bug-fix": {
           "capabilities": [],
           "path": "bindings/pstack/bug-fix.json"
+        },
+        "eval": {
+          "capabilities": [],
+          "path": "bindings/pstack/eval.json"
+        },
+        "feature": {
+          "capabilities": [],
+          "path": "bindings/pstack/feature.json"
+        },
+        "investigation": {
+          "capabilities": [],
+          "path": "bindings/pstack/investigation.json"
+        },
+        "multi-phase-plan": {
+          "capabilities": [],
+          "path": "bindings/pstack/multi-phase-plan.json"
+        },
+        "perf-issue": {
+          "capabilities": [],
+          "path": "bindings/pstack/perf-issue.json"
+        },
+        "refactoring": {
+          "capabilities": [],
+          "path": "bindings/pstack/refactoring.json"
         }
       },
       "files": {
-        "bindings/pstack/bug-fix.json": "sha256:c9c6381a0a1a094313876a0bfad1a8f7722213610dce54eb367fa6d3aba823dd"
+        "bindings/pstack/bug-fix.json": "sha256:c9c6381a0a1a094313876a0bfad1a8f7722213610dce54eb367fa6d3aba823dd",
+        "bindings/pstack/eval.json": "sha256:3b5dec170ba90c32d7576ccd8e31f0037a1cc57851b8f729c09c8785d1d416cf",
+        "bindings/pstack/feature.json": "sha256:08cdb964a97ab296a8f94a0563555dc60c27968ad91143b309c3ebab6c7a827c",
+        "bindings/pstack/investigation.json": "sha256:4ccb4562e62c59572512d3c615aa59b6c3ddd33cdb7108f0e963f02813da0dc8",
+        "bindings/pstack/multi-phase-plan.json": "sha256:cce44f4c67f9930b6b8583c21b34e8a51075fd873539c8dee7d7093f4f6f7d30",
+        "bindings/pstack/perf-issue.json": "sha256:be7bef8719d525d6db48f9f3e00cd793a9d0b5c23762cfeb248e3781a7c5c358",
+        "bindings/pstack/refactoring.json": "sha256:68a7bd9ea5171e9e94581c78c4e27ef354632bbaf3b05a417a50ce3febc5a261"
       },
-      "id": "kiros-bindings",
-      "revision": "sha256:c49e93f46142a6150eec3f19d01e8d8ec1bac82ac3ad9f5479c8fa385e96bbef",
-      "source": "embedded:kiros-bindings"
+      "id": "kiros-routes",
+      "revision": "sha256:d77bb22ed5ab0843b4050ac49d4e83ac456a4bdd2fb6751ff95fbf7ffe60dfcc",
+      "source": "embedded:kiros-routes"
     },
     {
       "exports": {

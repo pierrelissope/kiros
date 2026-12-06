@@ -4,6 +4,19 @@ A maintainer of a reporting CLI wants every automation-facing bug fix to preserv
 
 The fixture checks and digest checks below work from this repository today. Commands beginning with `kiros` specify the reference v2 implementation's acceptance behavior. They become runnable when that implementation is installed. No dependency on a Kiros SDK is required. [Integration protocol](integration-contract.md)
 
+
+## Where a change belongs
+
+| You are adding | Edit here |
+| --- | --- |
+| A check for one repository | Its `.kiros/profile.json`. Add the command under `capabilities`, a named observation under `checks`, and the shipping obligation under `rules` if needed. |
+| A playbook for one repository or team | Its own pack under `.kiros/packs/<id>/`. Pin the procedure and binding in the lock, then assign the export in `profile.playbooks`. [Runnable example](../examples/pack/) |
+| Kiros support for a pstack procedure | The Kiros-owned binding in [`kiros/routes/bindings/pstack/`](../kiros/routes/bindings/pstack/), its pinned export and the project profile that enables it. |
+| Instructions for a person using Kiros through Codex or Claude Code | The Kiros entry skills under [`skills/`](../skills/). |
+| A runtime, verifier, forge or new controller operation | Use adapter enrollment for an external implementation. Add shared engine behavior under [`kiros/`](../kiros/) and extend the public contract when clients need a new operation. |
+
+The trees under [`vendor/`](../vendor/) are upstream snapshots. Refresh them from a specific revision using the [pstack update procedure](upstream-reuse.md#update-pstack).
+
 ## Install an external playbook in a clean repository
 
 The example contains [the external playbook](../examples/pack/packs/cli-contract/playbooks/cli-contract.md), [its portable step bindings](../examples/pack/packs/cli-bindings/bindings/cli-contract/cli-contract.json), [the lock](../examples/pack/packs.lock.json), [the complete repository profile](../examples/pack/profile.json) and [the failing CLI fixture](../examples/pack/fixture/report.py). The complete example uses `cli-contract/cli-contract` for the `bug` intent. An adopting repository can add both pack entries to its existing lock, sort them by ID and change only `playbooks.bug` plus the applicable check and rule in its own profile. Existing names with different contents require an explicit replacement in the configuration review.
@@ -74,7 +87,7 @@ For each selected route, inspect locked exports under `bindings/<source-pack>/<e
 | `handler: controller` | Ask the authorized controller to evaluate, reserve and reconcile the requested destination. A worker cannot grant itself that effect. |
 | `fallback` | `block` preserves the missing obligation. `serial` permits a serialized execution of the same role duties within budget and makes the substitution visible. `authorized-stop` returns the actually requested and permitted destination or the owner of the unfinished decision. A fallback never expands a grant or changes an acceptance criterion. |
 
-The [primary example lock](../contracts/pack-lock.example.json) contains an actual first-party binding for [`pstack/bug-fix`](../examples/bindings/kiros-bindings/bindings/pstack/bug-fix.json) against upstream commit `ab87fbc2134ca71833bfb23e44ac4cb398960053`. It binds all six steps, including the final delivery instruction. Its other exported pstack routes supply intact procedures and transitive leaves. Their qualified mediated execution needs separately pinned bindings for each enabled route. A host whose maintainer has only installed the included example bindings must report the affected routes as missing during `doctor`. [Upstream inventory](upstream-reuse.md) · [Runtime behavior and fallback](host-conformance.md)
+The [default lock](../contracts/pack-lock.example.json) pins the first-party bindings in [`kiros/routes/bindings/pstack/`](../kiros/routes/bindings/pstack/), including the six steps of [`pstack/bug-fix`](../kiros/routes/bindings/pstack/bug-fix.json). Older locks refer to the identical bug-fix bytes under the `kiros-bindings` pack ID. Setup can still resolve that ID. A missing compatible binding shows up in `kiros playbooks` and `kiros doctor`. [Upstream inventory](upstream-reuse.md) · [Runtime behavior and fallback](host-conformance.md)
 
 ## Enroll an implementation
 

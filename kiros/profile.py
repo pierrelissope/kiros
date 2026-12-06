@@ -127,31 +127,11 @@ def pack_source(repo, pack_id):
     external = contained(repo, ".kiros/packs/" + pack_id)
     if external.is_dir():
         return external
-    directory = "examples/bindings" if pack_id == "kiros-bindings" else "vendor"
-    return contained(DATA, f"{directory}/{pack_id}")
+    if pack_id == "kiros-bindings":
+        # Previously shipped locks reference the bug-fix binding through this ID.
+        return Path(__file__).parent / "routes"
+    return contained(DATA, f"vendor/{pack_id}")
 
 
 def release_lock():
-    """Add the reference runtime bindings to the unchanged public protocol fixture."""
-    from .paths import digest, encode
-
-    lock = read_json(DATA / "contracts/pack-lock.example.json")
-    root = Path(__file__).parent / "routes"
-    files = {
-        path.relative_to(root).as_posix(): digest(path.read_bytes())
-        for path in sorted(root.glob("bindings/pstack/*.json"))
-    }
-    revision = digest("".join(f"{p}\t{d[7:]}\n" for p, d in files.items()).encode())
-    lock["packs"].append(
-        {
-            "id": "kiros-routes",
-            "source": "embedded:kiros-routes",
-            "revision": revision,
-            "files": files,
-            "exports": {
-                Path(name).stem: {"path": name, "capabilities": []} for name in files
-            },
-        }
-    )
-    lock["packs"].sort(key=lambda pack: pack["id"])
-    return encode(lock)
+    return (DATA / "contracts/pack-lock.example.json").read_bytes()

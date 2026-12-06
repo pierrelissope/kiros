@@ -130,8 +130,8 @@ def check_profile_and_lock():
         entries = list(csv.DictReader(manifest, delimiter="\t"))
     exports = set()
     for pack in lock["packs"]:
-        if pack["source"] == "embedded:kiros-bindings":
-            root = ROOT / "examples/bindings/kiros-bindings"
+        if pack["source"] == "embedded:kiros-routes":
+            root = ROOT / "kiros/routes"
             expected = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
             require(pack["revision"] == content_revision(pack["files"]), "embedded binding revision drift")
             for binding in pack["exports"].values():
@@ -149,6 +149,9 @@ def check_profile_and_lock():
             require(export["path"] in pack["files"], "missing export")
             exports.add(pack["id"] + "/" + name)
     require(set(profile["playbooks"].values()) <= exports, "unresolved route")
+    routes = next(pack for pack in lock["packs"] if pack["id"] == "kiros-routes")
+    for route in profile["playbooks"].values():
+        require(f"bindings/{route}.json" in routes["files"], "unbound default playbook: " + route)
     vectors = read("policy-vectors.json")
     for pattern, path, expected in vectors["path_cases"]:
         require(path_matches(pattern, path) == expected, f"path {pattern} {path}")

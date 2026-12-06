@@ -22,11 +22,10 @@ class BuildResources(build_py):
             )
         lock = json.loads((root / "contracts/pack-lock.example.json").read_text())
         for pack in lock["packs"]:
-            base = "examples/bindings" if pack["id"] == "kiros-bindings" else "vendor"
-            for name in set(pack["files"]) | (
-                {"LICENSE"} if base == "vendor" else set()
-            ):
-                path = Path(base) / pack["id"] / name
+            if pack["source"] == "embedded:kiros-routes":
+                continue
+            for name in {*pack["files"], "LICENSE"}:
+                path = Path("vendor") / pack["id"] / name
                 (target / path).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(root / path, target / path)
 

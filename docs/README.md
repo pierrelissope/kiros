@@ -16,7 +16,7 @@
 ## Build on Kiros
 
 - [Use the public protocol](integration-contract.md) from your own bot, UI or intake adapter.
-- [Bring a playbook, worker, verifier or forge](extension-authoring.md) and [qualify a worker host](host-conformance.md).
+- [Find where to add a capability, skill or playbook](extension-authoring.md#where-a-change-belongs) and [bring a worker, verifier or forge](extension-authoring.md) and [qualify a worker host](host-conformance.md).
 - [See which upstream sources are included](upstream-reuse.md).
 
 ## Contribute to Kiros
