@@ -158,6 +158,80 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(done["outcome"]["open_criterion_ids"])
         self.assertGreaterEqual(len(done["outcome"]["artifact_ids"]), 3)
 
+    def test_new_regression_test_runs_against_the_old_product(self):
+        profile = json.loads(setup.load_inputs(self.repo, self.root)["profile"])
+        check = profile["checks"]["cli-contract"]
+        check.pop("oracle")
+        check["required_producer"] = "assigned"
+        check["regression_overlay"] = {
+            "test_paths": ["regression_case.py"],
+            "failure_marker": "count-must-be-an-integer",
+        }
+        profile["capabilities"]["cli-contract"]["argv"] = [
+            sys.executable,
+            "regression_case.py",
+        ]
+        setup.apply(
+            self.repo,
+            self.root,
+            setup.plan(self.repo, self.root, {"profile": profile})["plan"],
+        )
+        run = self.start()
+        self.assertFalse((self.repo / "regression_case.py").exists())
+        test_source = (
+            "import json, subprocess, sys\n"
+            "report = subprocess.check_output([sys.executable, 'report.py', '--json'])\n"
+            "assert isinstance(json.loads(report)['row_count'], int), 'count-must-be-an-integer'\n"
+        )
+        base_source = (self.repo / "report.py").read_text()
+        self.assertIn("str(count)", base_source)
+        command = (
+            "from pathlib import Path; "
+            f"Path('regression_case.py').write_text({test_source!r}); "
+            "p=Path('report.py'); p.write_text(p.read_text().replace('str(count)','count'))"
+        )
+        result = run_once(self.rpc, self.repo, "codex", [sys.executable, "-c", command])
+        self.assertEqual(result["status"], "completed", result)
+        evidence = self.rpc("evidence.get", {"evidence_id": result["evidence_ids"][0]})
+        self.assertEqual(evidence["check"]["baseline"], "red")
+        self.assertEqual(evidence["check"]["verdict"], "pass")
+        self.assertEqual(evidence["subject"]["base"], run["base"])
+        self.assertEqual(len(evidence["check"]["artifact_ids"]), 2)
+        self.assertEqual((self.repo / "report.py").read_text(), base_source)
+
+    def test_existing_behavior_requires_evidence_to_report_an_existing_fix(self):
+        report = self.repo / "report.py"
+        report.write_text(report.read_text().replace("str(count)", "count"))
+        git(self.repo, "add", "report.py")
+        git(self.repo, "commit", "-qm", "Existing fix")
+        profile = json.loads(setup.load_inputs(self.repo, self.root)["profile"])
+        profile["checks"]["cli-contract"]["oracle"].pop("regression")
+        probe_file = self.repo / "report-cases.json"
+        probes = json.loads(probe_file.read_text())
+        probes["count-type"].pop("original_failure")
+        probe_file.write_text(json.dumps(probes))
+        from kiros.paths import digest
+
+        profile["checks"]["cli-contract"]["oracle"]["sources"]["report-cases.json"] = (
+            digest(probe_file.read_bytes())
+        )
+        git(self.repo, "add", "report-cases.json")
+        git(self.repo, "commit", "-qm", "Enroll the existing behavior")
+        plan = setup.plan(self.repo, self.root, {"profile": profile})
+        setup.apply(self.repo, self.root, plan["plan"])
+        run = self.start()
+        result = run_once(
+            self.rpc,
+            self.repo,
+            "codex",
+            [sys.executable, "-c", "print('already works')"],
+        )
+        self.assertEqual(result["status"], "completed", result)
+        done = self.rpc("run.get", {"run_id": run["run_id"]})
+        self.assertEqual(done["outcome"]["kind"], "existing_fix")
+        self.assertEqual(done["outcome"]["fixed_revision"], run["base"])
+        self.assertTrue(done["outcome"]["evidence_ids"])
+
     def test_real_candidate_and_independent_verification(self):
         run = self.start()
         runner = [

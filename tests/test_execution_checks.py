@@ -6,7 +6,13 @@ import unittest
 from pathlib import Path
 
 from kiros import setup
-from kiros.check_observations import classify, sample, validate_oracle, verify_sources
+from kiros.check_observations import (
+    classify,
+    classify_overlay,
+    sample,
+    validate_oracle,
+    verify_sources,
+)
 from kiros.paths import DATA, digest
 from kiros.worker import checked_sample
 
@@ -54,6 +60,54 @@ class ProtectedCases(unittest.TestCase):
                 None, sample(None, "fail", "setup error"), sample(None, "pass", "ok")
             )[:3],
             ("pass", "unknown", "unassessed"),
+        )
+
+    def test_known_debt_cannot_hide_new_red_removed_cases_or_regressions(self):
+        self.oracle["cases"].append("existing-debt")
+        self.oracle["known_failures"] = {"existing-debt": "known-debt"}
+        type_red = {"id": "type", "status": "fail", "failure_id": "wrong-type"}
+        type_green = {"id": "type", "status": "pass"}
+        sentinel = {"id": "text", "status": "pass"}
+        debt = {"id": "existing-debt", "status": "fail", "failure_id": "known-debt"}
+        baseline = self.observe("fail", [type_red, sentinel, debt])
+        checks = (
+            ([type_green, sentinel, debt], ("pass", "red", "preserved")),
+            (
+                [type_green, sentinel, debt, {"id": "new", "status": "fail"}],
+                ("fail", "red", "added"),
+            ),
+            ([type_green, debt], ("fail", "unknown", "removed")),
+            (
+                [type_green, dict(sentinel, status="fail"), debt],
+                ("fail", "red", "regressed"),
+            ),
+            (
+                [type_green, sentinel, dict(debt, failure_id="new-debt")],
+                ("fail", "red", "regressed"),
+            ),
+        )
+        for candidate, expected in checks:
+            with self.subTest(candidate=candidate):
+                self.assertEqual(
+                    classify(self.oracle, baseline, self.observe("fail", candidate))[
+                        :3
+                    ],
+                    expected,
+                )
+
+    def test_overlay_requires_the_expected_baseline_failure(self):
+        overlay = {"failure_marker": "wrong-type"}
+        candidate = sample(None, "pass", "OK")
+        for baseline in (
+            sample(None, "pass", "OK"),
+            sample(None, "fail", "missing dependency"),
+        ):
+            self.assertEqual(
+                classify_overlay(overlay, baseline, candidate)[0], "inconclusive"
+            )
+        baseline = sample(None, "fail", "AssertionError: wrong-type")
+        self.assertEqual(
+            classify_overlay(overlay, baseline, candidate)[:2], ("pass", "red")
         )
 
     def test_driver_bytes_are_checked_outside_the_child(self):

@@ -253,7 +253,9 @@ def checks_for(work, profile):
         mapped = [criterion for criterion in criteria if criterion == cid]
         if len(criteria) == 1 and cid in named_checks:
             mapped = criteria
-        if mapped or work["kind"] == "implement":
+        if mapped or (
+            work["kind"] == "implement" and "regression_overlay" not in check
+        ):
             yield cid, check, profile["capabilities"][check["driver"]], mapped
 
 
@@ -310,6 +312,30 @@ def checked_sample(checkout, check, driver, heartbeat, timeout, mediated):
     except (OSError, ValueError) as error:
         verdict, log = "unavailable", str(error)
     return check_observations.sample(oracle, verdict, log)
+
+
+def reset_to(checkout, revision):
+    git(checkout, "reset", "--hard", revision)
+    git(checkout, "clean", "-ffdx")
+
+
+def sample_overlay(
+    checkout, base, candidate, check, driver, heartbeat, timeout, mediated
+):
+    paths = check["regression_overlay"]["test_paths"]
+    if not all(contained(checkout, name).is_file() for name in paths):
+        return {
+            "process": "unavailable",
+            "log": "An enrolled overlay test file is missing.",
+        }
+    reset_to(checkout, base)
+    try:
+        for name in paths:
+            contained(checkout, name)
+        git(checkout, "--literal-pathspecs", "checkout", candidate, "--", *paths)
+        return checked_sample(checkout, check, driver, heartbeat, timeout, mediated)
+    finally:
+        reset_to(checkout, candidate)
 
 
 def run_once(
@@ -402,6 +428,7 @@ def run_once(
         )
 
     reports = []
+    checked_criteria: set[str] = set()
     artifacts = []
     status = "completed"
     summary = ""
@@ -477,12 +504,13 @@ def run_once(
             baseline = {}
             baseline_artifacts = {}
             for cid, check, driver, mapped in assigned:
-                if work["kind"] == "investigate" or (
-                    work["kind"] != "implement" and not check.get("oracle")
+                if (
+                    "regression_overlay" in check
+                    or work["kind"] == "investigate"
+                    or (work["kind"] != "implement" and not check.get("oracle"))
                 ):
                     continue
-                git(checkout, "reset", "--hard", run["base"])
-                git(checkout, "clean", "-ffdx")
+                reset_to(checkout, run["base"])
                 observation = checked_sample(
                     checkout, check, driver, heartbeat, timeout, mediated
                 )
@@ -497,8 +525,7 @@ def run_once(
                     )["artifact_id"]
                     artifacts.append(baseline_artifacts[cid])
             # Project checks can generate files. Restore the selected subject before executing it.
-            git(checkout, "reset", "--hard", origin)
-            git(checkout, "clean", "-ffdx")
+            reset_to(checkout, origin)
             checkpoint(
                 "prepared",
                 1,
@@ -665,20 +692,44 @@ def run_once(
                 artifacts,
             )
             if work["kind"] != "investigate":
-                # Never attest tests against a dirty workspace; check in a fresh candidate checkout.
-                git(checkout, "reset", "--hard", candidate)
-                git(checkout, "clean", "-ffdx")
                 for cid, check, driver, criteria in assigned:
-                    git(checkout, "reset", "--hard", candidate)
-                    git(checkout, "clean", "-ffdx")
+                    reset_to(checkout, candidate)
+                    overlay = check.get("regression_overlay")
+                    if overlay:
+                        old_product = sample_overlay(
+                            checkout,
+                            run["base"],
+                            candidate,
+                            check,
+                            driver,
+                            heartbeat,
+                            timeout,
+                            mediated,
+                        )
+                        baseline_log = result_artifact(
+                            rpc,
+                            rid,
+                            old_product["log"].encode(),
+                            "text/plain",
+                            "Baseline with candidate tests " + cid,
+                        )
+                        baseline_artifacts[cid] = baseline_log["artifact_id"]
+                        artifacts.append(baseline_log["artifact_id"])
                     observation = checked_sample(
                         checkout, check, driver, heartbeat, timeout, mediated
                     )
-                    verdict, baseline_state, coverage, diagnosis = (
-                        check_observations.classify(
-                            check.get("oracle"), baseline.get(cid), observation
+                    if overlay:
+                        verdict, baseline_state, coverage, diagnosis = (
+                            check_observations.classify_overlay(
+                                overlay, old_product, observation
+                            )
                         )
-                    )
+                    else:
+                        verdict, baseline_state, coverage, diagnosis = (
+                            check_observations.classify(
+                                check.get("oracle"), baseline.get(cid), observation
+                            )
+                        )
                     log = observation["log"]
                     art = result_artifact(
                         rpc, rid, log.encode(), "text/plain", "Check " + cid
@@ -709,6 +760,8 @@ def run_once(
                             key=key(),
                         )
                         reports.append(report["evidence_id"])
+                        if verdict == "pass":
+                            checked_criteria.add(criterion)
                     if verdict != "pass":
                         status = "failed"
                         summary = (
@@ -761,13 +814,24 @@ def run_once(
     if status == "blocked":
         params["wait_reason"] = params["summary"]
     if status == "completed":
-        params["findings"] = {
-            "kind": "change" if work["kind"] == "implement" else "findings",
+        kind = "change" if work["kind"] == "implement" else "findings"
+        criteria = set(work.get("criterion_ids", []))
+        if work["kind"] == "implement" and candidate == run["base"]:
+            kind = (
+                "existing_fix"
+                if criteria and criteria <= checked_criteria
+                else "unresolved"
+            )
+        findings: dict = {
+            "kind": kind,
             "summary": params["summary"],
             "artifact_ids": artifacts,
             "evidence_ids": reports,
-            "open_criterion_ids": work.get("criterion_ids", []),
+            "open_criterion_ids": sorted(criteria - checked_criteria),
         }
+        if kind == "existing_fix":
+            findings["fixed_revision"] = candidate
+        params["findings"] = findings
     try:
         rpc("work.finish", params, key=key())
     except RPCError as error:

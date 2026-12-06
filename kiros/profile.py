@@ -36,6 +36,21 @@ def validate(repo, profile, policy, lock):
     for check in profile["checks"].values():
         if "oracle" in check:
             validate_oracle(repo, check["oracle"])
+        if overlay := check.get("regression_overlay"):
+            if check["required_producer"] != "assigned" or "oracle" in check:
+                raise ValueError(
+                    "A regression overlay requires an assigned check without a protected oracle"
+                )
+            if not overlay["failure_marker"].strip():
+                raise ValueError(
+                    "The regression overlay needs an observable failure marker"
+                )
+            for path in overlay["test_paths"]:
+                if any(
+                    part.casefold() in {".git", ".kiros"} for part in path.split("/")
+                ):
+                    raise ValueError("Invalid regression overlay path: " + path)
+                contained(repo, path)
         if check["driver"] not in profile["capabilities"]:
             raise ValueError("Check references an unknown driver: " + check["driver"])
     for source in (profile, policy):

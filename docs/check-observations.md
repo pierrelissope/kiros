@@ -27,3 +27,19 @@ The driver emits a single UTF-8 JSON object on the captured output stream. It se
 The controller checks the enrolled source hashes before and after each invocation and reads the two case inventories. For a regression, the baseline must fail only the enrolled case for the enrolled reason. Every positive sentinel must pass. For preservation, omit `regression` and start with a fully passing baseline. A passing candidate must retain the complete inventory, pass every case and exit successfully. A missing case marks coverage removed. A newly failing sentinel marks coverage regressed. Setup failure, wrong initial cause or changed assertion sources cannot establish a fix. The evidence includes baseline and candidate output artifacts, coverage, verdict and a replay command.
 
 A generic command still records its exit outcome and observed output. Without a protected inventory a failing baseline has unknown cause and coverage stays unassessed. Independent evidence requires an authorized verifier and the admitted check definition and environment. The local mediated supervisor uses OS isolation for its children. The check author remains responsible for ensuring the driver exercises the affected product surface. [User journeys](user-journeys.md) · [Profile schema](../contracts/profile.schema.json)
+
+
+An oracle can enroll unrelated baseline debt with `known_failures`, a map from case ID to its exact failure ID. A candidate may repair or retain that debt. A changed failure identity, broken positive sentinel, missing enrolled case or new failing case produces a distinct failed observation. For a black-box oracle, supply the matching old output as `original_failure` for every enrolled red case.
+
+## Replay a newly written regression test
+
+For an assigned check, configure `regression_overlay` with `test_paths` and `failure_marker`. Give the objective a criterion bound to that check. The worker takes only the enrolled test files from the exact candidate and runs the check against the old product in its disposable checkout. It restores the candidate and runs the same command again. Both logs attach to the observation. A missing test or a baseline failure without the enrolled marker does not establish a regression.
+
+```json
+{
+  "test_paths": ["tests/test_report_filter.py"],
+  "failure_marker": "clearing the filter must restore permitted rows"
+}
+```
+
+This checks whether the new test catches the reported behavior. For a separate, controlled assertion source, use an enrolled oracle or protected CI.

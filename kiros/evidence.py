@@ -80,6 +80,8 @@ def handle(ctx, method, p):
         ):
             producer = level
             break
+    if "regression_overlay" in profile["checks"][check["check_id"]]:
+        producer = "assigned"
     work = None
     if "lease" in p:
         work = execution.validate_lease(ctx, p["lease"])

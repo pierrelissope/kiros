@@ -163,8 +163,9 @@ def save(ctx, run, data, event):
             run["outcome"]["summary"] = findings["summary"]
             if run["mode"] == "investigate" or len(units) == 1:
                 run["outcome"]["kind"] = findings["kind"]
-                if "fixed_revision" in findings:
-                    run["outcome"]["fixed_revision"] = findings["fixed_revision"]
+                for field in ("fixed_revision", "affected_revision"):
+                    if field in findings:
+                        run["outcome"][field] = findings[field]
             if not artifacts:
                 run["outcome"]["artifact_ids"] = findings["artifact_ids"]
     previous = ctx.find("run", run["run_id"])

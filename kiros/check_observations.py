@@ -19,6 +19,13 @@ def validate_oracle(root, oracle):
         raise ValueError(
             "The regression must name an enrolled case distinct from all positive sentinels"
         )
+    known = set(oracle.get("known_failures", {}))
+    if not known <= cases - sentinels or (
+        regression and regression["case_id"] in known
+    ):
+        raise ValueError(
+            "Known failures must name enrolled cases distinct from sentinels and the targeted regression"
+        )
     verify_sources(root, oracle)
     if "black_box" in oracle:
         load_probes(root, oracle)
@@ -44,10 +51,10 @@ def load_probes(checkout, oracle):
         raise ValueError(
             "The black-box assertions must cover exactly the enrolled cases."
         )
-    regression = oracle.get("regression", {}).get("case_id")
+    enrolled_failures = expected_failures(oracle)
     for cid, probe in probes.items():
         required = {"args", "expect"} | (
-            {"original_failure"} if cid == regression else set()
+            {"original_failure"} if cid in enrolled_failures else set()
         )
         if not isinstance(probe, dict) or set(probe) != required:
             raise ValueError("Invalid black-box case declaration: " + cid)
@@ -85,6 +92,7 @@ def matches_output(match, text):
 def black_box_sample(checkout, oracle, observe):
     probes = load_probes(checkout, oracle)
     cases = []
+    enrolled_failures = expected_failures(oracle)
     for cid, probe in probes.items():
         process, output = observe(probe["args"])
         if process == "unavailable":
@@ -101,7 +109,7 @@ def black_box_sample(checkout, oracle, observe):
             and "original_failure" in probe
             and matches_output(probe["original_failure"], output)
         ):
-            case["failure_id"] = oracle["regression"]["failure_id"]
+            case["failure_id"] = enrolled_failures[cid]
         cases.append(case)
     verdict = "pass" if all(case["status"] == "pass" for case in cases) else "fail"
     return sample(
@@ -141,6 +149,13 @@ def sample(oracle, verdict, log):
     return {"process": verdict, "log": log, "cases": cases, "ready": ready}
 
 
+def expected_failures(oracle):
+    failures = dict(oracle.get("known_failures", {}))
+    if regression := oracle.get("regression"):
+        failures[regression["case_id"]] = regression["failure_id"]
+    return failures
+
+
 def classify(oracle, base, candidate):
     verdict = candidate["process"]
     if not oracle:
@@ -177,13 +192,6 @@ def classify(oracle, base, candidate):
             "removed",
             "Required cases disappeared: " + ", ".join(sorted(expected - set(c))),
         )
-    if set(c) != expected:
-        return (
-            "inconclusive",
-            "unknown",
-            "unassessed",
-            "The candidate added cases outside the enrolled inventory.",
-        )
     sentinels = set(oracle["sentinels"])
     if not sentinels <= expected or any(b[i][0] != "pass" for i in sentinels):
         return (
@@ -192,45 +200,105 @@ def classify(oracle, base, candidate):
             "unassessed",
             "A positive baseline sentinel did not pass.",
         )
-    regression = oracle.get("regression")
-    failing = {cid for cid, (status, _) in b.items() if status == "fail"}
-    if regression:
-        cid = regression["case_id"]
-        if (
-            cid not in expected
-            or cid in sentinels
-            or failing != {cid}
-            or b[cid][1] != regression["failure_id"]
-            or base["process"] != "fail"
-        ):
-            return (
-                "inconclusive",
-                "unknown",
-                "unassessed",
-                "The baseline did not exhibit the enrolled regression and failure identity.",
-            )
-        baseline = "red"
-    else:
-        if failing or base["process"] != "pass":
-            return (
-                "inconclusive",
-                "unknown",
-                "unassessed",
-                "The baseline preservation cases did not all pass.",
-            )
-        baseline = "green"
+    failing = {cid: failure for cid, (status, failure) in b.items() if status == "fail"}
+    expected_red = expected_failures(oracle)
+    if failing != expected_red or base["process"] != (
+        "fail" if expected_red else "pass"
+    ):
+        return (
+            "inconclusive",
+            "unknown",
+            "unassessed",
+            "The baseline did not exhibit the enrolled failure identities.",
+        )
+    baseline = "red" if expected_red else "green"
     if any(c[i][0] != "pass" for i in sentinels):
         return "fail", baseline, "regressed", "A retained positive sentinel regressed."
-    if verdict != "pass" or any(status != "pass" for status, _ in c.values()):
+    added = set(c) - expected
+    added_red = sorted(cid for cid in added if c[cid][0] == "fail")
+    if added_red:
+        return "fail", baseline, "added", "New failing cases: " + ", ".join(added_red)
+    if added:
+        return (
+            "inconclusive",
+            baseline,
+            "added",
+            "Passing cases were added outside the enrolled inventory.",
+        )
+    candidate_red = {
+        cid: failure for cid, (status, failure) in c.items() if status == "fail"
+    }
+    known = oracle.get("known_failures", {})
+    regression = oracle.get("regression")
+    if regression and regression["case_id"] in candidate_red:
         return (
             "fail",
             baseline,
             "preserved",
-            "The candidate still fails a required case or its check process.",
+            "The candidate still fails the targeted case.",
+        )
+    unexpected = sorted(
+        cid
+        for cid, failure in candidate_red.items()
+        if cid not in known or known[cid] != failure
+    )
+    if unexpected:
+        return (
+            "fail",
+            baseline,
+            "regressed",
+            "New or changed failures: " + ", ".join(unexpected),
+        )
+    if verdict != ("fail" if candidate_red else "pass"):
+        return (
+            "fail",
+            baseline,
+            "preserved",
+            "The exit status disagrees with the case observations.",
+        )
+    if candidate_red:
+        return (
+            "pass",
+            baseline,
+            "preserved",
+            "The required cases passed and only the enrolled failures remain: "
+            + ", ".join(sorted(candidate_red)),
         )
     return (
         "pass",
         baseline,
         "preserved",
         "All enrolled cases passed on the candidate with the same protected sources and positive sentinels.",
+    )
+
+
+def classify_overlay(overlay, baseline, candidate):
+    verdict = candidate["process"]
+    if baseline["process"] == "unavailable" or verdict == "unavailable":
+        return (
+            "unavailable",
+            "unknown",
+            "unassessed",
+            "The overlay check could not run.",
+        )
+    if (
+        baseline["process"] != "fail"
+        or overlay["failure_marker"] not in baseline["log"]
+    ):
+        return (
+            "inconclusive",
+            "unknown",
+            "unassessed",
+            "The same candidate test did not fail with the configured marker on the baseline.",
+        )
+    return (
+        verdict,
+        "red",
+        "unassessed",
+        "The candidate test failed with the configured marker on the baseline and "
+        + (
+            "passed on the candidate."
+            if verdict == "pass"
+            else "still failed on the candidate."
+        ),
     )
