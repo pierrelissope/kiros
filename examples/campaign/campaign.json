@@ -1,0 +1,60 @@
+{
+  "id": "report-header-rollout",
+  "objective": {
+    "intent": "Give generated reports a stable title.",
+    "scope": "Report header only",
+    "criteria": [
+      {
+        "id": "title",
+        "description": "The generated report includes its title exactly once."
+      }
+    ],
+    "preserve": [
+      "Report rows retain their current ordering."
+    ],
+    "delivery_ceiling": "patch"
+  },
+  "max_active": 1,
+  "waves": [
+    {
+      "targets": [
+        {
+          "checkout": "./pilot",
+          "runtime": "command",
+          "stages": [
+            {
+              "action": "patch",
+              "target": {
+                "kind": "checkout",
+                "id": "working-copy"
+              }
+            }
+          ],
+          "limits": {
+            "cost_limit_microusd": null
+          }
+        }
+      ]
+    },
+    {
+      "targets": [
+        {
+          "checkout": "./service",
+          "runtime": "command",
+          "stages": [
+            {
+              "action": "patch",
+              "target": {
+                "kind": "checkout",
+                "id": "working-copy"
+              }
+            }
+          ],
+          "limits": {
+            "cost_limit_microusd": null
+          }
+        }
+      ]
+    }
+  ]
+}
