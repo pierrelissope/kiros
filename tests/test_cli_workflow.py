@@ -123,6 +123,7 @@ print("Updated report")""",
                     cwd=self.repo,
                     input=data,
                     capture_output=True,
+                    check=False,
                 )
                 self.assertEqual(
                     json.loads(reply.stdout)["error"]["code"], "invalid_request"

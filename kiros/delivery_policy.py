@@ -75,10 +75,24 @@ def evaluate(ctx, binding, decision_ids, capabilities=None):
         if item not in reasons:
             reasons.append(item)
 
-    if (
-        evidence.subject_of(run) != subject
-        or obj["objective_revision"] != run["objective_revision"]
-        or run["state"] in ("cancelled", "failed", "paused")
+    if evidence.subject_of(run) != subject:
+        deny(
+            "stale_subject", "The binding does not identify this run's current subject."
+        )
+        return {
+            "eligible": False,
+            "reasons": reasons,
+            "required_checks": [],
+            "eligible_roles": [],
+            "run_version": run["version"],
+            "policy_digest": run["pins"]["policy_digest"],
+            "evaluated_at": ctx.now,
+            "binding": binding,
+        }
+    if obj["objective_revision"] != run["objective_revision"] or run["state"] in (
+        "cancelled",
+        "failed",
+        "paused",
     ):
         deny("stale_subject", "The objective, candidate or run state changed.")
     permitted_target = run["target"]

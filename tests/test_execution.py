@@ -265,6 +265,50 @@ sys.exit(int(any(c['status']=='fail' for c in cases)))
             "budget_unavailable", self.rpc("run.get", r)["progress"]["next_action"]
         )
 
+    def test_provider_settlement_can_correct_a_worker_estimate(self):
+        run = self.start(limits={"cost_limit_microusd": 500})
+        (self.root / "worker-grants.json").write_text(
+            json.dumps({"principals": {"local-owner": {"reservation_microusd": 400}}})
+        )
+        work = self.rpc(
+            "work.claim",
+            {"kinds": ["implement"], "capabilities": ["runtime:codex"]},
+            key="claim",
+        )["work"]
+        lease = {k: work["lease"][k] for k in ("work_id", "generation", "lease_id")}
+        estimate = {
+            "sequence": 5,
+            "elapsed_ms": 120,
+            "cost_microusd": 250,
+            "basis": "bounded_estimate",
+            "input_tokens": 200,
+            "output_tokens": 60,
+        }
+        self.rpc("work.renew", {"lease": lease, "usage": estimate}, key="estimate")
+        settled = dict(estimate, sequence=1, basis="metered", cost_microusd=90)
+        invoice = {
+            "work_id": lease["work_id"],
+            "generation": lease["generation"],
+            "provider_receipt": "invoice-final",
+            "usage": settled,
+        }
+        balance = self.rpc("usage.reconcile", invoice, key="settle")
+        self.assertEqual(
+            (balance["consumed_microusd"], balance["reserved_microusd"]), (90, 0)
+        )
+        self.rpc(
+            "work.renew",
+            {"lease": lease, "usage": dict(estimate, sequence=6)},
+            key="late-reading",
+        )
+        self.assertEqual(
+            self.rpc("run.get", {"run_id": run["run_id"]})["progress"]["budget"],
+            balance,
+        )
+        self.assertEqual(
+            self.rpc("usage.reconcile", invoice, key="settle-again"), balance
+        )
+
     def test_child_budget_reservations_cancellation_and_late_usage(self):
         quota = {"cost_limit_microusd": 500}
         parent = self.start(limits=quota)

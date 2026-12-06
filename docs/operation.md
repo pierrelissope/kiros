@@ -90,6 +90,8 @@ A protected GitHub check can run in a separately enrolled verifier repository. P
 - A campaign holds independent child objectives and advances on their actual destination receipts. The evaluation commands compare paired trials and account for unknown cost and follow-up. [Runnable campaign and evaluation examples](../examples/campaign/README.md)
 - A SQLite installation has one authoritative host. PostgreSQL supports multiple active controllers over the same transactional registry and provider ledger. Provision matching protected files and Git objects on the hosts. Enroll a workspace pool to divide worker slots fairly across repositories. [PostgreSQL operations](postgresql.md) · [Workspace pools](workspace-pools.md)
 
+A repository-object submission can refer to the admitted baseline, a commit reachable from a repository branch or tag, or material already readable on that run. Submit a detached, unpublished commit with a run-scoped Git bundle. Keep private candidate refs in the Kiros namespace.
+
 ## Installation qualification
 
 Run `python contracts/check-package.py` for the public contracts and upstream hashes. Run `python -m unittest discover -s tests -v` for registry, worker, policy, hosted, recovery, campaign and terminal behavior. Build the wheel with `python -m build --wheel --outdir dist`. The two release builders run `scripts/build-release.sh PATH_TO_WHEEL OUTPUT_DIRECTORY` and then `python scripts/smoke-release.py PATH_TO_BINARY` against the actual executable.

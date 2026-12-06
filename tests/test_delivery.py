@@ -8,7 +8,15 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from kiros import artifacts, delivery, delivery_policy, evidence, execution, providers
+from kiros import (
+    artifacts,
+    delivery,
+    delivery_policy,
+    evidence,
+    execution,
+    git_material,
+    providers,
+)
 from kiros.core import Registry, RPCError, protocol
 from kiros.paths import DATA, digest, encode
 
@@ -204,6 +212,32 @@ class DeliveryTest(unittest.TestCase):
             return None
         self.assertIn("result", reply, reply)
         return reply["result"]
+
+    def test_private_retained_refs_require_run_material(self):
+        with self.reg.transaction() as ctx:
+            run = ctx.get("run", "r")
+            self.assertEqual(
+                git_material.accept(ctx, run, self.candidate, None)["state"],
+                "available",
+            )
+            self.git(
+                "update-ref", "refs/kiros/retained/other-run/candidate", self.candidate
+            )
+            self.git("reset", "--hard", self.base)
+            with self.assertRaises(RPCError) as denied:
+                git_material.accept(ctx, run, self.candidate, None)
+            self.assertEqual(denied.exception.code, "material_unavailable")
+
+    def test_preview_reads_only_an_authorized_subject(self):
+        binding = dict(self.binding, subject=dict(self.subject, candidate=self.base))
+        with patch("kiros.delivery_policy.changed_paths") as read_paths:
+            result = self.call(
+                "delivery.evaluate", {"binding": binding, "decision_ids": []}
+            )
+        read_paths.assert_not_called()
+        self.assertFalse(result["eligible"])
+        self.assertEqual([x["code"] for x in result["reasons"]], ["stale_subject"])
+        self.assertEqual(result["required_checks"], [])
 
     def test_patch_replay_and_cancel_after_send(self):
         args = {"binding": self.binding, "decision_ids": []}

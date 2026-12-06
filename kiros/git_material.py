@@ -140,7 +140,36 @@ def accept(ctx, run, candidate, locator):
                 "object_mismatch",
                 "Object binding does not identify this repository and commit",
             )
-        locator = expected
+        from . import execution
+
+        previous = execution.state(ctx, run["run_id"])["materials"].get(candidate)
+        if previous:
+            if visible(ctx, previous)["state"] != "available":
+                ctx.fail(
+                    "material_unavailable",
+                    "The run cannot read this candidate material",
+                )
+            locator = previous["locator"]
+        else:
+            published = git(
+                repo,
+                "for-each-ref",
+                "--count=1",
+                "--contains",
+                candidate,
+                "--format=%(refname)",
+                "refs/heads/",
+                "refs/tags/",
+                check=False,
+            )
+            if candidate != run["base"] and (
+                published.returncode or not published.stdout.strip()
+            ):
+                ctx.fail(
+                    "material_unavailable",
+                    "Supply a bundle for this run or a commit reachable from a repository branch or tag",
+                )
+            locator = expected
     if (
         oid(repo, candidate) != candidate
         or git(

@@ -335,20 +335,39 @@ def dependencies_ready(ctx, run):
     return True
 
 
-def meter(ctx, data, a, usage, final=False):
-    old = a["usage"]
-    if old:
-        if usage["sequence"] == old["sequence"] and usage == old:
-            pass
-        elif usage["sequence"] <= old["sequence"] or any(
-            old[k] is not None and (usage[k] is None or usage[k] < old[k])
-            for k in ("elapsed_ms", "cost_microusd", "input_tokens", "output_tokens")
+def meter(ctx, data, a, usage, final=False, provider=False):
+    key = f"{a['work_id']}/{a['generation']}"
+    worker_readings = data.setdefault("settled_worker_readings", {})
+    settled = key in worker_readings
+    actual_charge = provider and usage["basis"] == "metered"
+    if actual_charge and not settled:
+        worker_readings[key] = a["usage"]
+    else:
+        old = worker_readings[key] if settled and not provider else a["usage"]
+        if (
+            old
+            and usage != old
+            and (
+                usage["sequence"] <= old["sequence"]
+                or any(
+                    old[k] is not None and (usage[k] is None or usage[k] < old[k])
+                    for k in (
+                        "elapsed_ms",
+                        "cost_microusd",
+                        "input_tokens",
+                        "output_tokens",
+                    )
+                )
+            )
         ):
             ctx.fail(
                 "usage_conflict", "Usage observations must be monotone and idempotent"
             )
+        if settled and not actual_charge:
+            if not provider:
+                worker_readings[key] = usage
+            return
     a["usage"] = usage
-    key = f"{a['work_id']}/{a['generation']}"
     data["reservations"][key] = max(
         0, a["reserved_microusd"] - (usage["cost_microusd"] or 0)
     )
@@ -496,7 +515,9 @@ def handle(ctx, method, p):
                 "usage_conflict",
                 "Provider receipt already settles another usage observation",
             )
-        meter(ctx, data, a, p["usage"], final=True)
+        if old is not None:
+            return ex.budget(run, data, ctx)
+        meter(ctx, data, a, p["usage"], final=True, provider=True)
         ctx.put("usage-invoice", receipt, invoice)
         ex.save(ctx, run, data, "usage.reconciled")
         return ex.budget(run, data, ctx)
