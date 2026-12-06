@@ -21,6 +21,8 @@ theme:
     - content.action.edit
     - navigation.footer
     - navigation.sections
+    - navigation.tabs
+    - navigation.path
     - navigation.top
     - search.highlight
     - search.suggest
@@ -56,26 +58,28 @@ markdown_extensions:
           format: !!python/name:pymdownx.superfences.fence_code_format
 
 nav:
-  - Get started:
-      - Overview: README.md
+  - Overview: README.md
+  - Start here:
+      - How it works: how-it-works.md
       - Installation: installation.md
       - First patch: getting-started.md
-      - How it works: how-it-works.md
   - Use Kiros:
-      - Terminal and background workers: operation.md
-      - Repository setup and playbooks: setup-and-playbooks.md
-      - Check observations: check-observations.md
+      - Operate Kiros: operation.md
+      - Configure a repository: setup-and-playbooks.md
+      - Verify a change: check-observations.md
   - Run for a team:
-      - Workspace pools: workspace-pools.md
-      - PostgreSQL: postgresql.md
-      - Protected GitHub CI: protected-github-ci.md
+      - Set up a shared service: shared-service.md
+      - Enroll protected CI: protected-github-ci.md
+      - Share worker capacity: workspace-pools.md
+      - Run with PostgreSQL: postgresql.md
   - Extend Kiros:
-      - Author a pack or adapter: extension-authoring.md
-      - Public protocol: integration-contract.md
-      - Worker host contract: host-conformance.md
-      - Upstream packs: upstream-reuse.md
-  - Project design:
-      - Product spec: product-spec.md
+      - Add a capability or adapter: extension-authoring.md
+      - Use the public API: integration-contract.md
+      - Qualify a worker host: host-conformance.md
+      - Update upstream packs: upstream-reuse.md
+  - Contribute:
+      - Repository guide: contributing.md
+      - Product vision: product-spec.md
       - User journeys: user-journeys.md
       - Implementation and parity: implementation.md
       - Acceptance catalog: acceptance.md

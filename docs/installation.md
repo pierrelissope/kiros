@@ -24,4 +24,4 @@ kiros doctor
 
 Replace `PLAN_DIGEST` with the `plan` value from the first command. Setup detects runtimes and proposes project checks, a profile, a pinned pack lock and agent skills. Review that plan before applying it. Local work starts with patch delivery and a private registry on your machine. Run `kiros doctor --exercise check.CHECK_ID` to try a named check in a disposable checkout.
 
-Continue with [your first patch](getting-started.md), [customize the repository profile](setup-and-playbooks.md), or [set up a shared service](operation.md#run-a-shared-service).
+Continue with [your first patch](getting-started.md), [customize the repository profile](setup-and-playbooks.md), or [set up a shared service](shared-service.md).

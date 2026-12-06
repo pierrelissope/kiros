@@ -19,3 +19,7 @@ Kiros uses pinned pstack playbook files as instructions. Its installed catalog l
 ## Where improvements go
 
 When the same failure repeats, file a friction report with the affected objective and evidence. A product regression belongs in a project check or test. Repeated startup problems belong in the repository's execution setup. A repeated mistake in the order of work belongs in the playbook. Promote a change to the shared factory through a separate objective and compare its results before making it the default. [Improvement examples](../examples/intake/README.md) · [Evaluation examples](../examples/campaign/README.md)
+
+## Try it in a repository
+
+[Install Kiros](installation.md), then [ship your first patch](getting-started.md) and follow the same steps on a change you can verify.

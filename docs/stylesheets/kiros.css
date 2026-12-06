@@ -50,6 +50,28 @@
   box-shadow: 0 1px 5px #111c2912;
 }
 
+.md-tabs {
+  background: var(--kiros-surface);
+  border-bottom: 1px solid var(--kiros-line);
+}
+
+.md-tabs__link {
+  margin-top: 0;
+  opacity: 1;
+  padding: .8rem 0 .65rem;
+}
+
+.md-tabs__item--active .md-tabs__link {
+  border-bottom: 2px solid var(--kiros-link);
+  color: var(--kiros-link);
+  font-weight: 650;
+}
+
+.md-path {
+  color: var(--kiros-muted);
+  font-size: .7rem;
+}
+
 .md-header__title {
   font-weight: 650;
   letter-spacing: -.025em;
@@ -149,7 +171,7 @@
   padding: .9rem 1rem;
 }
 
-.md-typeset .docs-path h2,
+.md-typeset .docs-path h3,
 .md-typeset .docs-output h3 {
   font-size: .95rem;
   margin-block: 0 .35rem;
