@@ -1,0 +1,178 @@
+"""User-facing workflows over the public RPC operations."""
+
+import json
+import subprocess
+import tempfile
+import uuid
+from pathlib import Path
+
+from . import setup
+from .paths import atomic_write, contained, digest, encode, git, read_json
+
+
+def key():
+    return uuid.uuid4().hex
+
+
+def dispatch(registry, delivery_id):
+    from . import delivery, providers
+
+    with registry.transaction() as ctx:
+        if (ctx.root / "restore-paused").exists() and ctx.get("delivery", delivery_id)[
+            "state"
+        ] == "requested":
+            ctx.fail(
+                "invalid_state",
+                "Restore must reconcile outstanding effects before publishing",
+            )
+        plan = delivery.prepare_dispatch(ctx, delivery_id)
+    observation = providers.perform(plan)
+    with registry.transaction() as ctx:
+        return delivery.complete_dispatch(ctx, delivery_id, observation)
+
+
+def pending_deliveries(registry):
+    with registry.transaction() as ctx:
+        return [
+            r["delivery_id"]
+            for r in ctx.records("delivery")
+            if r["state"] in {"requested", "executing", "reconciling"}
+        ]
+
+
+def start(client, root, objective_id, mode, target, runtime, verify, op_key, unpriced):
+    fingerprint = digest(
+        encode([objective_id, mode, target, runtime, verify, unpriced, client.scope])
+    )
+    receipt = root / "intents" / digest(encode(["run.start", op_key]))[7:]
+    if op_key and receipt.exists():
+        saved = read_json(receipt)
+        if saved["input"] != fingerprint:
+            raise ValueError("This operation key belongs to a different start command")
+        return client("run.start", saved["params"], op_key, saved["version"])
+    objective = client("objective.get", {"objective_id": objective_id})
+    profile = json.loads(setup.load_inputs(None, root)["profile"])
+    ceiling = objective["spec"]["delivery_ceiling"]
+    params = {
+        "objective_id": objective_id,
+        "objective_revision": objective["objective_revision"],
+        "mode": mode,
+        "delivery_ceiling": ceiling,
+        "runtime": runtime or profile["default_runtime"],
+        "target": {"kind": "branch", "id": target}
+        if target
+        else {"kind": "checkout", "id": client.scope["repository_id"]},
+    }
+    if verify:
+        origin = client("run.get", {"run_id": verify})
+        params["verify_subject"] = subject(origin)
+        params["mode"] = "verify"
+    if unpriced:
+        params["limits"] = {"cost_limit_microusd": None}
+    version = objective["version"]
+    if op_key:
+        with setup.installation_lock(root, True):
+            if receipt.exists():
+                saved = read_json(receipt)
+                if saved["input"] != fingerprint:
+                    raise ValueError(
+                        "This operation key belongs to a different start command"
+                    )
+                params, version = saved["params"], saved["version"]
+            else:
+                atomic_write(
+                    receipt,
+                    encode(
+                        {"input": fingerprint, "params": params, "version": version}
+                    ),
+                )
+    return client("run.start", params, op_key or key(), version)
+
+
+def subject(run):
+    if not run["candidate"]:
+        raise ValueError("This run has no published candidate")
+    return {
+        k: run[k]
+        for k in (
+            "objective_id",
+            "objective_revision",
+            "run_id",
+            "base",
+            "candidate",
+            "pins",
+        )
+    }
+
+
+def listing(client, params):
+    params = dict(params)
+    while True:
+        page = client("state.list", params)
+        yield from page["items"]
+        if not page["next_cursor"]:
+            return
+        params.update(
+            cursor=page["next_cursor"], snapshot_cursor=page["snapshot_cursor"]
+        )
+
+
+def patch(client, run_id, decision_ids, op_key, preview):
+    run = client("run.get", {"run_id": run_id})
+    evidence = list(listing(client, {"resource": "evidence", "run_id": run_id}))
+    binding = {
+        "subject": subject(run),
+        "action": "patch",
+        "target": {"kind": "checkout", "id": client.scope["repository_id"]},
+        "evidence_ids": [item["resource_id"] for item in evidence],
+        "policy_digest": run["pins"]["policy_digest"],
+    }
+    params = {"binding": binding, "decision_ids": decision_ids}
+    review = client("delivery.evaluate", params)
+    if preview or not review["eligible"]:
+        return review
+    params["binding"] = review["binding"]
+    return client("delivery.request", params, op_key or key(), review["run_version"])
+
+
+def exercise(repo, root, name):
+    profile = json.loads(setup.load_inputs(repo, root)["profile"])
+    check = profile["capabilities"].get(name.removeprefix("check."))
+    if not check:
+        raise ValueError("No matching executable capability")
+    with tempfile.TemporaryDirectory(prefix="kiros-doctor-") as temp:
+        destination = Path(temp) / "checkout"
+        git(
+            repo,
+            "-c",
+            "core.hooksPath=/dev/null",
+            "clone",
+            "--quiet",
+            "--no-local",
+            "--",
+            str(repo),
+            str(destination),
+        )
+        cwd = (
+            destination if check["cwd"] == "." else contained(destination, check["cwd"])
+        )
+        try:
+            result = subprocess.run(
+                check["argv"],
+                check=False,
+                cwd=cwd,
+                timeout=check["timeout_seconds"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+            )
+            return {
+                "id": name,
+                "status": "ready" if result.returncode == 0 else "blocked",
+                "exit_code": result.returncode,
+                "stdout": result.stdout[-3000:],
+                "stderr": result.stderr[-3000:],
+                "revision": git(destination, "rev-parse", "HEAD"),
+            }
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return {"id": name, "status": "blocked", "reason": str(exc)}
