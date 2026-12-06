@@ -1,5 +1,7 @@
 # Contribute to Kiros
 
+Looking for the bit that starts a run, picks a playbook, or ships a patch? Here’s where to look before you start grepping.
+
 | Path | What you will find |
 | --- | --- |
 | [kiros/](../kiros/) | CLI, registry, worker and delivery code. Start with `cli.py` for terminal commands, `execution.py` for run admission, `worker.py` for execution and `delivery.py` for shipping. |

@@ -1,12 +1,14 @@
 # Kiros
 
-Kiros is a software factory for Git repositories. Give your coding agent an objective and the behavior you expect. Kiros keeps track of the work, runs it in an isolated checkout, and gives you a patch or draft pull request with the evidence you need to decide what ships.
+Kiros is a building block for your own software factory. The bet is that engineers can ship a lot more and improve the quality of the code at the same time.
 
-The goal is to ship more changes while improving code quality. Start in your Codex or Claude Code terminal. A team can share the same registry and delivery rules, and build its own bot or interface on the Kiros API.
+Start small. Give your agent a bug and get back a patch you can actually check. Tell Codex or Claude Code what to change and what needs to keep working. Kiros keeps track of the run, works in a separate checkout, and gives you a patch or draft PR alongside the checks and their results.
 
-## Try it in a repository
+Use it in one repo, or build your team’s workflow around it. Bring your own playbooks and checks, share workers and shipping rules, or build a bot on the Kiros API.
 
-Install the CLI with Git and Python, then run setup in a project you want to use.
+## Try it in your repo
+
+Grab Git and Python, then run this in the repo you want to try.
 
 ```sh
 python3 -m venv ~/kiros-venv
@@ -17,12 +19,12 @@ kiros setup plan
 kiros setup apply --plan PLAN_DIGEST
 ```
 
-Open Codex or Claude Code in that repository and use the installed `kiros-work` skill. For a first run, tell it something you can check yourself.
+Open Codex or Claude Code there and use `kiros-work`. Pick something small enough to check yourself.
 
 > Use Kiros to fix the reports filter. Clearing it should show all the reports again. Keep existing saved-filter links working. Give me a patch and show me how you checked it.
 
-The agent turns that request into a tracked objective, chooses an installed playbook, and hands the work to a worker. Open the review when it finishes to see the candidate, the checks that ran and any open criteria. The local setup starts with patch delivery. GitHub delivery requires an enrolled destination and its review rules. [Installation and first run](docs/getting-started.md)
+Your agent picks a playbook and starts a run. Open the review when it’s done. You’ll see the change, what passed, and what still needs a look. Local setup starts with patches. To open a PR through Kiros, connect GitHub and set the rules for that destination. [Installation and first run](docs/getting-started.md)
 
 ## Documentation
 
-Read the [Kiros documentation](https://pierrelissope.github.io/kiros/) for installation, your first patch, how a run works, and how to extend the factory. The [documentation source](docs/README.md) lives in this repository.
+See how a run works, ship your first patch, or bring your own tools. [Kiros docs](https://pierrelissope.github.io/kiros/) · [Docs source](docs/README.md)

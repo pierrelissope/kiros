@@ -1,10 +1,12 @@
 # Operating Kiros
 
+Already got your first patch? Here’s the day-to-day stuff. Start a worker, check what a run did, ship a change, and pick it back up if your terminal closes.
+
 ## Install and choose a working mode
 
 A release includes a Python wheel and standalone executables for macOS arm64 and Linux amd64. Git must be on PATH. Use a project virtual environment for a source install. The offline proof in the [first-run guide](getting-started.md#try-it-without-a-model-account) uses a deterministic worker and needs Python 3 and Git. The command adapter also accepts any locally installed executable.
 
-Generate a setup plan inside the target Git checkout. You can give the setup skill the same conversation you would have with a teammate. To install the skill into a client discovery directory, run one of these commands with an approved destination.
+Run setup from the repo you want Kiros to work on. Tell the setup skill how you’d explain the project to a teammate. To put the skill where your client can find it, choose an approved destination and run the matching command.
 
 ```sh
 kiros skill kiros-setup --output "$HOME/.agents/skills/kiros-setup/SKILL.md"

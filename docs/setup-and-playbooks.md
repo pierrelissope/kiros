@@ -1,5 +1,7 @@
 # Installation, repository profiles and playbooks
 
+Want this repo to run a different test, use another playbook, or stop at a draft PR? This is where those choices live.
+
 ## Install from an existing agent
 
 Distribute `kiros-setup` and `kiros-work` as English entry skills. The setup skill is usable before the target repo contains Kiros. A release must package a CLI for macOS arm64 and Linux amd64, source installation instructions, a version query, checksums and runtime adapters for Codex and Claude Code. Other clients can use the protocol. Auto-installing third-party programs requires the user's installation grant. Missing binaries produce an exact prerequisite and the options still available.

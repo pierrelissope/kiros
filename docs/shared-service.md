@@ -1,6 +1,6 @@
 # Run a shared Kiros service
 
-Give a team one registry while the people and workers use their own checkouts. Start with one authoritative host. Add [workspace pools](workspace-pools.md) to share capacity across repositories, or [PostgreSQL](postgresql.md) when you need multiple active controllers.
+Ready to share Kiros with your team? Put the registry on one host. Everyone keeps their own checkout, workers can pick up the same queue, and you can see what’s shipped. If you need to share worker slots across repos or run multiple controllers, go from there. [Workspace pools](workspace-pools.md) · [PostgreSQL](postgresql.md)
 
 ## Prepare the host
 

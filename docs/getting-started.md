@@ -4,28 +4,28 @@
 
 ## <span class="step-number" aria-hidden="true">1</span> Ask your agent for a change { #ask-your-agent-for-a-change .docs-step }
 
-Open a coding session in that project with `kiros` on PATH. Use the installed `kiros-work` skill and give it an outcome, behavior to preserve and a place to stop.
+Open your coding terminal in the repo with `kiros` on PATH. Use `kiros-work` and say what you want fixed, what needs to keep working, and where the agent should stop.
 
 > Use Kiros to fix clearing the reports filter. Show all the allowed reports after clearing it and keep saved-filter URLs working. Deliver a patch with evidence.
 
-The skill structures the objective and picks a playbook. It can submit the work, start a run and use a local worker. Keep the run ID it reports.
+The skill turns that into an objective and picks a playbook. It can queue the job, start the run, and use a local worker. Hang on to the run ID.
 
-Local dispatch writes a Kiros Git ref to retain the run’s base. If the agent sandbox blocks the write, approve the specific Kiros start command through your client, or run the command it shows in your authorized terminal.
+Kiros saves a Git ref so it can get back to the exact commit where the run started. If the agent sandbox blocks that write, approve the specific start command in your client or run it in your authorized terminal.
 
-If a run is queued and no worker is active, run `kiros worker once --runtime codex` or `kiros worker once --runtime claude` from the project. A standing worker can pick up future runs. [Worker commands](operation.md#dispatch-and-inspect)
+If the run’s queued and there’s no worker around, run `kiros worker once --runtime codex` or `kiros worker once --runtime claude` from the project. A standing worker can pick up future runs. [Worker commands](operation.md#dispatch-and-inspect)
 
 ## <span class="step-number" aria-hidden="true">2</span> Review the run { #review-the-run .docs-step }
 
 <div class="docs-example" markdown="1">
 <div markdown="1">
 
-Replace `RUN_ID` with the ID from your agent. The review shows the exact candidate, the acceptance criteria and what the worker observed.
+Grab the ID your agent gave you and put it in place of `RUN_ID`. You’ll see the exact changes under review, what you asked for, and what the worker saw.
 
 ```sh
 kiros review RUN_ID
 ```
 
-Open the indicated artifacts or replay the check when you need more detail.
+Need a closer look? Open the linked artifacts or replay the check.
 
 </div>
 <div class="docs-output" markdown="1">
@@ -54,7 +54,7 @@ kiros patch RUN_ID --preview
 kiros patch RUN_ID --output fix.patch
 ```
 
-A patch can include unfinished work if project policy allows it. Check the review and patch before applying it.
+Take a look at the review and the patch before applying it. Depending on your project’s rules, a patch can include work that’s still in progress.
 
 ## Try it without a model account
 

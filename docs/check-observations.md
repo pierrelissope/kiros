@@ -1,6 +1,6 @@
 # Verify a regression against its original cause
 
-A maintainer fixing a CLI can ask the factory to establish two facts. The old release returned a string where callers expect a number. The new release returns an integer, and the original text interface still works. The worker can demonstrate both facts by running the same protected check against the two pinned Git commits.
+The agent says it fixed the CLI. Cool. Run the same check on the old commit and the fix. In this example, the old CLI returns a string where callers expect a number. The fix returns an integer, and the original text output should still work. One protected check can show both.
 
 In the admission profile, attach an optional `oracle` object to the check. The profile includes the SHA-256 of every source the maintainer controls to identify the assertions and fixtures. List repository-relative paths and include all inputs that define those assertions. Use the actual digests of the approved files. This example omits the surrounding check fields for readability.
 

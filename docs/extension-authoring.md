@@ -1,6 +1,6 @@
 # Bring a playbook, worker, verifier or forge
 
-A maintainer of a reporting CLI wants every automation-facing bug fix to preserve the command's JSON and its human-readable output. An external team supplies the procedure. The maintainer keeps the project's command, acceptance criteria and delivery policy. A second worker will verify the result independently. This guide takes that change through a local patch and describes the additional registration needed for a draft PR on another forge.
+Got your own playbook or verifier? Plug it in. We’ll use a reporting CLI that needs to keep both its JSON and its human-readable output working. Another team brings the playbook. You keep the project’s command, acceptance criteria, and shipping rules. A second worker checks the result independently. We’ll start with a local patch and show what you need to register to open a draft PR on another forge.
 
 The fixture checks and digest checks below work from this repository today. Commands beginning with `kiros` specify the reference v2 implementation's acceptance behavior. They become runnable when that implementation is installed. No dependency on a Kiros SDK is required. [Integration protocol](integration-contract.md)
 

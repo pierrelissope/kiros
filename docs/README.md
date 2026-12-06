@@ -1,8 +1,10 @@
-# Kiros is a software factory { #kiros-documentation }
+# Build your own software factory { #kiros-documentation }
 
-Ship more changes while improving code quality. Kiros turns a request in your coding terminal into a patch or draft pull request, with evidence of what changed and what the worker checked.
+Kiros is the building block that turns an agent’s work into something you can ship. The bet is that engineers can get a lot more done and make the code better along the way.
 
-You set the scope, acceptance criteria and delivery rules. Start in one Git repository or share workers across a team. When a failure repeats, use the run to improve your tests, workspace or playbooks. [Read the product vision](product-spec.md)
+Start with one change. Tell your agent what you want fixed. Kiros tracks the run and gives you a patch or draft PR with the evidence to see if it works. You set the scope, the checks, and how far the agent can ship.
+
+From there, build the factory you need. Use your own playbooks, share workers and shipping rules with your team, or build on the API. If the same thing breaks twice, use the run to figure out what to improve. [Read the product vision](product-spec.md)
 
 ## Follow your first change { #use-kiros }
 
@@ -11,21 +13,21 @@ You set the scope, acceptance criteria and delivery rules. Start in one Git repo
 
 ### [1. Understand the flow](how-it-works.md)
 
-Follow one request from a conversation to a delivery receipt.
+See what happens between asking for a fix and getting a patch back.
 
 </div>
 <div class="docs-path" markdown="1">
 
 ### [2. Install Kiros](installation.md)
 
-Connect your repository and check which workers and project checks are available.
+Point Kiros at a repo and see what it can run there.
 
 </div>
 <div class="docs-path" markdown="1">
 
 ### [3. Ship your first patch](getting-started.md)
 
-Give your agent a bug to fix, inspect the evidence and export the patch.
+Pick a small bug, see how the fix was checked, and grab the patch.
 
 </div>
 </div>
