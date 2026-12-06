@@ -19,7 +19,7 @@
       "definition_digest": "sha256:234778281ae7c60ec6a46b638f49157e4c0a836424f3593a99ca42af1820a8ed",
       "environment": "isolated",
       "job": "Kiros protected CLI check",
-      "image": "python@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "image": "python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64",
       "comparison": "regression"
     }
   }

@@ -203,6 +203,21 @@ def evaluate(ctx, binding, decision_ids, capabilities=None):
                 check_id=cid,
             )
             continue
+        from .github_ci import enrolled_digest
+
+        try:
+            github_enrollment = (
+                enrolled_digest(ctx, cid)
+                if definition["required_producer"] == "protected_ci"
+                else None
+            )
+        except (OSError, ValueError, TypeError, KeyError):
+            deny(
+                "definition_mismatch",
+                "The protected CI enrollment could not be verified.",
+                check_id=cid,
+            )
+            continue
         roots = []
         seen = set()
         success = set()
@@ -215,6 +230,11 @@ def evaluate(ctx, binding, decision_ids, capabilities=None):
             ch = e["check"]
             origin = ctx.find("evidence-origin", e["evidence_id"]) or {}
             producer = origin.get("producer", "assigned")
+            if (
+                definition["required_producer"] == "protected_ci"
+                and origin.get("github_enrollment") != github_enrollment
+            ):
+                continue
             req = definition["required_producer"]
             if (
                 (req == "protected_ci" and producer != "protected_ci")

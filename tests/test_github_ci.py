@@ -3,6 +3,9 @@ import copy
 import importlib.util
 import io
 import json
+import os
+import subprocess
+import tempfile
 import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -15,6 +18,14 @@ from kiros import artifacts, delivery, evidence, execution, github_ci, providers
 from kiros.paths import digest
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/github-ci"
+
+
+def load_grader():
+    spec = importlib.util.spec_from_file_location("reference_ci", EXAMPLE / "grader.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Provider:
@@ -214,6 +225,53 @@ class ProtectedCITest(unittest.TestCase):
             self.assertFalse(c.records("evidence"))
             self.assertFalse(c.records("artifact"))
 
+    def test_other_ci_identity_and_retired_workflow_do_not_fill_enrolled_slot(self):
+        fixture = self.fixture
+        check = {
+            "check_id": "contract",
+            "definition_digest": self.entry["definition_digest"],
+            "criterion_id": "fix",
+            "expected": "correct output",
+            "observed": "claimed pass",
+            "baseline": "red",
+            "verdict": "pass",
+            "coverage": "preserved",
+            "environment": "isolated",
+            "artifact_ids": [],
+            "replay": "make verify",
+        }
+        fixture.grants["ci"].add("producer:protected_ci")
+        fixture.call(
+            "evidence.record",
+            {"subject": self.request["subject"], "check": check},
+            "ci",
+        )
+        binding = dict(
+            fixture.binding,
+            action="merge",
+            target={"kind": "branch", "id": "main"},
+            expected_target_revision=fixture.base,
+        )
+
+        def obligation():
+            preview = fixture.call(
+                "delivery.evaluate", {"binding": binding, "decision_ids": []}
+            )
+            return next(
+                c["state"]
+                for c in preview["required_checks"]
+                if c["check_id"] == "contract"
+            )
+
+        self.assertEqual(obligation(), "missing")
+        self.load()
+        self.assertEqual(obligation(), "satisfied")
+        config = fixture.root / "github-ci.json"
+        doc = json.loads(config.read_bytes())
+        doc["checks"]["contract"]["workflow_revision"] = "9" * 40
+        config.write_text(json.dumps(doc))
+        self.assertEqual(obligation(), "missing")
+
     def test_failed_grade_cannot_be_submitted_as_a_pass_and_late_probe_rejected(self):
         self.api.report["candidate_result"] = "wrong_json_type"
         self.api.run["conclusion"] = "failure"
@@ -225,12 +283,7 @@ class ProtectedCITest(unittest.TestCase):
             self.load()
 
     def test_reference_grader_exercises_expected_cause_and_preservation(self):
-        spec = importlib.util.spec_from_file_location(
-            "reference_ci", EXAMPLE / "grader.py"
-        )
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = load_grader()
         for given, expected in [
             (('{"row_count":"2"}', "Rows: 2\n"), "wrong_json_type"),
             (('{"row_count":2}', "Rows: 2\n"), "valid"),
@@ -239,6 +292,31 @@ class ProtectedCITest(unittest.TestCase):
         ]:
             with patch.object(module, "observe", side_effect=given):
                 self.assertEqual(module.grade("fixture.py", "image"), expected)
+
+
+class ContainerGraderTest(unittest.TestCase):
+    @unittest.skipUnless(
+        os.environ.get("KIROS_TEST_CONTAINER_GRADER") == "1",
+        "uses the locally cached enrolled image",
+    )
+    def test_real_candidate_and_baseline_in_restricted_containers(self):
+        image = json.loads((EXAMPLE / "enrollment.example.json").read_bytes())[
+            "checks"
+        ]["cli-contract"]["image"]
+        subprocess.run(
+            ["docker", "image", "inspect", image],
+            check=True,
+            capture_output=True,
+            timeout=10,
+        )
+        grader = load_grader()
+        original = (EXAMPLE.parent / "pack/fixture/report.py").read_text()
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "report.py"
+            source.write_text(original)
+            self.assertEqual(grader.grade(source, image), "wrong_json_type")
+            source.write_text(original.replace("str(count)", "count"))
+            self.assertEqual(grader.grade(source, image), "valid")
 
 
 class DraftRecoveryTest(unittest.TestCase):

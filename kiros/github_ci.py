@@ -89,6 +89,16 @@ def _enroll(ctx, check_id):
     return entry
 
 
+def enrolled_digest(ctx, check_id):
+    path = ctx.root / "github-ci.json"
+    if not path.is_file():
+        return None
+    registration = json.loads(path.read_bytes())
+    if registration.get("scope") != ctx.scope or check_id not in registration["checks"]:
+        return None
+    return digest(encode(_enroll(ctx, check_id)))
+
+
 def _request(ctx, rid, check_id, criterion_id, grant):
     ctx.require(grant)
     request_run = ctx.get("run", rid)
@@ -413,7 +423,13 @@ def import_run(registry, run_id, check_id, criterion_id, github_run_id, api=None
         eid = e["evidence_id"]
         origin = ctx.raw("evidence-origin", eid)
         issuer.put(
-            "evidence-origin", eid, dict(origin, observed_at=proof["completed_at"])
+            "evidence-origin",
+            eid,
+            dict(
+                origin,
+                observed_at=proof["completed_at"],
+                github_enrollment=digest(encode(entry)),
+            ),
         )
         ctx.put(
             "github-ci-import",
