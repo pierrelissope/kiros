@@ -263,10 +263,18 @@ def complete_dispatch(ctx, delivery_id, observation):
     d = ctx.get("delivery", delivery_id)
     if d["state"] in TERMINAL:
         return d
+    if d["state"] == "requested" and observation["state"] == "reconciling":
+        return d
     if d["state"] not in ("executing", "reconciling"):
         ctx.fail("invalid_state", "No authorized dispatch for this observation.")
     if observation["state"] != "succeeded":
         state = observation["state"]
+        if state == "deferred" and d["binding"]["action"] == "merge":
+            origin = ctx.get("delivery-origin", delivery_id)
+            if origin["provider_config"]["id"] == "github":
+                state = "cancelled" if origin.get("cancel_requested") else "requested"
+                _ledger(ctx, delivery_id, "pending" if state == "requested" else state)
+                return _save(ctx, d, state, reason=observation["reason"])
         if state not in ("reconciling", "failed"):
             ctx.fail("invalid_state", "Unexpected provider observation.")
         if state == d["state"] and observation.get("reason") == d.get("reason"):

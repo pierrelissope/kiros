@@ -165,6 +165,7 @@ class PostgresProviderCases:
             with patch.object(providers, "_gh", side_effect=api):
                 case.assertEqual(providers.perform(gplans[0])["state"], "reconciling")
                 blocked = providers.perform(gplans[1])
+                case.assertEqual(blocked["state"], "deferred")
                 case.assertIn("Another target effect", blocked["reason"])
                 case.assertEqual(
                     providers.perform(

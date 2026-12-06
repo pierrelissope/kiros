@@ -392,7 +392,10 @@ def _pull(plan):
             ),
         }
     if not pr:
-        return {"state": "failed", "reason": "The bound draft PR does not exist."}
+        return {
+            "state": "reconciling" if plan["lookup_only"] else "failed",
+            "reason": "The bound draft PR was not found.",
+        }
     number = str(pr["number"])
     purl = path + "/pulls/" + number
     # The target guard persists across restarts and ambiguous sends.
@@ -405,13 +408,14 @@ def _pull(plan):
         ).fetchone()
         if row and row[0] != did:
             return {
-                "state": "reconciling",
+                "state": "reconciling" if plan["lookup_only"] else "deferred",
                 "reason": "Another target effect is under reconciliation.",
             }
-        db.execute(
-            "INSERT INTO forge_guards VALUES(?,?) ON CONFLICT(target) DO NOTHING",
-            (lock, did),
-        )
+        if not plan["lookup_only"]:
+            db.execute(
+                "INSERT INTO forge_guards VALUES(?,?) ON CONFLICT(target) DO NOTHING",
+                (lock, did),
+            )
         db.commit()
         current = _gh("GET", purl)
         if not current.get("merged") and plan["lookup_only"]:
@@ -467,6 +471,8 @@ def _pull(plan):
         parents = [x["sha"] for x in commit.get("parents", [])]
         actor = (current.get("merged_by") or {}).get("login", "")
         expected_actor = gh["guarded_merge"][target] + "[bot]"
+        db.execute("DELETE FROM forge_guards WHERE target=? AND effect=?", (lock, did))
+        db.commit()
         if (
             parents != [b["expected_target_revision"], oid]
             or actor.lower() != expected_actor.lower()
@@ -475,8 +481,6 @@ def _pull(plan):
                 "state": "failed",
                 "reason": "The observed merge does not match the authorized actor and revisions.",
             }
-        db.execute("DELETE FROM forge_guards WHERE target=? AND effect=?", (lock, did))
-        db.commit()
         return {
             "state": "succeeded",
             "receipt": receipt(
