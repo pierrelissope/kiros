@@ -320,6 +320,13 @@ def relink(repo, root, other, apply):
 
 
 def handle(repo, root, args):
+    if args.verb == "info":
+        return {
+            "repository": str(repo),
+            "state_root": str(root),
+            "binding": setup.installed(root)["binding"],
+            "paused": (root / "restore-paused").exists(),
+        }
     if args.verb == "export":
         return export(repo, root, args.path)
     if args.verb == "restore":

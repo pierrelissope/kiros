@@ -1,10 +1,24 @@
-# Kiros v2
+# Kiros
 
-**Functional and integration specification · December 2026 · Proposed release contract**
+Give your coding agent an objective, a scope and a place to stop. Kiros keeps the work running after the conversation ends and delivers a patch, draft PR or authorized release with a receipt you can inspect.
 
-Kiros lets engineers ship more useful changes with less supervision. Give an agent a problem in a repository. Kiros turns it into a small objective, runs the work in a reproducible environment, then takes it as far as the repository's delivery policy allows. A maintainer can inspect the result, decide, or hand the same objective to another client.
+Kiros runs as a local CLI or an authenticated shared service. Both expose the same 44 operations. You can use Codex, Claude Code, an offline command, or your own client. The English setup and work skills, pinned pstack playbooks, worker leases, evidence and delivery policy ship with the engine.
 
-This repository contains the English specification, starter skill instructions, machine-readable contracts, acceptance material and pinned upstream sources. Product transcripts describe required v2 behavior. The Kiros executable and hosted service are implementation deliverables.
+## Run it
+
+In this source checkout, install the CLI with Python 3.9+ and Git.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -e '.[dev]'
+.venv/bin/kiros version --json
+.venv/bin/python scripts/smoke-release.py .venv/bin/kiros
+```
+
+The last command creates a disposable Git repository, submits a bug, runs the fix in a separate checkout, exports its patch, then applies and executes the result in another clone. It uses a deterministic local command and requires no provider account. A packaged binary accepts the same commands.
+
+In your own repository, start with `kiros setup plan --json`, review the proposed files and capabilities, then run `kiros setup apply --plan DIGEST`. Add the CLI to PATH or activate its virtual environment first. From there you can submit an objective, start it, run a worker and ask for the resulting patch. The operating guide includes these commands and the hosted configuration. [Operating guide](docs/operation.md)
 
 ## Read and build
 
@@ -39,4 +53,4 @@ python3 -m venv .venv
 .venv/bin/python contracts/check-package.py
 ```
 
-Once an implementation exists, run the [external intake probe](contracts/probe-client.py) against a disposable configured scope. Follow the [rollout order](docs/implementation.md) and qualify the local and hosted products against the [acceptance catalog](docs/acceptance.md). Upstream regression suites have their own documented prerequisites and invocations. [Source verification and maintenance](docs/upstream-reuse.md)
+Run the [external intake probe](contracts/probe-client.py) against a disposable configured scope. Use the [rollout order](docs/implementation.md) and qualify the local and hosted products against the [acceptance catalog](docs/acceptance.md). Upstream regression suites have their own documented prerequisites and invocations. [Source verification and maintenance](docs/upstream-reuse.md)

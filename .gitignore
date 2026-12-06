@@ -8,3 +8,6 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+/dist/kiros-macos-arm64
+/dist/kiros-linux-amd64
+/dist/SHA256SUMS

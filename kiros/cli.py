@@ -133,6 +133,7 @@ def arguments():
             sub.add_argument("--github-run", type=int, required=True)
     admin = group("registry", "export, import or reconnect private registry state")
     for verb in (
+        "info",
         "export",
         "restore",
         "import-objectives",

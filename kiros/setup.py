@@ -419,6 +419,17 @@ def doctor(repo, root):
         "repository",
     )
     for runtime in profile["runtimes"]:
+        if runtime == "command":
+            records.append(
+                {
+                    "id": "runtime.command",
+                    "status": "untested",
+                    "reason": "Executable selected at worker launch",
+                    "next_action": "Use worker once --runtime command -- PROGRAM [ARGS]",
+                    "owner": "operator",
+                }
+            )
+            continue
         resolved = shutil.which(runtime)
         add(
             "runtime." + runtime,
