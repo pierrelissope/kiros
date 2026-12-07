@@ -27,4 +27,4 @@ Checks run in order with the local user's permissions. Include dependency setup 
 
 ## Where the state lives
 
-The CLI, skill and optional socket server call the same core. The core stores the queue, result versions and notes in SQLite under the Git common directory's `kiros-core/` folder. This state is shared by worktrees on that machine. Git distributes the practices to other clones. [Build on the API](build-on-the-api.md)
+The CLI, skill and optional socket server call the same core. The core stores the queue, result versions and notes in SQLite under the Git common directory's `kiros-core/` folder. This state is shared by worktrees on that machine. Git distributes the practices to other clones. [Build on the API](build.md)

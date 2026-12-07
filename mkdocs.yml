@@ -1,0 +1,90 @@
+site_name: Kiros Docs
+site_description: Install and operate the Kiros software factory.
+site_url: https://pierrelissope.github.io/kiros/
+repo_name: pierrelissope/kiros
+repo_url: https://github.com/pierrelissope/kiros
+edit_uri: edit/main/docs/
+site_dir: dist/docs
+strict: true
+exclude_docs: |
+  requirements.txt
+
+theme:
+  name: material
+  font:
+    text: Inter
+    code: IBM Plex Mono
+  icon:
+    logo: material/book-open-variant
+  features:
+    - content.code.copy
+    - content.action.edit
+    - navigation.footer
+    - navigation.sections
+    - navigation.expand
+    - navigation.path
+    - navigation.top
+    - search.highlight
+    - search.suggest
+  palette:
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: folder
+      fallback_to_default: false
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: fr
+          name: Français
+          build: true
+          site_name: Kiros Docs
+          site_description: Installe et utilise la software factory Kiros.
+          nav_translations:
+            Overview: Présentation
+            Using Kiros: Utiliser Kiros
+            Get started: Démarrer
+            How it works: Fonctionnement
+            Examples: Exemples
+            Integration: Intégration
+            Build on the API: Construire sur l’API
+            API reference: Référence API
+            Project: Projet
+            Contribute: Contribuer
+            Migration from v2: Migration depuis la v2
+
+extra_css:
+  - stylesheets/kiros.css
+
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+
+nav:
+  - Overview: index.md
+  - Using Kiros:
+      - Get started: get-started.md
+      - How it works: how-it-works.md
+      - Examples: examples.md
+  - Integration:
+      - Build on the API: build.md
+      - API reference: api.md
+  - Project:
+      - Contribute: contribute.md
+      - Migration from v2: v2.md

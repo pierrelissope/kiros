@@ -28,7 +28,7 @@ Depuis un clone du dépôt Kiros, démarre le client fourni en exemple avec le m
 bun examples/queue-viewer.ts /chemin/api.sock
 ```
 
-Ouvre l’adresse locale affichée. Ajoute un objectif avec `kiros add`, puis actualise la page. Tu retrouves la même demande dans le terminal et dans le tableau. [Code complet de l’exemple](../../examples/queue-viewer.ts)
+Ouvre l’adresse locale affichée. Ajoute un objectif avec `kiros add`, puis actualise la page. Tu retrouves la même demande dans le terminal et dans le tableau. [Code complet de l’exemple](https://github.com/pierrelissope/kiros/blob/main/examples/queue-viewer.ts)
 
 Le backend envoie une requête fixe, échappe le texte des objectifs et renvoie le tableau en HTML. Pour afficher une revue, appelle `objective.get` pour retrouver ses versions, puis `result.get` pour lire le résultat. Garde le socket privé. Un client qui y accède peut également modifier les pratiques et publier une PR.
 

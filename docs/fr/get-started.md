@@ -29,4 +29,4 @@ La commande `kiros --help` liste les commandes disponibles.
 
 L’agent enquête dans une copie de travail et enregistre son rapport. Lance `kiros list` à la racine du projet. Copie l’identifiant de la première colonne, puis lance `kiros review ID` en remplaçant `ID` par cet identifiant. Tu retrouves le rapport, le commit concerné et les vérifications effectuées.
 
-[Essayer un exemple en terminal](exemples.md) · [Comprendre le fonctionnement](fonctionnement.md)
+[Essayer un exemple en terminal](examples.md) · [Comprendre le fonctionnement](how-it-works.md)

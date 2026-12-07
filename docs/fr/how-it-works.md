@@ -25,4 +25,4 @@ Les commandes s’exécutent dans l’ordre avec les droits de ton utilisateur. 
 
 ## Retrouver les données
 
-La CLI, le skill et le serveur local appellent le même cœur. Il conserve objectifs, notes et versions des résultats dans une base SQLite sous `kiros-core/` dans le dossier Git commun. Les copies de travail locales y accèdent. Les autres clones reçoivent les pratiques versionnées dans Git. [Construire sur l’API](construire.md)
+La CLI, le skill et le serveur local appellent le même cœur. Il conserve objectifs, notes et versions des résultats dans une base SQLite sous `kiros-core/` dans le dossier Git commun. Les copies de travail locales y accèdent. Les autres clones reçoivent les pratiques versionnées dans Git. [Construire sur l’API](build.md)

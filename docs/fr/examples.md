@@ -28,4 +28,4 @@ Une fois le résultat prêt, `kiros patch ID > export.patch` écrit le patch. Po
 
 Deux correctifs d’export ont oublié un test sur la liste vide. Demande à l’agent d’enregistrer la même difficulté sur chaque objectif. `improvement.list` regroupe ces observations. Crée un objectif lié pour essayer un jeu de données vide, compare le prochain correctif avec les résultats précédents, puis décide en revue si tu adoptes la pratique. [Référence API](api.md)
 
-[Construire un tableau des objectifs](construire.md)
+[Construire un tableau des objectifs](build.md)

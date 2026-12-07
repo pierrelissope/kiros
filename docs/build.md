@@ -28,7 +28,7 @@ From a clone of Kiros, run the included client with the same socket path.
 bun examples/queue-viewer.ts /path/to/api.sock
 ```
 
-Open the local URL it prints. Add another objective with `kiros add` and refresh the page. Both clients read the same queue. [View the complete example](../examples/queue-viewer.ts)
+Open the local URL it prints. Add another objective with `kiros add` and refresh the page. Both clients read the same queue. [View the complete example](https://github.com/pierrelissope/kiros/blob/main/examples/queue-viewer.ts)
 
 The backend sends one fixed request per page load, escapes objective text and renders a table. For a different view, use `objective.get` to show result versions, then `result.get` to read a saved review. Keep the socket private. A client with socket access can also change settings and publish work.
 

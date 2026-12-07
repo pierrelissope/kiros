@@ -31,4 +31,4 @@ Delivery is `patch`, `report` or `pr`. Publishing requires passing checks, a Git
 
 `result.get` returns the review, baseline and candidate hashes, check outcomes and output, plus the patch and its `patchEncoding` (`utf8` or `base64`). Its `stale` field is true when the objective checkout moved and null when its current head is unavailable. Pass a result number to read an older version.
 
-[Run a client against the socket](build-on-the-api.md) · [Follow an objective](how-it-works.md)
+[Run a client against the socket](build.md) · [Follow an objective](how-it-works.md)

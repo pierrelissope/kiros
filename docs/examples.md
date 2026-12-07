@@ -28,4 +28,4 @@ After the agent finishes, `kiros patch ID > export.patch` writes a Git patch. To
 
 Suppose two export fixes both missed an empty-input fixture. Ask the agent to record a friction note with the same description on each objective. The API's `improvement.list` groups them. Queue a linked objective to try a fixture, compare the next export fix with the earlier results, and review the practice change in Git. [API reference](api.md)
 
-For a working example of a tool outside the CLI, [build a queue viewer](build-on-the-api.md).
+For a working example of a tool outside the CLI, [build a queue viewer](build.md).
