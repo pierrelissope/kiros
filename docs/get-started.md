@@ -13,6 +13,8 @@ kiros install-skills
 
 Run `kiros --version` to confirm your shell can find it. If needed, add the directory printed by `bun pm bin -g` to your PATH. If you use npm and want a standalone executable, clone the Kiros repository and run `./install.sh` inside that clone.
 
+**If Kiros will launch the agent**, install Herdr Core and check that `hc --version` works. `kiros run`, connecting to that terminal with `kiros open`, and `kiros handoff` use `hc`. Install and sign in to the Claude Code or Codex CLI you want to run. If you already have an agent open, `kiros start ID` prepares its checkout. The queue, plans, inbox and reviews all work without Herdr Core. [Install Herdr Core](https://herdr.dev/core/)
+
 ## Configure your project
 
 Open your agent in **your project's repository** and ask:

@@ -6,6 +6,8 @@ Kiros is an open-source core for teams that build software with coding agents. G
 
 [Get started](docs/get-started.md) · [How it works](docs/how-it-works.md)
 
+To launch Claude or Codex in a persistent terminal, install Herdr Core (`hc`) and sign in to your chosen agent CLI. An existing agent can use the checkout, queue, plans, inbox and reviews without Herdr. [Herdr Core installation](https://herdr.dev/core/)
+
 ## From a request to a review
 
 > Fix the export that crashes on an empty list. Open a draft PR.

@@ -13,6 +13,8 @@ kiros install-skills
 
 Vérifie avec `kiros --version`. Si le terminal ne trouve pas la commande, ajoute à ton PATH le dossier indiqué par `bun pm bin -g`. Si tu utilises npm et préfères un exécutable autonome, clone le dépôt Kiros et lance `./install.sh` dans cette copie.
 
+**Si tu veux que Kiros lance l’agent**, installe Herdr Core et vérifie que `hc --version` fonctionne. `kiros run`, la connexion à ce terminal avec `kiros open` et le passage de relais avec `kiros handoff` utilisent `hc`. Il te faut aussi la CLI Claude Code ou Codex de ton choix, déjà connectée. Si ton agent est déjà ouvert, `kiros start ID` prépare sa copie de travail. La file, les plans, l’inbox et la revue fonctionnent sans Herdr Core. [Installer Herdr Core](https://herdr.dev/core/)
+
 ## Configurer ton projet
 
 Ouvre ton agent dans **le dépôt du projet sur lequel tu veux travailler**.
