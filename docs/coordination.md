@@ -17,6 +17,10 @@ kiros handoff ID codex "Reproduced the empty export. The failing test is in expo
 
 Launching requires Herdr Core (`hc`) and a signed-in CLI for the selected runtime. Kiros opens one owner session in the objective checkout. Repeating the launch finds the live terminal. The owner decides when to delegate. Link any number of workers with `kiros attach ID NAME herdr TERMINAL` or `kiros attach ID NAME web URL`. Use `kiros open ID NAME` to connect.
 
+On `run` and `handoff`, Kiros launches Codex with `--no-daemon --yolo` or Claude Code with `--dangerously-skip-permissions`. These modes disable the runtime’s command confirmations. Codex also disables its sandbox. The worktree isolates Git changes. Run the owner in an isolated environment to constrain its access.
+
+The owner can record its plan directly. When an action needs your authorization, the owner must call `decision.ask` before proceeding. That request appears in `kiros inbox`. Native prompts such as runtime sign-in stay in the terminal. Existing sessions keep their original launch mode.
+
 Hand off from a separate controlling terminal after stopping concurrent edits by helpers and saving a checkpoint. Kiros ends the old owner session and starts the next one in the same checkout. Files, additional context, checkpoint and decisions carry over. Chat history stays with its runtime. To use an already open agent, `kiros start ID` prepares just the checkout.
 
 ## See where work stands

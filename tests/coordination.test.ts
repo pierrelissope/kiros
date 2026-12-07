@@ -331,13 +331,21 @@ console.log(JSON.stringify(item));
 		).toThrow("changed");
 		const rows = JSON.parse(readFileSync(registry, "utf8"));
 		expect(rows).toHaveLength(2);
-		expect(rows[0].state).toBe("finished");
+		expect(rows[0]).toMatchObject({
+			state: "finished",
+			argv: [
+				join(f.temp, "claude"),
+				"--dangerously-skip-permissions",
+				expect.stringContaining("kiros show export"),
+			],
+		});
 		expect(rows[1]).toMatchObject({
 			state: "live",
 			cwd: rows[0].cwd,
 			argv: [
 				join(f.temp, "codex"),
 				"--no-daemon",
+				"--yolo",
 				expect.stringContaining("kiros show export"),
 			],
 		});
