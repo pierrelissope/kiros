@@ -116,6 +116,8 @@ export function update(args: string[]) {
 	mkdirSync(stateDir, { recursive: true, mode: 0o700 });
 	const db = new Database(stateFile, { create: true });
 	try {
+		// Let a manual upgrade follow a background installation that still holds the lock.
+		db.exec("PRAGMA busy_timeout=10000");
 		db.exec(
 			"CREATE TABLE IF NOT EXISTS updates(cli TEXT PRIMARY KEY, enabled INTEGER DEFAULT 0, checked INTEGER DEFAULT 0)",
 		);
