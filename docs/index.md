@@ -12,4 +12,4 @@ Follow [Get started](get-started.md) to install Kiros, configure your project an
 
 - [Examples](examples.md) show how to produce a report, deliver a patch and improve a playbook.
 - [Build on the API](build.md) walks through a queue viewer connected to your own project. Use the [API reference](api.md) to look up methods and parameters.
-- [Contribute](contribute.md) explains how to run the project and its tests. For an existing Python installation, see [Migration from v2](v2.md).
+- [Contribute](contribute.md) explains how to run the project and its tests.

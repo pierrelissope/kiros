@@ -67,7 +67,6 @@ plugins:
             API reference: Référence API
             Project: Projet
             Contribute: Contribuer
-            Migration from v2: Migration depuis la v2
 
 extra_css:
   - stylesheets/kiros.css
@@ -89,4 +88,3 @@ nav:
       - API reference: api.md
   - Project:
       - Contribute: contribute.md
-      - Migration from v2: v2.md
