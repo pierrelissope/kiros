@@ -20,7 +20,7 @@ For a frontend, run `kiros serve`. Have your backend send the same JSON via `POS
 | `objective.finish` | id, body, [delivery], [checks] | Check the committed work and save the Markdown review or report |
 | `result.get` | id, [number] | Read a saved result, check output and patch |
 | `result.publish` | id | Open or update the draft PR for the verified commit |
-| `objective.note` | id, text, [kind], [notify], [priority], [key] | Record feedback. Use `friction` for problems worth tracking. |
+| `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Record feedback. Use `friction` for problems worth tracking. |
 | `improvement.list` | — | Group friction by description. Link follow-up work with `source`. |
 
 Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
@@ -48,11 +48,15 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 | `objective.context` | id, text, [notify], [priority], [key] | Add context for all workers. |
 | `worker.attach` | id, name, provider, address | Register a terminal, URL or provider-specific reference. |
 | `worker.detach` | id, name | Remove the worker link. |
-| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks] | Open a decision or record a permitted routine recommendation. Noncritical questions require evidence. |
+| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks], [owner], [options], [expiresAt], [cause], [practice] | Open a decision or record a permitted routine recommendation. Noncritical questions require evidence. |
 | `improvement.propose` | id, text, [key], [evidence] | Submit a practice to the inbox. |
 | `inbox.list` | [scope] | Return pending items and unavailable repositories. Use all to span local repositories. |
-| `inbox.resolve` | ref, answer | Record the human reply in the source repository. |
+| `decision.renew` | ref, revision, [expiresAt] | Reopen a rejected or expired decision on human instruction. |
+| `improvement.metrics` | — | Proposals, affected objective IDs and before/after recurrence by cause and playbook. |
+| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Record the human reply in the source repository. |
 
 In `waitsFor`, use an ID for a verified result, or an object such as `{"id":"api","when":"integrated"}`. For a milestone use `"when":"signal:contract"`. Priorities are `routine`, `normal` and `critical`. Reuse the same `key` to retry an inbox submission. Socket clients are trusted and can read the local cross-repository inbox. [Coordinate an objective](coordination.md)
 
 Each step has a stable ID, a title and optional prerequisites, e.g. `{"id":"tests","title":"Test permissions","after":["routes"]}`. Pass the current plan `revision` and the complete list when revising steps. `objective.get` returns `phase` and `plan` with each step’s state, decisions and evidence. In `decision.ask`, `blocks:["routes"]` holds that step and its dependents. Omit `blocks` to hold the whole objective. Answering clears only that decision.
+
+An identical question reuses its reference. Supply a stable key to distinguish separate requests. Pass answer strings in `options`, the decision maker in `owner` (routing metadata for trusted local clients), and a timezone-qualified ISO timestamp in `expiresAt`. Reject with `outcome:"rejected"` and the reason in `answer`. Rejection and expiry keep the gate closed. After renewal the next reply must include the new revision.

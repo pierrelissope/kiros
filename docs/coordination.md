@@ -47,7 +47,7 @@ Combine conditions as needed. An agent or integration records a fact with `kiros
 
 ## Decide from the inbox
 
-`kiros inbox` shows pending items in registered repositories for your local account, even outside a repository. The agent first inspects the code and runs available tests. When it needs human judgment, it records the question, investigation and recommendation. In an active chat it relays the same reference. Answer in chat through the agent or with `kiros -C REPO_PATH answer REF "your answer"`. The objective can then proceed. Workers read new context and answers at checkpoints.
+`kiros inbox` shows pending items in registered repositories for your local account, even outside a repository. The agent first inspects the code and runs available tests. When it needs human judgment, it records the question, investigation and recommendation. In an active chat it relays the same reference. Answer in chat through the agent or with `kiros -C REPO_PATH answer REF "your answer"`. A valid answer releases the affected steps. To reject and keep them blocked, use `kiros reject REF "reason"`. To reconsider a rejected or expired question, use `kiros renew REF REVISION`, then `kiros answer REF "choice" NEW_REVISION`. Workers read new context and answers at checkpoints.
 
 In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommendation in the `format` category. Critical questions always require a person, including categories `authorization`, `destructive` and `security`. Notes appear in the inbox by default without blocking work. Additional context goes to the workers. Pass `--notify` to show it in the inbox as well.
 
@@ -56,3 +56,5 @@ In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommenda
 `kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. For PR delivery, `kiros publish ID` puts it in the draft PR description. An explicitly fixed delivery remains binding.
 
 Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. Commit a project practice to share it. Git distributes that file. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
+
+Use `kiros improvements` to see recurring causes, proposals and their observed pre- and post-fix rates. [Missing fixture example](examples.md)

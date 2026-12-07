@@ -7,6 +7,7 @@ import { createInterface } from "node:readline/promises";
 import skill from "../skills/kiros/SKILL.md" with { type: "text" };
 import { Kiros, type Request } from "./core";
 import { sharedInbox } from "./inbox";
+import type { metrics } from "./learning";
 import type { PlanView } from "./plan";
 import type { Practices } from "./project";
 import { markdown, type Review } from "./review";
@@ -26,14 +27,18 @@ const help = `Kiros · a local software factory
   kiros done ID STEP "evidence"  Record its verified outcome
   kiros wait ID [STEP]          Wait until work can proceed
   kiros signal ID NAME "evidence"
-  kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] ...
+  kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] [--option TEXT] [--owner NAME] [--cause ID --practice TEXT] [--expires DATE]
   kiros propose ID "practice"
   kiros context ID "text" [--notify]       Add information for its workers
   kiros attach ID NAME PROVIDER ADDRESS
   kiros detach ID NAME
   kiros open ID [NAME]            Connect to a linked Herdr terminal or web UI
   kiros inbox                   Show pending items across local repositories
-  kiros [-C REPO] answer REF "answer"
+  kiros [-C REPO] answer REF "answer" [REVISION]
+  kiros reject REF "reason" [REVISION]
+  kiros renew REF REVISION [EXPIRY]
+  kiros applied REF COMMIT      Record the integrated fix for a measured cause
+  kiros improvements             Show recurrence before and after adoption
   kiros finish ID FILE [--as FORMAT] [--check COMMAND]   Verify the committed work and save Markdown
   kiros review ID               Read the review artifact or report
   kiros patch ID                Write the verified patch to stdout
@@ -161,6 +166,10 @@ async function main() {
 			);
 			if (i.evidence !== "Unspecified")
 				console.log(`  Evidence: ${i.evidence}`);
+			if (i.kind === "decision")
+				console.log(
+					`  Owner: ${i.owner} · ${i.status} · revision ${i.revision}${i.options.length ? ` · Options: ${i.options.join(" / ")}` : ""}${i.reason ? ` · ${i.reason}` : ""}`,
+				);
 			if (i.blocks.length)
 				console.log(`  Blocks steps: ${i.blocks.join(", ")}`);
 			if (i.recommendation) console.log(`  Suggested: ${i.recommendation}`);
@@ -282,12 +291,25 @@ async function main() {
 			case "ask": {
 				const rest = args.slice(5);
 				const recommendation =
-					rest[0] && rest[0] !== "--blocks" ? rest.shift() : undefined;
-				const blocks = [];
+					rest[0] && !rest[0].startsWith("--") ? rest.shift() : undefined;
+				const blocks: string[] = [],
+					options: string[] = [];
+				const fields: Record<string, string> = {};
+				const names: Record<string, string> = {
+					"--key": "key",
+					"--owner": "owner",
+					"--cause": "cause",
+					"--practice": "practice",
+					"--expires": "expiresAt",
+				};
 				while (rest.length) {
-					if (rest.shift() !== "--blocks" || !rest[0])
-						throw Error("Expected --blocks STEP.");
-					blocks.push(rest.shift());
+					const flag = rest.shift() as string,
+						value = rest.shift();
+					if (!value) throw Error(`Missing value for ${flag}`);
+					if (flag === "--blocks") blocks.push(value);
+					else if (flag === "--option") options.push(value);
+					else if (Object.hasOwn(names, flag)) fields[names[flag]] = value;
+					else throw Error(`Unknown decision option: ${flag}`);
 				}
 				request = {
 					method: "decision.ask",
@@ -299,6 +321,8 @@ async function main() {
 						evidence: args[4],
 						recommendation,
 						blocks,
+						...fields,
+						options: options.length ? options : undefined,
 					},
 				};
 				break;
@@ -321,10 +345,31 @@ async function main() {
 					params: { id, text: args[1], notify: args[2] === "--notify" },
 				};
 				break;
+			case "applied":
+				request = {
+					method: "inbox.resolve",
+					params: { ref: id, answer: "implemented", commit: args[1] },
+				};
+				break;
+			case "improvements":
+				request = { method: "improvement.metrics" };
+				break;
+			case "renew":
+				request = {
+					method: "decision.renew",
+					params: { ref: id, revision: Number(args[1]), expiresAt: args[2] },
+				};
+				break;
+			case "reject":
 			case "answer":
 				request = {
 					method: "inbox.resolve",
-					params: { ref: id, answer: args[1] },
+					params: {
+						ref: id,
+						answer: args[1],
+						outcome: cmd === "reject" ? "rejected" : undefined,
+						revision: args[2] === undefined ? undefined : Number(args[2]),
+					},
 				};
 				break;
 			case "attach":
@@ -466,9 +511,35 @@ Connect with kiros open ${id}`);
 			console.log(
 				`${item.ref}  ${item.answer ?? "Waiting for your decision."}`,
 			);
-		} else if (cmd === "answer")
-			console.log(`Recorded: ${(result as { answer: string }).answer}`);
-		else if (cmd === "publish") console.log((result as { url: string }).url);
+		} else if (["answer", "reject", "renew", "applied"].includes(cmd)) {
+			const item = result as {
+				status: string;
+				answer: string | null;
+				revision: number;
+			};
+			console.log(
+				`${item.status} · revision ${item.revision}${item.answer ? ` · ${item.answer}` : ""}`,
+			);
+		} else if (cmd === "improvements") {
+			const groups = result as ReturnType<typeof metrics>;
+			if (!groups.length) console.log("No recurring causes yet.");
+			for (const g of groups) {
+				console.log(`${g.playbook} · ${g.cause} · ${g.adoption ?? "proposed"}
+  ${g.practice} · ${g.proposal}`);
+				for (const [phase, sample] of [
+					["Before", g.before],
+					["After", g.after],
+				] as const) {
+					const rate =
+						sample.rate === null
+							? "no eligible runs"
+							: `${sample.affected.length}/${sample.eligible} (${Math.round(100 * sample.rate)}%)`;
+					console.log(
+						`  ${phase}: ${rate}${sample.affected.length ? ` · ${sample.affected.map((id) => `kiros show ${id}`).join(", ")}` : ""}`,
+					);
+				}
+			}
+		} else if (cmd === "publish") console.log((result as { url: string }).url);
 		else {
 			const row = result as {
 				id: string;
@@ -496,6 +567,11 @@ Connect with kiros open ${id}`);
 					evidence: string;
 					recommendation: string;
 					answer: string | null;
+					status: string;
+					owner: string;
+					options: string[];
+					reason?: string;
+					revision: number;
 				}[];
 				notes: { kind: string; text: string }[];
 				results: { number: number }[];
@@ -533,8 +609,12 @@ Checks: ${row.practices.checks.join(", ") || "none"}`);
 				console.log(`Signal: ${signal.name} · ${signal.evidence}`);
 			for (const item of row.inbox) {
 				console.log(
-					`[${item.priority}] ${item.kind} ${item.ref}: ${item.text} → ${item.answer ?? "pending"}`,
+					`[${item.priority}] ${item.kind} ${item.ref}: ${item.text} → ${item.answer ?? item.status}`,
 				);
+				if (item.kind === "decision")
+					console.log(
+						`  Owner: ${item.owner} · revision ${item.revision}${item.options.length ? ` · Options: ${item.options.join(" / ")}` : ""}${item.reason ? ` · ${item.reason}` : ""}`,
+					);
 				if (item.evidence !== "Unspecified")
 					console.log(`  Evidence: ${item.evidence}`);
 				if (item.recommendation)

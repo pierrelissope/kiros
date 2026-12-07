@@ -26,6 +26,8 @@ After the agent finishes, `kiros patch ID > export.patch` writes a Git patch. To
 
 ## Improve a playbook
 
-Suppose two export fixes both missed an empty-input fixture. Ask the agent to record a friction note with the same description on each objective. The API's `improvement.list` groups them. Queue a linked objective to try a fixture, compare the next export fix with the earlier results, and review the practice change in Git. [API reference](api.md)
+While fixing exports, a worker discovers a missing fixture. It reports category `setup`, cause `missing-export-fixture` and a proposed practice on its decision or friction note. When a second distinct objective with the same initial playbook encounters it, the inbox gets one proposal with references to both objectives. Mandatory approvals stay with their decision maker.
+
+`kiros improvements` shows affected objectives divided by comparable objectives observed so far, including work in progress. Retries count once. For a private or project practice, the post-adoption sample includes new objectives with that initial playbook that received the guidance at start. For an integrated code fix, run `kiros applied REF COMMIT` with its full hash. The post-fix sample then includes new objectives whose baseline contains that commit. An empty sample is displayed explicitly.
 
 For a working example of a tool outside the CLI, [build a queue viewer](build.md).

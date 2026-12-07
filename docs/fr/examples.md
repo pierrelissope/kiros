@@ -26,6 +26,8 @@ Une fois le résultat prêt, `kiros patch ID > export.patch` écrit le patch. Po
 
 ## Améliorer un playbook
 
-Deux correctifs d’export ont oublié un test sur la liste vide. Demande à l’agent d’enregistrer la même difficulté sur chaque objectif. `improvement.list` regroupe ces observations. Crée un objectif lié pour essayer un jeu de données vide, compare le prochain correctif avec les résultats précédents, puis décide en revue si tu adoptes la pratique. [Référence API](api.md)
+Lors d’un correctif d’export, le worker constate qu’il manque une fixture. Dans sa question ou sa note de friction, il envoie la catégorie `setup`, la cause `missing-export-fixture` et la pratique proposée. Au deuxième objectif distinct du même playbook touché par cette cause, une proposition arrive dans l’inbox avec les références des objectifs. Une approbation obligatoire reste une décision humaine.
+
+`kiros improvements` affiche le nombre d’objectifs touchés sur le nombre d’objectifs comparables observés, y compris ceux en cours. Chaque objectif compte une fois, même après plusieurs tentatives. Une pratique acceptée en privé ou pour le projet est mesurée sur les nouveaux objectifs du même playbook qui la reçoivent au démarrage. Pour un correctif de code intégré, utilise `kiros applied REF COMMIT` avec le hash complet. Le taux après correction porte alors sur les nouveaux objectifs dont le commit de départ contient le correctif. Un échantillon vide s’affiche comme tel.
 
 [Construire un tableau des objectifs](build.md)

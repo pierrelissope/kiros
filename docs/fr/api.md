@@ -17,7 +17,7 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `objective.finish` | id, body, [delivery], [checks] | Vérifie le commit et enregistre la revue ou le rapport Markdown |
 | `result.get` | id, [number] | Revue, commits, patch et sorties des vérifications |
 | `result.publish` | id | Ouvre ou met à jour la draft PR |
-| `objective.note` | id, text, [kind], [notify], [priority], [key] | Ajoute une observation. Utilise `friction` pour une difficulté récurrente. |
+| `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Ajoute une observation. Utilise `friction` pour une difficulté récurrente. |
 | `improvement.list` | — | Regroupe les difficultés par description. Relie un objectif de suivi avec `source`. |
 
 Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résultat contient le format du patch dans `patchEncoding` (`utf8` ou `base64`). `kiros patch ID` produit directement les octets du patch. `stale` vaut vrai si le commit de la copie de travail a changé, et null si Kiros ne peut pas le lire. Fournis `number` pour consulter une version précédente.
@@ -39,11 +39,15 @@ La publication exige des vérifications réussies, une origine GitHub, le droit 
 | `objective.context` | id, text, [notify], [priority], [key] | Ajoute du contexte pour les workers. |
 | `worker.attach` | id, name, provider, address | Relie un terminal, une URL ou une référence personnalisée. |
 | `worker.detach` | id, name | Retire le lien vers le worker. |
-| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks] | Ouvre une décision ou enregistre une recommandation de routine autorisée. Une question non critique exige la trace des recherches. |
+| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks], [owner], [options], [expiresAt], [cause], [practice] | Ouvre une décision ou enregistre une recommandation de routine autorisée. Une question non critique exige la trace des recherches. |
 | `improvement.propose` | id, text, [key], [evidence] | Soumet une pratique dans l’inbox. |
 | `inbox.list` | [scope] | Liste les éléments ouverts et les dépôts inaccessibles. all agrège les dépôts locaux. |
-| `inbox.resolve` | ref, answer | Enregistre la réponse humaine dans le dépôt source. |
+| `decision.renew` | ref, revision, [expiresAt] | Rouvre une question refusée ou expirée sur décision humaine. |
+| `improvement.metrics` | — | Propositions, objectifs concernés et taux avant/après adoption par cause et playbook. |
+| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Enregistre la réponse humaine dans le dépôt source. |
 
 Dans `waitsFor`, utilise un ID pour attendre un résultat vérifié, ou un objet `{"id":"api","when":"integrated"}`. Un jalon utilise `"when":"signal:contrat"`. Les priorités sont `routine`, `normal` et `critical`. Réutilise la même `key` pour réessayer un envoi dans l’inbox. Les clients du socket sont de confiance et peuvent consulter l’inbox locale multi-dépôts. [Piloter un objectif](coordination.md)
 
 Chaque étape a un identifiant stable, un titre et des prérequis facultatifs, par exemple `{"id":"tests","title":"Tester les permissions","after":["routes"]}`. Pour réviser le plan, passe sa `revision` courante et la liste complète. `objective.get` renvoie `phase` et `plan`, avec état, décisions et preuve de chaque étape. Dans `decision.ask`, `blocks:["routes"]` vise cette étape et ses dépendants. Omettre `blocks` suspend tout l’objectif. La réponse lève uniquement la décision correspondante.
+
+Une question identique réutilise sa référence. Utilise une clé stable si tu dois distinguer deux demandes. `options` est une liste de réponses, `owner` identifie le décideur dans ce client local de confiance et `expiresAt` est une date ISO avec fuseau horaire. Pour refuser, envoie `outcome:"rejected"` et le motif dans `answer`. Une question refusée ou expirée continue à bloquer le travail. Après renouvellement, la prochaine réponse doit inclure la nouvelle révision.

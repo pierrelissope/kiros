@@ -13,12 +13,14 @@ import {
 	objectiveEntries,
 	openEntries,
 	privateInstructions,
+	renewDecision,
 	resolveEntry,
 	sharedInbox,
 	submitEntry,
 } from "./inbox";
+import { metrics, observeCause, suggestPractices } from "./learning";
 import { launch, owner } from "./owner";
-import { decisions, planView, revisePlan, updateStep } from "./plan";
+import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import {
 	configure,
 	delivery,
@@ -68,21 +70,44 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS dependencies(objective TEXT NOT NULL REFERENCES objectives(id), prerequisite TEXT NOT NULL REFERENCES objectives(id), condition TEXT NOT NULL, proof TEXT, PRIMARY KEY(objective,prerequisite,condition));
       CREATE TABLE IF NOT EXISTS signals(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL,evidence TEXT NOT NULL,PRIMARY KEY(objective,name));
       CREATE TABLE IF NOT EXISTS workers(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL, provider TEXT NOT NULL, address TEXT NOT NULL, PRIMARY KEY(objective,name));
-      CREATE TABLE IF NOT EXISTS inbox(ref TEXT PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), key TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL, recommendation TEXT NOT NULL, answer TEXT, resolution TEXT, blocks TEXT NOT NULL DEFAULT '[]', UNIQUE(objective,key));
+      CREATE TABLE IF NOT EXISTS inbox(ref TEXT PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), key TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL, recommendation TEXT NOT NULL, answer TEXT, resolution TEXT, blocks TEXT NOT NULL DEFAULT '[]', details TEXT NOT NULL DEFAULT '{}', UNIQUE(objective,key));
+      CREATE TABLE IF NOT EXISTS blocker_observations(objective TEXT NOT NULL REFERENCES objectives(id), cause TEXT NOT NULL, practice TEXT NOT NULL, PRIMARY KEY(objective,cause));
+      CREATE TABLE IF NOT EXISTS measured_practices(cause TEXT NOT NULL, playbook TEXT NOT NULL, proposal TEXT UNIQUE NOT NULL REFERENCES inbox(ref), adoptedThrough INTEGER, fixCommit TEXT, PRIMARY KEY(cause,playbook));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
-		const hasScope = () =>
+		const hasSamples = () =>
 			this.db
-				.query("SELECT 1 FROM pragma_table_info('inbox') WHERE name='blocks'")
+				.query(
+					"SELECT 1 FROM sqlite_schema WHERE name='learning_runs' AND type='table'",
+				)
 				.get();
-		if (!hasScope())
+		if (!hasSamples())
 			this.db
 				.transaction(() => {
-					if (!hasScope())
-						this.db.exec(
-							"ALTER TABLE inbox ADD COLUMN blocks TEXT NOT NULL DEFAULT '[]'",
-						);
+					if (hasSamples()) return;
+					this.db.exec(`CREATE TABLE learning_runs(seq INTEGER PRIMARY KEY, objective TEXT UNIQUE NOT NULL REFERENCES objectives(id), playbook TEXT);
+                INSERT INTO learning_runs(objective,playbook)
+                SELECT o.id,json_extract(p.data,'$.playbook') FROM objectives o LEFT JOIN plans p ON p.objective=o.id
+                WHERE o.base IS NOT NULL AND o.status!='ready' ORDER BY o.rowid;`);
 				})
 				.immediate();
+		for (const [name, initial] of [
+			["blocks", "[]"],
+			["details", "{}"],
+		]) {
+			const exists = () =>
+				this.db
+					.query("SELECT 1 FROM pragma_table_info('inbox') WHERE name=?")
+					.get(name);
+			if (!exists())
+				this.db
+					.transaction(() => {
+						if (!exists())
+							this.db.exec(
+								`ALTER TABLE inbox ADD COLUMN ${name} TEXT NOT NULL DEFAULT '${initial}'`,
+							);
+					})
+					.immediate();
+		}
 	}
 	close() {
 		this.db.close();
@@ -180,6 +205,35 @@ export class Kiros {
 				.all(row.id),
 		};
 	}
+	private observeBlocker(
+		id: string,
+		p: Record<string, unknown>,
+		critical: boolean,
+	) {
+		if (
+			p.cause === undefined ||
+			critical ||
+			(p.category !== "setup" && p.category !== "workflow")
+		)
+			return;
+		observeCause(this.db, id, p.cause, p.practice);
+		this.suggest(id);
+	}
+	private suggest(id: string) {
+		suggestPractices(
+			this.db,
+			id,
+			(text, evidence) =>
+				submitEntry(
+					this.db,
+					this.root,
+					join(this.state, "core.sqlite3"),
+					id,
+					"improvement",
+					{ text, evidence },
+				).ref,
+		);
+	}
 	private start(id: unknown) {
 		// Persist the intended base before creating a worktree so a retry can recover it.
 		this.db
@@ -209,6 +263,9 @@ export class Kiros {
 							],
 						}
 					: config.practices;
+				this.db
+					.query("INSERT OR IGNORE INTO learning_runs(objective) VALUES(?)")
+					.run(row.id);
 				const branch = git(this.root, "branch", "--show-current").trim();
 				this.db
 					.query("UPDATE objectives SET base=?,branch=?,practices=? WHERE id=?")
@@ -411,9 +468,15 @@ export class Kiros {
 					.transaction(() => {
 						const row = this.objective(p.id);
 						if (!row.workspace) throw Error("Start this objective first.");
-						if (method === "objective.plan")
+						if (method === "objective.plan") {
 							revisePlan(this.db, row.id, p, row.status === "ready");
-						else
+							this.db
+								.query(
+									"UPDATE learning_runs SET playbook=? WHERE objective=? AND playbook IS NULL",
+								)
+								.run(readPlan(this.db, row.id)?.playbook ?? null, row.id);
+							this.suggest(row.id);
+						} else
 							updateStep(
 								this.db,
 								row.id,
@@ -585,7 +648,7 @@ export class Kiros {
 				return this.db
 					.transaction(() => {
 						const row = this.objective(p.id);
-						return submitEntry(
+						const item = submitEntry(
 							this.db,
 							this.root,
 							join(this.state, "core.sqlite3"),
@@ -593,8 +656,15 @@ export class Kiros {
 							method === "decision.ask" ? "decision" : "improvement",
 							p,
 						);
+						if (method === "decision.ask")
+							this.observeBlocker(row.id, p, item.priority === "critical");
+						return item;
 					})
 					.immediate();
+			case "improvement.metrics":
+				return this.db.transaction(() => metrics(this.db, this.root))();
+			case "decision.renew":
+				return this.db.transaction(() => renewDecision(this.db, p)).immediate();
 			case "inbox.resolve":
 				return this.db
 					.transaction(() =>
@@ -603,6 +673,7 @@ export class Kiros {
 							this.root,
 							required(p.ref, "reference"),
 							required(p.answer, "answer"),
+							p,
 						),
 					)
 					.immediate();
@@ -616,6 +687,8 @@ export class Kiros {
 								? "context"
 								: required(p.kind ?? "comment", "kind");
 						const text = required(p.text, "note");
+						if (kind === "friction")
+							this.observeBlocker(row.id, p, p.priority === "critical");
 						if (
 							(p.notify ?? method === "objective.note") === true ||
 							p.priority === "critical"

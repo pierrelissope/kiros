@@ -516,7 +516,9 @@ test("pre-plan decisions remain objective-wide when an existing clone is upgrade
 		}) as { ref: string };
 		const db = new Database(join(root, ".git", "kiros-core", "core.sqlite3"));
 		try {
-			db.exec("ALTER TABLE inbox DROP COLUMN blocks; DROP TABLE plans");
+			db.exec(
+				"ALTER TABLE inbox DROP COLUMN blocks; ALTER TABLE inbox DROP COLUMN details; DROP TABLE plans; DROP TABLE learning_runs",
+			);
 		} finally {
 			db.close();
 		}
@@ -575,3 +577,244 @@ test("resolving one scoped decision preserves other blockers on the same step", 
 		f.close();
 	}
 });
+
+test("worker questions replay across clients and stale or rejected decisions never release the step", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("decisions"),
+			id = "backend";
+		api("objective.add", { id, intent: "Pick the export format" });
+		const started = api("objective.start", { id }) as { workspace: string };
+		const worker = f.connect(started.workspace);
+		api("objective.plan", {
+			id,
+			playbook: "feature",
+			steps: [{ id: "export", title: "Export" }],
+		});
+		const ask = {
+			id,
+			text: "Which export format?",
+			category: "product",
+			priority: "routine",
+			owner: "product lead",
+			options: ["CSV", "JSON"],
+			recommendation: "CSV",
+			evidence: "Both clients supported",
+			blocks: ["export"],
+		};
+		const cli = (...args: string[]) =>
+			Bun.spawnSync(
+				[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), ...args],
+				{
+					cwd: root,
+					env: { ...process.env, KIROS_HOME: join(f.temp, "catalog") },
+				},
+			);
+		const submitted = cli(
+			"ask",
+			id,
+			"product",
+			"routine",
+			ask.text,
+			ask.evidence,
+			"CSV",
+			"--owner",
+			ask.owner,
+			"--option",
+			"CSV",
+			"--option",
+			"JSON",
+			"--blocks",
+			"export",
+		);
+		expect(submitted.exitCode).toBe(0);
+		const ref = submitted.stdout.toString().split(" ")[0];
+		expect(worker("decision.ask", ask)).toMatchObject({
+			ref,
+			options: ask.options,
+			owner: ask.owner,
+			answer: null,
+		});
+		expect(api("inbox.list", { scope: "all" })).toMatchObject({
+			items: [{ ref }],
+		});
+		expect(() => api("inbox.resolve", { ref, answer: "XML" })).toThrow(
+			"recorded options",
+		);
+		expect(
+			api("inbox.resolve", {
+				ref,
+				outcome: "rejected",
+				answer: "Need legal review",
+			}),
+		).toMatchObject({ answer: null, status: "rejected" });
+		expect(worker("objective.gate", { id, step: "export" })).toMatchObject({
+			open: false,
+		});
+		expect(() => api("inbox.resolve", { ref, answer: "CSV" })).toThrow("Renew");
+		expect(api("decision.renew", { ref, revision: 0 })).toMatchObject({
+			revision: 1,
+			status: "pending",
+		});
+		expect(() => api("inbox.resolve", { ref, answer: "CSV" })).toThrow(
+			"revision",
+		);
+		api("inbox.resolve", { ref, answer: "CSV", revision: 1 });
+		expect(worker("decision.ask", ask)).toMatchObject({
+			ref,
+			status: "answered",
+			answer: "CSV",
+		});
+		const expired = worker("decision.ask", {
+			...ask,
+			key: "timed",
+			expiresAt: "2000-01-01T00:00:00Z",
+		}) as { ref: string };
+		expect(() =>
+			api("inbox.resolve", { ref: expired.ref, answer: "CSV" }),
+		).toThrow("expired");
+		expect(cli("show", id).stdout.toString()).toContain("expired");
+		expect(() => worker("step.start", { id, step: "export" })).toThrow(
+			"blocked",
+		);
+	} finally {
+		f.close();
+	}
+});
+
+test("recurrence counts distinct comparable objectives and only measures runs exposed to the adopted practice", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("factory");
+		function start(id: string, playbook = "feature") {
+			api("objective.add", { id, intent: id });
+			const row = api("objective.start", { id }) as { workspace: string };
+			api("objective.plan", { id, playbook });
+			return row.workspace;
+		}
+		const blocker = {
+			category: "setup",
+			text: "Which fixture should seed exports?",
+			evidence: "Clean setup has no customer",
+			cause: "missing-export-fixture",
+			practice: "Seed an empty customer fixture before running export tests",
+		};
+		start("clean-before");
+		start("first");
+		start("second");
+		start("unrelated", "investigation");
+		api("decision.ask", { id: "first", ...blocker });
+		api("decision.ask", { id: "first", ...blocker, key: "different-attempt" });
+		api("decision.ask", { id: "unrelated", ...blocker });
+		for (const id of ["first", "second"])
+			api("decision.ask", {
+				...blocker,
+				id,
+				category: "approval",
+				cause: "mandatory",
+				priority: "routine",
+				recommendation: "proceed",
+			});
+		expect(api("improvement.metrics")).toEqual([]);
+		const second = {
+			id: "second",
+			...blocker,
+			text: "How should I create the missing fixture?",
+		};
+		api("decision.ask", second);
+		api("decision.ask", second);
+		const observed = api("improvement.metrics") as { proposal: string }[];
+		expect(observed).toMatchObject([
+			{
+				cause: blocker.cause,
+				before: { eligible: 3, affected: ["first", "second"], rate: 2 / 3 },
+				after: { eligible: 0, rate: null },
+			},
+		]);
+		const ref = observed[0].proposal;
+		const inbox = api("inbox.list") as {
+			items: { ref: string; kind: string; evidence: string }[];
+		};
+		expect(inbox.items.filter((i) => i.kind === "improvement")).toHaveLength(1);
+		expect(inbox.items.find((i) => i.ref === ref)?.evidence).toContain(
+			"kiros show first, kiros show second",
+		);
+		api("inbox.resolve", { ref, answer: "project" });
+		api("inbox.resolve", { ref, answer: "project" });
+		start("clean-after");
+		start("recurs");
+		api("objective.note", {
+			id: "recurs",
+			kind: "friction",
+			notify: false,
+			...blocker,
+		});
+		const alternate = join(f.temp, "other-worktree");
+		git(root, "worktree", "add", "--detach", alternate, "HEAD");
+		const oldConfig = f.connect(alternate);
+		oldConfig("objective.add", { id: "unexposed", intent: "Other branch" });
+		oldConfig("objective.start", { id: "unexposed" });
+		oldConfig("objective.plan", { id: "unexposed", playbook: "feature" });
+		expect(api("improvement.metrics")).toMatchObject([
+			{
+				before: { eligible: 3 },
+				after: { eligible: 2, affected: ["recurs"], rate: 0.5 },
+				adoption: "project",
+			},
+		]);
+		const out = Bun.spawnSync(
+			[
+				process.execPath,
+				resolve(import.meta.dir, "../src/cli.ts"),
+				"improvements",
+			],
+			{ cwd: root },
+		);
+		expect(out.stdout.toString()).toContain("After: 1/2 (50%)");
+	} finally {
+		f.close();
+	}
+}, 15000);
+
+test("an integrated code fix counts only subsequent baseline commits containing it", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("codefix");
+		const cause = {
+			category: "workflow",
+			cause: "missing-fixture",
+			practice: "Ship the test fixture",
+			kind: "friction",
+			text: "Missing fixture",
+			notify: false,
+		};
+		for (const id of ["a", "b"]) {
+			api("objective.add", { id, intent: id });
+			api("objective.start", { id });
+			api("objective.note", { id, ...cause });
+			api("objective.plan", { id, playbook: "bug-fix" });
+		}
+		const [{ proposal }] = api("improvement.metrics") as { proposal: string }[];
+		const other = join(f.temp, "old");
+		git(root, "worktree", "add", "--detach", other, "HEAD");
+		writeFileSync(join(root, "fixture"), "example");
+		git(root, "add", "fixture");
+		git(root, "commit", "-qm", "add fixture");
+		const commit = git(root, "rev-parse", "HEAD").trim();
+		api("inbox.resolve", { ref: proposal, answer: "implemented", commit });
+		for (const [id, checkout] of [
+			["with-fix", root],
+			["without-fix", other],
+		]) {
+			const client = f.connect(checkout);
+			client("objective.add", { id, intent: id });
+			client("objective.start", { id });
+			client("objective.plan", { id, playbook: "bug-fix" });
+		}
+		expect(api("improvement.metrics")).toMatchObject([
+			{ fixCommit: commit, after: { eligible: 1, rate: 0 } },
+		]);
+	} finally {
+		f.close();
+	}
+}, 15000);
