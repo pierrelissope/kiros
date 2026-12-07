@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -203,5 +204,98 @@ test("project setup stays in the repository and API retries preserve the request
 		core.close();
 		rmSync(root, { recursive: true, force: true });
 		rmSync(outside, { recursive: true, force: true });
+	}
+});
+
+test("local memory stays outside Git and follows each objective into verification", () => {
+	const root = fixture();
+	const core = new Kiros(root);
+	const api = (method: string, params = {}) => core.call({ method, params });
+	const guide = ".kiros/guides/check";
+	const practices = {
+		delivery: "report",
+		checks: [`test "$(cat ${guide})" = first`],
+		instructions: "",
+	};
+	const start = (id: string) => {
+		api("objective.add", { id, intent: "Inspect" });
+		return api("objective.start", { id }) as {
+			workspace: string;
+			memory: string;
+		};
+	};
+	try {
+		api("project.configure", { practices, storage: "local" });
+		mkdirSync(join(root, ".kiros/guides"));
+		writeFileSync(join(root, guide), "first");
+		git(root, "add", "-A");
+		expect(git(root, "status", "--porcelain")).toBe("");
+		const first = start("first");
+		expect(first.memory).toBe(".kiros/README.md");
+		expect(readFileSync(join(first.workspace, guide), "utf8")).toBe("first");
+		writeFileSync(join(root, guide), "second");
+		expect(readFileSync(join(start("second").workspace, guide), "utf8")).toBe(
+			"second",
+		);
+		writeFileSync(join(first.workspace, guide), "work in progress");
+		api("project.configure", { practices, storage: "git" });
+		api("objective.start", { id: "first" });
+		expect(readFileSync(join(first.workspace, guide), "utf8")).toBe(
+			"work in progress",
+		);
+		git(first.workspace, "add", "-A");
+		expect(git(first.workspace, "status", "--porcelain")).toBe("");
+		api("objective.finish", { id: "first", body: "Checked the local guide" });
+		expect(api("result.get", { id: "first" })).toMatchObject({
+			patch: "",
+			checks: [{ passed: true }],
+		});
+		git(first.workspace, "add", "-f", guide);
+		git(first.workspace, "commit", "-qm", "Forced local guide into history");
+		expect(() =>
+			api("objective.finish", { id: "first", body: "Review" }),
+		).toThrow("local .kiros");
+	} finally {
+		core.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("storage changes preserve ignore rules and require an untracked directory", () => {
+	const root = fixture();
+	const core = new Kiros(root);
+	const practices = { delivery: "report", checks: [], instructions: "" };
+	const configure = (storage?: string) =>
+		core.call({ method: "project.configure", params: { practices, storage } });
+	try {
+		configure();
+		const rules = join(root, ".kiros/.gitignore");
+		writeFileSync(rules, "scratch\n");
+		git(root, "add", ".kiros");
+		expect(() => configure("local")).toThrow("Git tracks");
+		git(root, "commit", "-qm", "Share config");
+		git(root, "rm", "-r", "--cached", "--", ".kiros");
+		expect(() => configure("local")).toThrow("Git tracks");
+		git(root, "commit", "-qm", "Stop tracking config");
+		configure("local");
+		expect(configure()).toMatchObject({ storage: "local" });
+		symlinkSync("../value", join(root, ".kiros/link"));
+		core.call({
+			method: "objective.add",
+			params: { id: "retry", intent: "Inspect" },
+		});
+		expect(() =>
+			core.call({ method: "objective.start", params: { id: "retry" } }),
+		).toThrow("regular files");
+		rmSync(join(root, ".kiros/link"));
+		expect(
+			core.call({ method: "objective.start", params: { id: "retry" } }),
+		).toMatchObject({ memory: ".kiros/README.md" });
+		expect(configure("git")).toMatchObject({ storage: "git" });
+		expect(readFileSync(rules, "utf8")).toBe("scratch\n");
+		expect(git(root, "status", "--porcelain")).toContain(".kiros/");
+	} finally {
+		core.close();
+		rmSync(root, { recursive: true, force: true });
 	}
 });

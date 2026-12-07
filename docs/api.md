@@ -11,11 +11,11 @@ For a frontend, run `kiros serve`. Have your backend send the same JSON via `POS
 
 | Method | Parameters (optional in brackets) | What it does |
 | --- | --- | --- |
-| `project.inspect` | — | Read current or suggested practices |
-| `project.configure` | practices, [previous] | Save practices and initialize a missing memory index. Returns its path in `memory`. Pass the previous practices when updating. |
+| `project.inspect` | — | Read current or suggested practices and the storage mode (`git` or `local`) |
+| `project.configure` | practices, [previous], [storage] | Select `git` or `local`. Omitting `storage` preserves the current mode. Save practices and initialize a missing memory index. Returns its path in `memory`. Pass the previous practices when updating. |
 | `objective.add` | intent, [delivery], [id], [source], [waitsFor] | Queue work. Reuse an ID for retries. |
 | `objective.list` | — | Read the queue |
-| `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent at `base`) |
+| `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
 | `objective.start` | id | Get a separate checkout and its practices |
 | `objective.finish` | id, body, [delivery], [checks] | Check the committed work and save the Markdown review or report |
 | `result.get` | id, [number] | Read a saved result, check output and patch |

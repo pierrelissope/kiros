@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { copyConfig, localConfig } from "./local-config";
 import { git } from "./project";
 
 export function checkout(
@@ -45,20 +46,45 @@ export function checkout(
 				"Existing objective checkout differs from the reserved baseline.",
 			);
 	} else git(root, "worktree", "add", "--detach", dir, base);
+	const config = localConfig(state, id);
+	if (existsSync(config) && !existsSync(join(dir, ".kiros")))
+		copyConfig(config, join(dir, ".kiros"));
 	return dir;
 }
 
-export function snapshot(dir: string, base: string, checks: string[]) {
+export function snapshot(
+	dir: string,
+	base: string,
+	checks: string[],
+	config: string,
+) {
 	if (git(dir, "status", "--porcelain").trim())
 		throw Error(
 			"Commit the intended changes in the objective checkout before finishing.",
 		);
 	const head = git(dir, "rev-parse", "HEAD").trim();
 	git(dir, "merge-base", "--is-ancestor", base, head);
+	const local = existsSync(config);
+	if (
+		local &&
+		git(
+			dir,
+			"rev-list",
+			"--full-history",
+			"-1",
+			`${base}..${head}`,
+			"--",
+			".kiros",
+		)
+	)
+		throw Error(
+			"The objective history contains a commit with local .kiros files.",
+		);
 	const temp = mkdtempSync(join(tmpdir(), "kiros-check-"));
 	const path = join(temp, "checkout");
 	try {
 		git(dir, "worktree", "add", "--detach", path, head);
+		if (local) copyConfig(config, join(path, ".kiros"));
 		const home = join(temp, "home");
 		mkdirSync(home);
 		const env = { PATH: process.env.PATH, LANG: "C", HOME: home, TMPDIR: temp };
