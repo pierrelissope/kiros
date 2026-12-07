@@ -137,13 +137,20 @@ async function setup(core: Kiros) {
 			`Delivery: ${delivery}\nChecks: ${checks.join(", ") || "none"}\nPractices: ${instructions}\nAutomatic routine decisions: ${autoDecide.join(", ") || "none"}`,
 		);
 		if (
-			(await ask("Save .kiros/factory.json? (y/n)", "y")).toLowerCase() === "y"
+			(
+				await ask(
+					"Save project practices and initialize .kiros/README.md if missing? (y/n)",
+					"y",
+				)
+			).toLowerCase() === "y"
 		) {
 			core.call({
 				method: "project.configure",
 				params: { practices: proposed, previous: practices },
 			});
-			console.log("Ready. Ask your agent to use Kiros in this repository.");
+			console.log(
+				"Commit .kiros/factory.json, .kiros/README.md and the guides it links to share them with objectives.",
+			);
 		}
 	} finally {
 		input.close();
@@ -547,6 +554,7 @@ Connect with kiros open ${id}`);
 				delivery: string;
 				status: string;
 				workspace: string | null;
+				memory: string | null;
 				practices: Practices | null;
 				gate: { reasons: string[] };
 				phase: string;
@@ -599,6 +607,7 @@ Delivery: ${row.delivery}${row.deliveryFlexible ? " (agent may adapt)" : ""}`);
 				console.log(`Owner: ${row.owner.runtime} · ${row.owner.address ?? "launch pending"}
 Checkpoint: ${row.owner.checkpoint || "initial session"}`);
 			if (row.workspace) console.log(`Checkout: ${row.workspace}`);
+			if (row.memory) console.log(`Project memory: ${row.memory}`);
 			if (row.practices)
 				console.log(`Practices: ${row.practices.instructions}
 Checks: ${row.practices.checks.join(", ") || "none"}`);

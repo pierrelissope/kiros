@@ -21,7 +21,7 @@ Open your agent in **your project's repository** and ask:
 
 > Set up Kiros here. Walk me through the choices.
 
-Choose the checks you already run, which routine decisions the agent may make and your usual delivery. Commit the resulting `.kiros/factory.json` to share those practices. You can also answer the same setup questions in a terminal with `kiros setup`.
+Choose the checks you already run, which routine decisions the agent may make and your usual delivery. Setup also creates `.kiros/README.md`. Ask the agent “How do I test a feature from a fresh checkout here? Try the local workflow and add the useful links to the index.” Commit the practices, index and linked guides to share them with new objectives. You can also answer the same setup questions in a terminal with `kiros setup`.
 
 Use `kiros --help` to see the available terminal commands.
 

@@ -393,7 +393,7 @@ export function resolveEntry(
 			const additions = current.practices.guidance ?? [];
 			if (!additions.includes(entry.text))
 				configure(
-					primary,
+					current,
 					{ ...current.practices, guidance: [...additions, entry.text] },
 					current.practices,
 				);
