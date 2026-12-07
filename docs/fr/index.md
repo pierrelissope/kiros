@@ -1,6 +1,8 @@
 # Documentation de Kiros
 
-Kiros fournit une API locale à tes agents pour partager une file d’objectifs, travailler dans des copies Git séparées et livrer des résultats que tu peux relire. Ton dépôt définit les vérifications et les playbooks de ta software factory.
+Kiros est la brique open source sur laquelle tu peux construire ta **software factory**. Tu choisis l’agent, les playbooks et les vérifications de ton projet. Kiros fournit l’API locale qui relie la demande au résultat que tu vas relire.
+
+Supposons que tu demandes à ton agent de corriger un export qui plante sur une liste vide et d’ouvrir une PR. Kiros met l’objectif en file et prépare une copie Git séparée. L’agent y applique le correctif selon tes pratiques. Kiros exécute tes vérifications sur le commit livré. Dans la description de la PR, tu retrouves la cause du problème, le changement et les résultats des contrôles.
 
 ## Démarrer dans un projet
 

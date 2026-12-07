@@ -1,6 +1,8 @@
 # Kiros documentation
 
-Kiros gives coding agents a shared local API for an objective queue, Git worktrees and reviewable deliveries. Your repository defines the checks and playbooks that make up your software factory.
+Kiros is the open-source building block for **your software factory**. You choose the agent, playbooks and checks for your project. Kiros provides the local API that connects a request to the result you review.
+
+Suppose you ask your agent to fix an export that crashes on an empty list and open a PR. Kiros queues the objective and prepares a separate Git checkout. The agent makes the fix there using your project’s practices. Kiros runs your checks against the commit. The PR description explains what went wrong, what changed and which checks passed.
 
 ## Start with a project
 
