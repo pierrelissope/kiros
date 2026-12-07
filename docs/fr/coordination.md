@@ -25,7 +25,7 @@ Fais le passage de relais depuis un terminal distinct, après avoir arrêté les
 
 ## Lire le plan d’un coup d’œil
 
-Pendant le cadrage, `kiros show ID` affiche `framing` et le playbook dès que l’agent l’a choisi. L’agent publie ensuite les étapes propres à la demande. Pour un backend de back-office, tu pourrais voir ceci pendant l’exécution.
+Pendant le cadrage, `kiros show ID` affiche `framing` et le playbook dès que l’agent l’a choisi. L’agent publie un titre court avec les premières étapes. La file affiche ce titre avec la progression. Ouvre l’objectif pour retrouver la demande complète. Pour un backend de back-office, tu pourrais voir ceci pendant l’exécution.
 
 ```text
 Playbook: feature · 1/4 steps

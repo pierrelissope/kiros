@@ -8,7 +8,12 @@ type Step = {
 	started: boolean;
 	evidence: string | null;
 };
-type Plan = { revision: number; playbook: string; steps: Step[] };
+type Plan = {
+	revision: number;
+	playbook: string;
+	title?: string;
+	steps: Step[];
+};
 type Decision = { ref: string; blocks: string[] };
 type State = "done" | "blocked" | "waiting" | "running" | "ready";
 type VisibleStep = Step & {
@@ -108,6 +113,10 @@ export function revisePlan(
 ) {
 	const old = readPlan(db, id);
 	const playbook = required(p.playbook ?? old?.playbook, "playbook");
+	const title =
+		p.title === undefined ? old?.title : required(p.title, "objective title");
+	if (title && /[\r\n\u2028\u2029]/u.test(title))
+		throw Error("Use one line for the objective title.");
 	let steps = old?.steps ?? [];
 	if (p.steps !== undefined) {
 		if (!Array.isArray(p.steps)) throw Error("Expected an array of steps.");
@@ -147,15 +156,18 @@ export function revisePlan(
 			throw Error("Keep started steps and steps referenced by decisions.");
 		visibleSteps(steps, []);
 	}
+	if (!old?.title && title && !steps.length)
+		throw Error("Publish the objective title with the first steps.");
 	if (
 		old?.playbook === playbook &&
+		old.title === title &&
 		JSON.stringify(old.steps) === JSON.stringify(steps)
 	)
 		return;
 	if (sealed) throw Error("Objective already delivered.");
 	if ((p.revision ?? 0) !== (old?.revision ?? 0))
 		throw Error("Plan changed. Read the current revision.");
-	save(db, id, { revision: (old?.revision ?? 0) + 1, playbook, steps });
+	save(db, id, { revision: (old?.revision ?? 0) + 1, playbook, title, steps });
 }
 
 export function updateStep(

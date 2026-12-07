@@ -357,6 +357,56 @@ console.log(JSON.stringify(item));
 	}
 });
 
+test("framing names the objective without changing its request or losing its title on revision", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("titles");
+		const id = "exports";
+		const intent =
+			"Fix CSV exports.\r\nKeep the header when the result is empty.";
+		const steps = [{ id: "fix", title: "Keep the CSV header" }];
+		const title = "Preserve empty CSV headers";
+		api("objective.add", { id, intent });
+		expect(api("objective.list")).toMatchObject([
+			{ id, title: "Fix CSV exports.", intent },
+		]);
+		const { workspace } = api("objective.start", { id }) as {
+			workspace: string;
+		};
+		const worker = f.connect(workspace);
+		worker("objective.plan", { id, playbook: "feature" });
+		expect(() => worker("objective.plan", { id, revision: 1, title })).toThrow(
+			"first steps",
+		);
+		expect(() =>
+			worker("objective.plan", { id, revision: 1, steps, title: "two\nlines" }),
+		).toThrow("one line");
+		const framed = { id, revision: 1, steps, title };
+		worker("objective.plan", framed);
+		expect(worker("objective.plan", framed)).toMatchObject({
+			title,
+			intent,
+			plan: { revision: 2 },
+		});
+		expect(() =>
+			api("objective.plan", { id, title: "Other", revision: 1 }),
+		).toThrow("revision");
+		api("objective.plan", {
+			id,
+			revision: 2,
+			steps: [...steps, { id: "test", title: "Test exports" }],
+		});
+		worker("step.start", { id, step: "fix" });
+		worker("step.done", { id, step: "fix", evidence: "Header present" });
+		expect(api("objective.list")).toMatchObject([
+			{ id, title, intent, progress: { done: 1, total: 2 } },
+		]);
+		expect(api("objective.get", { id })).toMatchObject({ title, intent });
+	} finally {
+		f.close();
+	}
+});
+
 test("a scoped decision holds dependent steps while another worker finishes; answering resumes the plan", async () => {
 	const f = fixture();
 	try {
