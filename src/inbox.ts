@@ -3,14 +3,11 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { configure, git, settings } from "./project";
+import { readPlan, stepIds } from "./plan";
+import { configure, git, required, settings } from "./project";
 
-export function required(value: unknown, label: string): string {
-	if (typeof value !== "string" || !value.trim())
-		throw Error(`Missing ${label}.`);
-	return value.trim();
-}
 type Entry = {
+	blocks?: string;
 	ref: string;
 	objective: string;
 	kind: "decision" | "notice" | "improvement";
@@ -58,12 +55,24 @@ function remember(root: string, file: string) {
 	}
 }
 
+export function inboxItem(row: Entry) {
+	return { ...row, blocks: JSON.parse(row.blocks ?? "[]") as string[] };
+}
+export function objectiveEntries(db: Database, id: string) {
+	return db
+		.query<Entry, [string]>(
+			"SELECT * FROM inbox WHERE objective=? ORDER BY rowid",
+		)
+		.all(id)
+		.map(inboxItem);
+}
 export function openEntries(db: Database) {
 	return db
 		.query<Entry, []>(
 			"SELECT * FROM inbox WHERE answer IS NULL ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, rowid",
 		)
-		.all();
+		.all()
+		.map(inboxItem);
 }
 export function sharedInbox() {
 	const index = catalog();
@@ -113,6 +122,9 @@ export function submitEntry(
 	kind: Entry["kind"],
 	p: Params,
 ) {
+	const scope = stepIds(p.blocks === undefined ? [] : p.blocks, "blocks");
+	if (scope.length && kind !== "decision")
+		throw Error("Only decisions can block steps.");
 	const key = required(p.key ?? randomUUID(), "request key");
 	const category = required(p.category ?? kind, "category");
 	const priority = ["authorization", "destructive", "security"].includes(
@@ -142,6 +154,7 @@ export function submitEntry(
 		.get(id, key);
 	if (previous) {
 		if (
+			JSON.stringify(scope) !== (previous.blocks ?? "[]") ||
 			previous.kind !== kind ||
 			previous.priority !== priority ||
 			previous.category !== category ||
@@ -150,7 +163,13 @@ export function submitEntry(
 			previous.recommendation !== recommendation
 		)
 			throw Error("Request key already used for a different item.");
-		return previous;
+		return inboxItem(previous);
+	}
+	if (scope.length) {
+		const steps = readPlan(db, id)?.steps ?? [];
+		for (const target of scope)
+			if (!steps.some((s) => s.id === target && !s.evidence))
+				throw Error(`Unknown or completed step: ${target}`);
 	}
 	// The catalog holds only paths. Each repository remains authoritative for its decisions.
 	const primary = primaryCheckout(root);
@@ -161,8 +180,8 @@ export function submitEntry(
 		recommendation &&
 		settings(primary).practices.autoDecide?.includes(category);
 	const ref = randomUUID();
-	db.query(`INSERT INTO inbox(ref,objective,key,kind,category,priority,text,evidence,recommendation,answer,resolution)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(
+	db.query(`INSERT INTO inbox(ref,objective,key,kind,category,priority,text,evidence,recommendation,answer,resolution,blocks)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(
 		ref,
 		id,
 		key,
@@ -174,8 +193,13 @@ export function submitEntry(
 		recommendation,
 		auto ? recommendation : null,
 		auto ? "policy" : null,
+		JSON.stringify(scope),
 	);
-	return db.query<Entry, [string]>("SELECT * FROM inbox WHERE ref=?").get(ref);
+	return inboxItem(
+		db
+			.query<Entry, [string]>("SELECT * FROM inbox WHERE ref=?")
+			.get(ref) as Entry,
+	);
 }
 
 export function resolveEntry(
@@ -190,7 +214,7 @@ export function resolveEntry(
 	if (!entry) throw Error("Unknown inbox item in this repository.");
 	if (entry.answer !== null && entry.answer !== answer)
 		throw Error("Item was already answered differently.");
-	if (entry.answer !== null) return entry;
+	if (entry.answer !== null) return inboxItem(entry);
 	if (entry.kind === "improvement") {
 		if (!["private", "project", "decline"].includes(answer))
 			throw Error("Choose private, project or decline.");
@@ -211,5 +235,5 @@ export function resolveEntry(
 		answer,
 		ref,
 	);
-	return { ...entry, answer, resolution: "human" };
+	return inboxItem({ ...entry, answer, resolution: "human" });
 }

@@ -39,15 +39,20 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Launch or find the owner terminal. Runtime is codex or claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Use the current owner token as from. Save the checkpoint and switch sessions. |
+| `objective.plan` | id, [playbook], [steps], [revision] | Record a playbook before the first steps, or replace the step definitions. |
+| `step.start` | id, step | Start a ready step. Multiple independent steps can run. |
+| `step.done` | id, step, evidence | Complete a running step with evidence. |
 | `objective.dependencies` | id, waitsFor | Replace prerequisites before admission. |
-| `objective.gate` | id | Read open, reasons, waitsFor and proofs. |
+| `objective.gate` | id, [step] | Read open, reasons, waitsFor and proofs. |
 | `objective.signal` | id, name, evidence | Record an immutable named milestone. |
 | `objective.context` | id, text, [notify], [priority], [key] | Add context for all workers. |
 | `worker.attach` | id, name, provider, address | Register a terminal, URL or provider-specific reference. |
 | `worker.detach` | id, name | Remove the worker link. |
-| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation] | Open a decision or record a permitted routine recommendation. Noncritical questions require evidence. |
+| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks] | Open a decision or record a permitted routine recommendation. Noncritical questions require evidence. |
 | `improvement.propose` | id, text, [key], [evidence] | Submit a practice to the inbox. |
 | `inbox.list` | [scope] | Return pending items and unavailable repositories. Use all to span local repositories. |
 | `inbox.resolve` | ref, answer | Record the human reply in the source repository. |
 
 In `waitsFor`, use an ID for a verified result, or an object such as `{"id":"api","when":"integrated"}`. For a milestone use `"when":"signal:contract"`. Priorities are `routine`, `normal` and `critical`. Reuse the same `key` to retry an inbox submission. Socket clients are trusted and can read the local cross-repository inbox. [Coordinate an objective](coordination.md)
+
+Each step has a stable ID, a title and optional prerequisites, e.g. `{"id":"tests","title":"Test permissions","after":["routes"]}`. Pass the current plan `revision` and the complete list when revising steps. `objective.get` returns `phase` and `plan` with each step’s state, decisions and evidence. In `decision.ask`, `blocks:["routes"]` holds that step and its dependents. Omit `blocks` to hold the whole objective. Answering clears only that decision.

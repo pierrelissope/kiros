@@ -30,15 +30,20 @@ La publication exige des vérifications réussies, une origine GitHub, le droit 
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Lance ou retrouve le terminal principal. Runtime vaut codex ou claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Passe le token du propriétaire actuel dans from. Enregistre la synthèse et change de session. |
+| `objective.plan` | id, [playbook], [steps], [revision] | Enregistre le playbook dès son choix ou révise la liste des étapes. |
+| `step.start` | id, step | Démarre une étape disponible. Plusieurs étapes indépendantes peuvent avancer ensemble. |
+| `step.done` | id, step, evidence | Termine une étape en cours avec sa preuve. |
 | `objective.dependencies` | id, waitsFor | Remplace les prérequis avant le démarrage. |
-| `objective.gate` | id | Renvoie open, reasons, waitsFor et proofs. |
+| `objective.gate` | id, [step] | Renvoie open, reasons, waitsFor et proofs. |
 | `objective.signal` | id, name, evidence | Enregistre un jalon nommé et sa preuve. |
 | `objective.context` | id, text, [notify], [priority], [key] | Ajoute du contexte pour les workers. |
 | `worker.attach` | id, name, provider, address | Relie un terminal, une URL ou une référence personnalisée. |
 | `worker.detach` | id, name | Retire le lien vers le worker. |
-| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation] | Ouvre une décision ou enregistre une recommandation de routine autorisée. Une question non critique exige la trace des recherches. |
+| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks] | Ouvre une décision ou enregistre une recommandation de routine autorisée. Une question non critique exige la trace des recherches. |
 | `improvement.propose` | id, text, [key], [evidence] | Soumet une pratique dans l’inbox. |
 | `inbox.list` | [scope] | Liste les éléments ouverts et les dépôts inaccessibles. all agrège les dépôts locaux. |
 | `inbox.resolve` | ref, answer | Enregistre la réponse humaine dans le dépôt source. |
 
 Dans `waitsFor`, utilise un ID pour attendre un résultat vérifié, ou un objet `{"id":"api","when":"integrated"}`. Un jalon utilise `"when":"signal:contrat"`. Les priorités sont `routine`, `normal` et `critical`. Réutilise la même `key` pour réessayer un envoi dans l’inbox. Les clients du socket sont de confiance et peuvent consulter l’inbox locale multi-dépôts. [Piloter un objectif](coordination.md)
+
+Chaque étape a un identifiant stable, un titre et des prérequis facultatifs, par exemple `{"id":"tests","title":"Tester les permissions","after":["routes"]}`. Pour réviser le plan, passe sa `revision` courante et la liste complète. `objective.get` renvoie `phase` et `plan`, avec état, décisions et preuve de chaque étape. Dans `decision.ask`, `blocks:["routes"]` vise cette étape et ses dépendants. Omettre `blocks` suspend tout l’objectif. La réponse lève uniquement la décision correspondante.

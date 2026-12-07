@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import {
 	mkdirSync,
@@ -342,6 +343,233 @@ console.log(JSON.stringify(item));
 		});
 		expect(api("objective.get", { id })).toMatchObject({
 			owner: { address: "t2", checkpoint: handoff.checkpoint },
+		});
+	} finally {
+		f.close();
+	}
+});
+
+test("a scoped decision holds dependent steps while another worker finishes; answering resumes the plan", async () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("backend"),
+			id = "office";
+		api("objective.add", {
+			id,
+			intent: "Build back-office routes",
+			delivery: "report",
+		});
+		const { workspace } = api("objective.start", { id }) as {
+			workspace: string;
+		};
+		const other = f.connect(workspace);
+		expect(api("objective.plan", { id, playbook: "feature" })).toMatchObject({
+			phase: "framing",
+			plan: { revision: 1, playbook: "feature" },
+		});
+		const steps = [
+			{ id: "routes", title: "Implement protected routes" },
+			{ id: "types", title: "Generate API types" },
+			{ id: "tests", title: "Test routes", after: ["routes", "types"] },
+		];
+		const plan = { id, steps, revision: 1 };
+		expect(other("objective.plan", plan)).toMatchObject({
+			phase: "executing",
+			plan: {
+				revision: 2,
+				steps: [{ state: "ready" }, { state: "ready" }, { state: "waiting" }],
+			},
+		});
+		other("objective.plan", plan);
+		expect(() =>
+			api("objective.plan", {
+				...plan,
+				steps: [...steps, { id: "docs", title: "Write docs" }],
+			}),
+		).toThrow("revision");
+		expect(() =>
+			api("objective.plan", {
+				id,
+				revision: 2,
+				steps: [{ ...steps[0], after: ["tests"] }, ...steps.slice(1)],
+			}),
+		).toThrow("cycle");
+		api("step.start", { id, step: "routes" });
+		other("step.start", { id, step: "types" });
+		expect(api("objective.get", { id })).toMatchObject({
+			plan: {
+				steps: [
+					{ state: "running" },
+					{ state: "running" },
+					{ state: "waiting" },
+				],
+			},
+		});
+		const ask = {
+			id,
+			key: "permission",
+			priority: "critical",
+			text: "Which roles may export?",
+			blocks: ["routes"],
+		};
+		const { ref } = api("decision.ask", ask) as { ref: string };
+		expect(other("decision.ask", ask)).toMatchObject({
+			ref,
+			blocks: ["routes"],
+		});
+		expect(() => api("decision.ask", { ...ask, blocks: ["types"] })).toThrow(
+			"different item",
+		);
+		expect(() =>
+			api("decision.ask", { ...ask, key: "typo", blocks: ["unknown"] }),
+		).toThrow("Unknown");
+		expect(api("objective.get", { id })).toMatchObject({
+			phase: "executing",
+			gate: { open: true },
+			plan: {
+				steps: [
+					{ state: "blocked", decisions: [ref] },
+					{ state: "running", decisions: [] },
+					{ state: "blocked", decisions: [ref] },
+				],
+			},
+		});
+		expect(() =>
+			api("step.done", { id, step: "routes", evidence: "Premature" }),
+		).toThrow("blocked");
+		expect(() => api("objective.finish", { id, body: "Incomplete" })).toThrow(
+			"Complete the plan",
+		);
+		const cli = (...args: string[]) =>
+			Bun.spawnSync(
+				[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), ...args],
+				{ cwd: root },
+			);
+		expect(cli("show", id).stdout.toString()).toContain("[blocked] routes");
+		other("step.done", {
+			id,
+			step: "types",
+			evidence: "Generated schema validates",
+		});
+		expect(cli("list").stdout.toString()).toContain("waiting · 1/3 steps");
+		const waiting = Bun.spawn(
+			[
+				process.execPath,
+				resolve(import.meta.dir, "../src/cli.ts"),
+				"wait",
+				id,
+				"routes",
+			],
+			{ cwd: root, stdout: "pipe", stderr: "pipe" },
+		);
+		try {
+			await Bun.sleep(200);
+			expect(waiting.exitCode).toBeNull();
+			other("inbox.resolve", { ref, answer: "Admin only" });
+			expect(await waiting.exited).toBe(0);
+		} finally {
+			waiting.kill();
+		}
+		expect(other("objective.get", { id })).toMatchObject({
+			phase: "executing",
+			plan: {
+				steps: [{ state: "running" }, { state: "done" }, { state: "waiting" }],
+			},
+		});
+		api("step.done", { id, step: "routes", evidence: "Permissions covered" });
+		expect(() =>
+			api("objective.plan", { id, revision: 2, steps: steps.slice(1) }),
+		).toThrow("Keep started steps");
+		const revised = steps.map((s) =>
+			s.id === "tests" ? { ...s, title: "Verify admin policy" } : s,
+		);
+		api("objective.plan", { id, revision: 2, steps: revised });
+		const global = api("decision.ask", {
+			id,
+			text: "Pause all work?",
+			priority: "critical",
+		}) as { ref: string };
+		expect(() => other("step.start", { id, step: "tests" })).toThrow("blocked");
+		api("inbox.resolve", { ref: global.ref, answer: "Proceed" });
+		expect(cli("step", id, "tests").exitCode).toBe(0);
+		expect(cli("done", id, "tests", "Suite passed").exitCode).toBe(0);
+		other("objective.finish", { id, body: "Reviewed API" });
+		expect(
+			other("step.done", { id, step: "tests", evidence: "Suite passed" }),
+		).toMatchObject({ phase: "ready", plan: { done: 3 } });
+	} finally {
+		f.close();
+	}
+}, 15000);
+
+test("pre-plan decisions remain objective-wide when an existing clone is upgraded", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("legacy"),
+			id = "legacy";
+		api("objective.add", { id, intent: "Existing request" });
+		api("objective.start", { id });
+		const { ref } = api("decision.ask", {
+			id,
+			text: "Can we proceed?",
+			priority: "critical",
+		}) as { ref: string };
+		const db = new Database(join(root, ".git", "kiros-core", "core.sqlite3"));
+		try {
+			db.exec("ALTER TABLE inbox DROP COLUMN blocks; DROP TABLE plans");
+		} finally {
+			db.close();
+		}
+		const upgraded = f.connect(root);
+		expect(upgraded("objective.get", { id })).toMatchObject({
+			plan: null,
+			phase: "waiting",
+			inbox: [{ ref, blocks: [] }],
+		});
+		upgraded("inbox.resolve", { ref, answer: "Proceed" });
+		expect(
+			upgraded("objective.finish", { id, body: "Existing review" }),
+		).toMatchObject({ review: "Existing review" });
+	} finally {
+		f.close();
+	}
+});
+
+test("resolving one scoped decision preserves other blockers on the same step", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("two-questions"),
+			id = "backend";
+		api("objective.add", { id, intent: "Backend" });
+		api("objective.start", { id });
+		api("objective.plan", {
+			id,
+			playbook: "feature",
+			steps: [
+				{ id: "routes", title: "Routes" },
+				{ id: "audit", title: "Audit log" },
+			],
+		});
+		const one = api("decision.ask", {
+			id,
+			text: "Which role?",
+			blocks: ["routes"],
+			priority: "critical",
+		}) as { ref: string };
+		const two = api("decision.ask", {
+			id,
+			text: "Which permissions?",
+			blocks: ["routes", "audit"],
+			priority: "critical",
+		}) as { ref: string };
+		api("inbox.resolve", { ref: two.ref, answer: "Read-only" });
+		expect(api("objective.gate", { id, step: "routes" })).toMatchObject({
+			open: false,
+			step: { decisions: [one.ref] },
+		});
+		expect(api("objective.gate", { id, step: "audit" })).toMatchObject({
+			open: true,
+			step: { state: "ready" },
 		});
 	} finally {
 		f.close();

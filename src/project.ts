@@ -151,3 +151,9 @@ export function configure(cwd: string, value: unknown, previous?: unknown) {
 	}
 	return settings(cwd);
 }
+
+export function required(value: unknown, label: string): string {
+	if (typeof value !== "string" || !value.trim())
+		throw Error(`Missing ${label}.`);
+	return value.trim();
+}

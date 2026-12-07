@@ -7,6 +7,7 @@ import { createInterface } from "node:readline/promises";
 import skill from "../skills/kiros/SKILL.md" with { type: "text" };
 import { Kiros, type Request } from "./core";
 import { sharedInbox } from "./inbox";
+import type { PlanView } from "./plan";
 import type { Practices } from "./project";
 import { markdown, type Review } from "./review";
 import { serve } from "./server";
@@ -20,9 +21,12 @@ const help = `Kiros · a local software factory
   kiros handoff ID RUNTIME "checkpoint"
   kiros start ID                Get the objective checkout and practices
   kiros show ID                 Read state, notes and result versions
-  kiros wait ID                 Wait until the objective can start
+  kiros plan ID FILE            Publish a playbook or revise its steps from JSON
+  kiros step ID STEP            Mark a step in progress
+  kiros done ID STEP "evidence"  Record its verified outcome
+  kiros wait ID [STEP]          Wait until work can proceed
   kiros signal ID NAME "evidence"
-  kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"]
+  kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] ...
   kiros propose ID "practice"
   kiros context ID "text" [--notify]       Add information for its workers
   kiros attach ID NAME PROVIDER ADDRESS
@@ -157,6 +161,8 @@ async function main() {
 			);
 			if (i.evidence !== "Unspecified")
 				console.log(`  Evidence: ${i.evidence}`);
+			if (i.blocks.length)
+				console.log(`  Blocks steps: ${i.blocks.join(", ")}`);
 			if (i.recommendation) console.log(`  Suggested: ${i.recommendation}`);
 		}
 		if (!items.length)
@@ -242,11 +248,24 @@ async function main() {
 				};
 				break;
 			}
+			case "plan": {
+				if (!args[1]) throw Error("Usage: kiros plan ID FILE");
+				const input = JSON.parse(readFileSync(args[1], "utf8"));
+				request = { method: "objective.plan", params: { ...input, id } };
+				break;
+			}
+			case "step":
+			case "done":
+				request = {
+					method: cmd === "step" ? "step.start" : "step.done",
+					params: { id, step: args[1], evidence: args[2] },
+				};
+				break;
 			case "wait": {
 				for (;;) {
 					const gate = core.call({
 						method: "objective.gate",
-						params: { id },
+						params: { id, step: args[1] },
 					}) as { open: boolean; reasons: string[] };
 					if (gate.open) {
 						console.log("Ready to proceed.");
@@ -260,7 +279,16 @@ async function main() {
 			case "detach":
 				request = { method: "worker.detach", params: { id, name: args[1] } };
 				break;
-			case "ask":
+			case "ask": {
+				const rest = args.slice(5);
+				const recommendation =
+					rest[0] && rest[0] !== "--blocks" ? rest.shift() : undefined;
+				const blocks = [];
+				while (rest.length) {
+					if (rest.shift() !== "--blocks" || !rest[0])
+						throw Error("Expected --blocks STEP.");
+					blocks.push(rest.shift());
+				}
 				request = {
 					method: "decision.ask",
 					params: {
@@ -269,10 +297,12 @@ async function main() {
 						priority: args[2],
 						text: args[3],
 						evidence: args[4],
-						recommendation: args[5],
+						recommendation,
+						blocks,
 					},
 				};
 				break;
+			}
 			case "propose":
 				request = {
 					method: "improvement.propose",
@@ -403,13 +433,14 @@ async function main() {
 				id: string;
 				status: string;
 				intent: string;
-				blockedBy: string[];
+				phase: string;
+				progress: { done: number; total: number } | null;
 			}[];
 			console.log(
 				rows
 					.map(
 						(r) =>
-							`${r.id}  ${r.blockedBy.length ? "waiting" : r.status}  ${r.intent}`,
+							`${r.id}  ${r.phase}${r.progress?.total ? ` · ${r.progress.done}/${r.progress.total} steps` : ""}  ${r.intent}`,
 					)
 					.join("\n") || "No objectives yet.",
 			);
@@ -447,6 +478,8 @@ Connect with kiros open ${id}`);
 				workspace: string | null;
 				practices: Practices | null;
 				gate: { reasons: string[] };
+				phase: string;
+				plan: PlanView | null;
 				signals: { name: string; evidence: string }[];
 				owner: {
 					runtime: string;
@@ -467,8 +500,25 @@ Connect with kiros open ${id}`);
 				notes: { kind: string; text: string }[];
 				results: { number: number }[];
 			};
-			console.log(`${row.id}  ${row.status}  ${row.intent}
+			console.log(`${row.id}  ${row.phase}  ${row.intent}
 Delivery: ${row.delivery}${row.deliveryFlexible ? " (agent may adapt)" : ""}`);
+			if (row.plan) {
+				console.log(
+					`Playbook: ${row.plan.playbook} · ${row.plan.done}/${row.plan.steps.length} steps`,
+				);
+				for (const step of row.plan.steps) {
+					const detail = [
+						...step.waitingFor.map((id) => `needs ${id}`),
+						...step.decisions.map((ref) => `decision ${ref}`),
+						step.evidence,
+					]
+						.filter(Boolean)
+						.join(" · ");
+					console.log(
+						`  [${step.state}] ${step.id} · ${step.title}${detail ? ` · ${detail}` : ""}`,
+					);
+				}
+			}
 			if (row.owner)
 				console.log(`Owner: ${row.owner.runtime} · ${row.owner.address ?? "launch pending"}
 Checkpoint: ${row.owner.checkpoint || "initial session"}`);

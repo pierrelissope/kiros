@@ -10,20 +10,22 @@ import {
 } from "./dependencies";
 import { publish } from "./github";
 import {
+	objectiveEntries,
 	openEntries,
 	privateInstructions,
-	required,
 	resolveEntry,
 	sharedInbox,
 	submitEntry,
 } from "./inbox";
 import { launch, owner } from "./owner";
+import { decisions, planView, revisePlan, updateStep } from "./plan";
 import {
 	configure,
 	delivery,
 	git,
 	type Practices,
 	project,
+	required,
 	settings,
 } from "./project";
 import type { Review } from "./review";
@@ -61,12 +63,26 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
+      CREATE TABLE IF NOT EXISTS plans(objective TEXT PRIMARY KEY REFERENCES objectives(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS flexible_deliveries(objective TEXT PRIMARY KEY REFERENCES objectives(id));
       CREATE TABLE IF NOT EXISTS dependencies(objective TEXT NOT NULL REFERENCES objectives(id), prerequisite TEXT NOT NULL REFERENCES objectives(id), condition TEXT NOT NULL, proof TEXT, PRIMARY KEY(objective,prerequisite,condition));
       CREATE TABLE IF NOT EXISTS signals(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL,evidence TEXT NOT NULL,PRIMARY KEY(objective,name));
       CREATE TABLE IF NOT EXISTS workers(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL, provider TEXT NOT NULL, address TEXT NOT NULL, PRIMARY KEY(objective,name));
-      CREATE TABLE IF NOT EXISTS inbox(ref TEXT PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), key TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL, recommendation TEXT NOT NULL, answer TEXT, resolution TEXT, UNIQUE(objective,key));
+      CREATE TABLE IF NOT EXISTS inbox(ref TEXT PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), key TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL, recommendation TEXT NOT NULL, answer TEXT, resolution TEXT, blocks TEXT NOT NULL DEFAULT '[]', UNIQUE(objective,key));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
+		const hasScope = () =>
+			this.db
+				.query("SELECT 1 FROM pragma_table_info('inbox') WHERE name='blocks'")
+				.get();
+		if (!hasScope())
+			this.db
+				.transaction(() => {
+					if (!hasScope())
+						this.db.exec(
+							"ALTER TABLE inbox ADD COLUMN blocks TEXT NOT NULL DEFAULT '[]'",
+						);
+				})
+				.immediate();
 	}
 	close() {
 		this.db.close();
@@ -78,19 +94,19 @@ export class Kiros {
 		if (!row) throw Error("Unknown objective.");
 		return row;
 	}
-	private pending(id: string) {
-		return this.db
-			.query<{ ref: string }, [string]>(
-				"SELECT ref FROM inbox WHERE objective=? AND kind='decision' AND answer IS NULL ORDER BY rowid",
-			)
-			.all(id)
-			.map((r) => r.ref);
-	}
-	private gate(row: Objective, base?: string) {
+	private gate(
+		row: Objective,
+		base?: string,
+		open = decisions(this.db, row.id),
+		plan = planView(this.db, row.id, open),
+	) {
 		const edges = waitsFor(this.db, row.id);
-		const reasons = this.pending(row.id).map(
-			(ref) => `Decision pending: ${ref}`,
-		);
+		const allHeld =
+			plan?.steps.some((s) => s.state === "blocked") &&
+			!plan.steps.some((s) => s.state === "ready" || s.state === "running");
+		const reasons = open
+			.filter((d) => !d.blocks.length || allHeld)
+			.map((d) => `Decision pending: ${d.ref}`);
 		const check =
 			!row.base && edges.length
 				? blockers(this.db, edges, this.root, base ?? "HEAD")
@@ -111,10 +127,27 @@ export class Kiros {
 			throw Error(`Objective blocked: ${gate.reasons.join("; ")}`);
 		return gate;
 	}
+	private progress(row: Objective) {
+		const open = decisions(this.db, row.id);
+		const plan = planView(this.db, row.id, open);
+		const gate = this.gate(row, undefined, open, plan);
+		let phase = row.status;
+		if (!gate.open) phase = "waiting";
+		else if (row.status === "active")
+			phase = plan?.steps.length ? "executing" : "framing";
+		return { gate, phase, plan };
+	}
+	private checkDelivery(row: Objective) {
+		const { gate, plan } = this.progress(row);
+		if (!gate.open)
+			throw Error(`Objective blocked: ${gate.reasons.join("; ")}`);
+		if (plan && (!plan.steps.length || plan.done !== plan.steps.length))
+			throw Error("Complete the plan before delivery.");
+	}
 	private view(row: Objective) {
 		return {
 			...row,
-			gate: this.gate(row),
+			...this.progress(row),
 			owner: owner(this.db, row.id),
 			deliveryFlexible: Boolean(
 				this.db
@@ -131,9 +164,7 @@ export class Kiros {
 					"SELECT name,provider,address FROM workers WHERE objective=? ORDER BY name",
 				)
 				.all(row.id),
-			inbox: this.db
-				.query("SELECT * FROM inbox WHERE objective=? ORDER BY rowid")
-				.all(row.id),
+			inbox: objectiveEntries(this.db, row.id),
 			practices: row.practices
 				? (JSON.parse(row.practices) as Practices)
 				: null,
@@ -217,7 +248,7 @@ export class Kiros {
 		const row = this.objective(id);
 		if (!row.workspace || !row.base || !row.practices)
 			throw Error("Start this objective first.");
-		this.checkGate(row);
+		this.checkDelivery(row);
 		const review = required(body, "review or report Markdown");
 		const selected = delivery(format ?? row.delivery);
 		if (
@@ -247,7 +278,7 @@ export class Kiros {
 		};
 		return this.db
 			.transaction(() => {
-				this.checkGate(row);
+				this.checkDelivery(row);
 				permitted();
 				this.db
 					.query("UPDATE objectives SET delivery=? WHERE id=?")
@@ -373,20 +404,60 @@ export class Kiros {
 						return { id: row.id, name, evidence };
 					})
 					.immediate();
-			case "objective.gate":
-				return this.gate(this.objective(p.id));
+			case "objective.plan":
+			case "step.start":
+			case "step.done":
+				return this.db
+					.transaction(() => {
+						const row = this.objective(p.id);
+						if (!row.workspace) throw Error("Start this objective first.");
+						if (method === "objective.plan")
+							revisePlan(this.db, row.id, p, row.status === "ready");
+						else
+							updateStep(
+								this.db,
+								row.id,
+								required(p.step, "step ID"),
+								method === "step.done"
+									? required(p.evidence, "completion evidence")
+									: null,
+							);
+						return this.view(row);
+					})
+					.immediate();
+			case "objective.gate": {
+				const row = this.objective(p.id);
+				if (p.step === undefined) return this.gate(row);
+				const { gate, plan } = this.progress(row);
+				const step = plan?.steps.find((s) => s.id === p.step);
+				if (!step) throw Error("Unknown step.");
+				const reasons = [
+					...new Set([
+						...step.decisions.map((ref) => `Decision pending: ${ref}`),
+						...step.waitingFor.map((key) => `Waiting for step: ${key}`),
+					]),
+				];
+				return { ...gate, open: reasons.length === 0, reasons, step };
+			}
 			case "objective.list":
 				return this.db
 					.query<Objective, []>("SELECT * FROM objectives ORDER BY rowid")
 					.all()
-					.map((row) => ({
-						id: row.id,
-						intent: row.intent,
-						delivery: row.delivery,
-						status: row.status,
-						source: row.source,
-						blockedBy: this.gate(row).reasons,
-					}));
+					.map((row) => {
+						const { phase, plan, gate } = this.progress(row);
+						return {
+							id: row.id,
+							intent: row.intent,
+							delivery: row.delivery,
+							status: row.status,
+							source: row.source,
+							blockedBy: gate.reasons,
+							phase,
+							progress: plan
+								? { done: plan.done, total: plan.steps.length }
+								: null,
+						};
+					});
 			case "objective.get":
 				return this.view(this.objective(p.id));
 			case "objective.start":
@@ -438,7 +509,7 @@ export class Kiros {
 				const row = this.objective(p.id);
 				if (row.delivery !== "pr")
 					throw Error("This objective was not requested as a PR.");
-				this.checkGate(row);
+				this.checkDelivery(row);
 				const result = this.call({
 					method: "result.get",
 					params: { id: row.id },

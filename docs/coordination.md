@@ -19,6 +19,22 @@ Launching requires Herdr Core (`hc`) and a signed-in CLI for the selected runtim
 
 Hand off from a separate controlling terminal after stopping concurrent edits by helpers and saving a checkpoint. Kiros ends the old owner session and starts the next one in the same checkout. Files, additional context, checkpoint and decisions carry over. Chat history stays with its runtime. To use an already open agent, `kiros start ID` prepares just the checkout.
 
+## See where work stands
+
+During framing, `kiros show ID` shows `framing` and the selected playbook as soon as the owner records it. The owner then publishes steps specific to the task. A back-office objective might look like this during execution.
+
+```text
+Playbook: feature · 1/4 steps
+  [done] contract · Define routes · Schema reviewed
+  [blocked] routes · Implement routes · decision …
+  [running] types · Generate client types
+  [blocked] tests · Test permissions · needs routes · decision …
+```
+
+The role question holds `routes` and its dependent `tests`. The worker generating types can continue. Answering the inbox releases that decision. Tests become available once the routes are done. `kiros list` summarizes progress across objectives. A running session can use `kiros wait ID routes` to wait for this specific step.
+
+The owner can refine the plan as it learns. Completed steps retain their evidence through handoffs.
+
 ## Wait for a prerequisite
 
 | What this objective needs | Append to `kiros add "…"` |

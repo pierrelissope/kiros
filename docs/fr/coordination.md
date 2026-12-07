@@ -19,6 +19,22 @@ Le lancement nécessite Herdr Core (`hc`) et la CLI du runtime choisi, déjà co
 
 Fais le passage de relais depuis un terminal distinct, après avoir arrêté les écritures des sous-agents et enregistré ce qu’il faut reprendre. Kiros termine l’ancienne session principale et lance la suivante dans le même worktree. Les fichiers, le contexte ajouté, la synthèse de reprise et les décisions sont disponibles. L’historique de chat reste dans son runtime. Pour utiliser un agent déjà ouvert, `kiros start ID` prépare uniquement le checkout.
 
+## Lire le plan d’un coup d’œil
+
+Pendant le cadrage, `kiros show ID` affiche `framing` et le playbook dès que l’agent l’a choisi. L’agent publie ensuite les étapes propres à la demande. Pour un backend de back-office, tu pourrais voir ceci pendant l’exécution.
+
+```text
+Playbook: feature · 1/4 steps
+  [done] contrat · Définir les routes · Schéma relu
+  [blocked] routes · Implémenter les routes · decision …
+  [running] types · Générer les types du client
+  [blocked] tests · Tester les permissions · needs routes · decision …
+```
+
+Ici, la question sur les rôles bloque `routes` et, par dépendance, `tests`. Le worker qui génère les types peut continuer. Une réponse dans l’inbox lève le blocage correspondant. Les tests peuvent commencer une fois les routes terminées. `kiros list` affiche le compteur pour chaque objectif. `kiros wait ID routes` permet à une session en cours d’attendre cette étape précise.
+
+L’agent peut préciser le plan au fil de ses découvertes. Les étapes terminées conservent leur preuve et restent consultables après un passage de relais.
+
 ## Attendre juste ce qu’il faut
 
 | Cet objectif a besoin… | À ajouter à `kiros add "…"` |

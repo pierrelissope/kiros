@@ -149,7 +149,7 @@ export function launch(
 					);
 				}
 			}
-			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Follow the Kiros skill. Select an available playbook for this task, delegate as appropriate, and produce the requested reviewable artifact. Investigate before asking. Record decisions requiring the user in the shared inbox. Inspect git status before editing.`;
+			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Follow the Kiros skill. Select a playbook and publish it with objective.plan. Publish task-specific steps as soon as you know them. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. On handoff resume the existing plan. Delegate as appropriate and deliver the review artifact. Investigate before asking. Record decisions requiring the user in the shared inbox. Inspect git status before editing.`;
 			const term = hc([
 				"run",
 				"--json",
