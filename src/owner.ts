@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
+import { readPlan } from "./plan";
 
 type Owner = {
 	token: string;
@@ -149,7 +150,10 @@ export function launch(
 					);
 				}
 			}
-			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. Select a playbook and publish it with objective.plan. Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. On handoff resume the existing plan. Delegate as appropriate and deliver the review artifact. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. Only proceed on a valid answer. Inspect git status before editing.`;
+			const framing = readPlan(db, id)
+				? "Resume the recorded playbook and plan from objective.get."
+				: `To select the playbook, use ${reserved.runtime === "codex" ? "$poteto-mode" : "/poteto-mode"} unless the operator prescribed another workflow. Open its SKILL.md, runtime adapter and the selected playbook before recording its name with objective.plan. If the skill is missing from the catalog, check the installed skill paths in the Kiros skill.`;
+			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate and deliver the review artifact. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. Only proceed on a valid answer. Inspect git status before editing.`;
 			const term = hc([
 				"run",
 				"--json",

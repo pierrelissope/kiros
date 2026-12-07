@@ -2,7 +2,7 @@
 
 > Corrige l’export vide et ouvre une PR avec un artifact de revue.
 
-Écris cette demande telle quelle. L’agent choisit un playbook à partir de la tâche et des skills disponibles. Une enquête peut demander un rapport, une modification de code appelle généralement une PR. Tu peux aussi demander un patch ou un artifact Markdown autonome.
+Écris cette demande telle quelle. L’agent utilise `poteto-mode` pour choisir le playbook et enregistre son nom. Si le skill est indisponible ou si tu imposes un autre parcours, l’agent en indique la raison dans les notes de l’objectif. Un passage de relais reprend le playbook enregistré. Une enquête peut demander un rapport, une modification de code appelle généralement une PR. Tu peux aussi demander un patch ou un artifact Markdown autonome.
 
 ## Lancer et reprendre
 

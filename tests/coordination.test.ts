@@ -331,6 +331,8 @@ console.log(JSON.stringify(item));
 		).toThrow("changed");
 		const rows = JSON.parse(readFileSync(registry, "utf8"));
 		expect(rows).toHaveLength(2);
+		expect(rows[0].argv.at(-1)).toContain("/poteto-mode");
+		expect(rows[1].argv.at(-1)).toContain("$poteto-mode");
 		expect(rows[0]).toMatchObject({
 			state: "finished",
 			argv: [
@@ -352,6 +354,11 @@ console.log(JSON.stringify(item));
 		expect(api("objective.get", { id })).toMatchObject({
 			owner: { address: "t2", checkpoint: handoff.checkpoint },
 		});
+		api("objective.plan", { id, playbook: "Investigation" });
+		api("objective.handoff", { ...handoff, from: b.token, runtime: "claude" });
+		const resumed = JSON.parse(readFileSync(registry, "utf8"))[2].argv.at(-1);
+		expect(resumed).toContain("Resume the recorded playbook");
+		expect(resumed).not.toContain("/poteto-mode");
 	} finally {
 		f.close();
 	}
