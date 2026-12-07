@@ -24,3 +24,11 @@ For a frontend, run `kiros serve`. Have your backend send the same JSON via `POS
 | `improvement.list` | — | Group friction by description. Link follow-up work with `source`. |
 
 Delivery is `patch`, `report` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
+
+## Results and retries
+
+`objective.add` accepts a caller-supplied ID. Retrying the same request returns the existing objective. `objective.start` returns the workspace and captured practices. Call `objective.finish` with the review text after committing the changes in that workspace.
+
+`result.get` returns the review, baseline and candidate hashes, check outcomes and output, plus the patch and its `patchEncoding` (`utf8` or `base64`). Its `stale` field is true when the objective checkout moved and null when its current head is unavailable. Pass a result number to read an older version.
+
+[Run a client against the socket](build-on-the-api.md) · [Follow an objective](how-it-works.md)

@@ -1,24 +1,21 @@
 # Kiros
 
-Donne un objectif à ton agent. Kiros le garde dans une file locale et te permet de demander un patch, un rapport ou une pull request (PR).
+**La brique de base pour construire ta software factory.**
 
-## Démarrer
+Kiros est un cœur open source pour les équipes qui développent avec des agents. Donne un objectif à ton agent. Kiros le met en file, prépare une copie de travail Git et conserve un résultat que tu peux relire. Tu choisis l’agent, les playbooks et ce qu’il faut vérifier avant la livraison.
 
-Sur macOS ou Linux, il te faut Git et soit Bun, soit npm.
+[Démarrer](fr/demarrer.md) · [Comment ça marche](fr/fonctionnement.md)
 
-```sh
-git clone --depth 1 https://github.com/pierrelissope/kiros.git
-./kiros/install.sh
-```
+## De la demande à la revue
 
-Ouvre Codex ou Claude Code **dans ton propre projet Git** et demande-lui simplement de démarrer.
+> Corrige l’export qui plante sur une liste vide et ouvre une draft PR.
 
-> Configure Kiros ici.
+Ton agent travaille selon les pratiques du projet. Kiros exécute les vérifications sur le commit livré. Dans la description de la PR, tu retrouves la cause, le changement et les contrôles effectués. Tu peux aussi demander un patch à appliquer toi-même ou un rapport d’enquête.
 
-L’agent te demande comment tu travailles, quelles vérifications lancer et ce que tu veux recevoir en général. Tes réponses sont dans `.kiros/factory.json`. Ajoute ce fichier à Git pour les partager.
+## Construis ta propre factory
 
-> Utilise Kiros pour m’expliquer comment ce projet lance ses tests. Fais-moi un rapport.
+- **Les pratiques vivent dans Git.** Ton équipe partage ses commandes de test et ses playbooks. L’agent peut déléguer des étapes.
+- **L’interface t’appartient.** La CLI, le skill et tes propres outils utilisent la même API locale. [Construire un tableau des objectifs](fr/construire.md)
+- **La factory peut s’améliorer.** Relie une difficulté aux objectifs concernés, essaie une nouvelle pratique et compare les résultats. [Exemples](fr/exemples.md)
 
-Tape `kiros list` pour retrouver ton objectif. Si tu demandes une PR, commence ta revue par sa description. Tu y retrouveras les changements, leurs raisons et les vérifications effectuées.
-
-[Référence API (anglais)](api.md) · [Passer de la v2 à la v3 (anglais)](v2.md)
+[Contribuer](fr/contribuer.md) · [Référence API](fr/api.md) · [Licence MIT](../LICENSE)

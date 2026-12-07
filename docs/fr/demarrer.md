@@ -1,0 +1,32 @@
+# Démarrer
+
+Pars d’une question sur ton projet et retrouve le rapport dans ton terminal. Ce guide couvre la v3 en alpha. Il te faut macOS ou Linux, Git, Bun et un dépôt Git avec au moins un commit.
+
+## Installer Kiros
+
+La première commande installe la CLI depuis GitHub. La seconde ajoute les instructions qui permettent à Codex et Claude Code de piloter Kiros.
+
+```sh
+bun add --global github:pierrelissope/kiros
+kiros install-skills
+```
+
+Vérifie avec `kiros --version`. Si le terminal ne trouve pas la commande, ajoute à ton PATH le dossier indiqué par `bun pm bin -g`. Si tu utilises npm et préfères un exécutable autonome, clone le dépôt Kiros et lance `./install.sh` dans cette copie.
+
+## Configurer ton projet
+
+Ouvre ton agent dans **le dépôt du projet sur lequel tu veux travailler**.
+
+> Configure Kiros ici et guide-moi dans les choix.
+
+Choisis les vérifications habituelles, le playbook à suivre et le type de livraison par défaut. Ajoute `.kiros/factory.json` à Git pour partager tes réponses. Tu peux aussi répondre dans le terminal avec `kiros setup`.
+
+La commande `kiros --help` liste les commandes disponibles.
+
+## Obtenir un premier résultat
+
+> Utilise Kiros pour trouver comment ce projet lance ses tests. Fais-moi un rapport avec la commande et le fichier où elle est définie.
+
+L’agent enquête dans une copie de travail et enregistre son rapport. Lance `kiros list` à la racine du projet. Copie l’identifiant de la première colonne, puis lance `kiros review ID` en remplaçant `ID` par cet identifiant. Tu retrouves le rapport, le commit concerné et les vérifications effectuées.
+
+[Essayer un exemple en terminal](exemples.md) · [Comprendre le fonctionnement](fonctionnement.md)

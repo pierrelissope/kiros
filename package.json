@@ -3,6 +3,8 @@
   "version": "3.0.0-alpha.1",
   "type": "module",
   "private": true,
+  "license": "MIT",
+  "description": "The local building block for your software factory.",
   "exports": "./src/core.ts",
   "bin": { "kiros": "./src/cli.ts" },
   "scripts": {

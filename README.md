@@ -1,26 +1,21 @@
 # Kiros
 
-Give your coding agent an objective. Kiros keeps it in a local queue and gives you a patch, a report or a draft pull request (PR).
+**The building block for your software factory.**
 
-## Get started
+Kiros is an open-source core for teams that build software with coding agents. Give an agent an objective. Kiros records it, prepares a separate Git checkout and keeps the result for review. You choose the agent, the playbooks and what counts as a good delivery.
 
-On macOS or Linux, you need Git and either Bun or npm.
+[Get started](docs/get-started.md) · [How it works](docs/how-it-works.md)
 
-```sh
-git clone --depth 1 https://github.com/pierrelissope/kiros.git
-./kiros/install.sh
-```
+## From a request to a review
 
-Already in this Kiros checkout? Run `./install.sh`. If your shell can't find `kiros`, add `~/.local/bin` to your PATH.
+> Fix the export that crashes on an empty list. Open a draft PR.
 
-Open Codex or Claude Code **in your own Git project**.
+Your agent picks up the objective and follows your project's practices. Kiros runs your checks against the committed change. Open the PR description to read why the fix was needed, how it works, and which commit passed verification. Ask for a patch to apply yourself or a report for an investigation.
 
-> Set up Kiros here.
+## Make the factory yours
 
-Your agent asks how you work, which checks to run and what you usually want delivered. Commit `.kiros/factory.json` to share those choices.
+- **Define the work.** Keep checks and playbook instructions in Git. Your agent can delegate steps using its own tools.
+- **Choose the interface.** The CLI, agent skill and your own clients share one local API. A dashboard can read the same queue your agent uses. [Build a queue viewer](docs/build-on-the-api.md)
+- **Improve a practice.** Record recurring problems on objectives, try a change to the playbook, then compare the results before adopting it. [Examples](docs/examples.md)
 
-> Use Kiros to explain how this project runs its tests. Give me a report.
-
-Try `kiros list` to see the objective. For a PR, start your review in its description. It explains what changed, why, and which checks passed.
-
-[Build on the API](docs/api.md) · [Coming from Python v2](docs/v2.md)
+[Documentation website](https://pierrelissope.github.io/kiros/) · [Contribute](CONTRIBUTING.md) · [API reference](docs/api.md) · [MIT license](LICENSE)
