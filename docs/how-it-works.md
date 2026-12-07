@@ -25,6 +25,18 @@ Commit `.kiros/factory.json` with your code. For a Bun project with a lockfile a
 
 Checks run in order with the local user's permissions. Include dependency setup when a clean checkout needs it. The agent infers regression risks from the requested change and project practices. New objectives capture those practices when they start.
 
+## Repository memory
+
+`.kiros/README.md` is the index the owner reads while framing an objective. Each entry answers a concrete question. For example, a project with existing guides might use:
+
+```markdown
+- [Start an isolated database for this worktree](../docs/local-db.md)
+- [Create a test account](../docs/test-data.md)
+- [Verify the sign-in flow](../tests/e2e/README.md)
+```
+
+If the repository already has a skill for preparing test data, link directly to its `SKILL.md`. The owner reads the relevant guides and passes their paths to delegated workers. On handoff, Claude and Codex share the index in the objective checkout. A later commit on the main branch reaches objectives started from that commit. For a temporary detail such as the port assigned to one objective, use `kiros context ID "…"`.
+
 ## Where the state lives
 
 The CLI, skill and optional socket server call the same core. The core stores the queue, result versions and notes in SQLite under the Git common directory's `kiros-core/` folder. This state is shared by worktrees on that machine. Git distributes the practices to other clones. [Build on the API](build.md)

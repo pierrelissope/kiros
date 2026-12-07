@@ -126,8 +126,11 @@ export function settings(cwd: string) {
 			: suggested(root),
 	};
 }
-export function configure(cwd: string, value: unknown, previous?: unknown) {
-	const current = settings(cwd);
+export function configure(
+	current: ReturnType<typeof settings>,
+	value: unknown,
+	previous?: unknown,
+) {
 	const practices = validate(value);
 	mkdirSync(join(current.root, ".kiros"), { recursive: true });
 	if (
@@ -149,7 +152,31 @@ export function configure(cwd: string, value: unknown, previous?: unknown) {
 	} finally {
 		if (existsSync(temp)) unlinkSync(temp);
 	}
-	return settings(cwd);
+	return settings(current.root);
+}
+
+export const memoryIndex = ".kiros/README.md";
+
+export function setupProject(cwd: string, value: unknown, previous?: unknown) {
+	const current = settings(cwd);
+	const path = join(current.root, memoryIndex);
+	const existing = lstatSync(path, { throwIfNoEntry: false });
+	if (existing && !existing.isFile())
+		throw Error(`Expected a regular file at ${memoryIndex}.`);
+	const configured = configure(current, value, previous);
+	if (!existing) {
+		const links = ["- [Project practices and checks](factory.json)"];
+		for (const name of ["README.md", "AGENTS.md"]) {
+			if (
+				lstatSync(join(current.root, name), { throwIfNoEntry: false })?.isFile()
+			)
+				links.push(`- [${name}](../${name})`);
+		}
+		writeFileSync(path, `# Project memory\n\n${links.join("\n")}\n`, {
+			flag: "wx",
+		});
+	}
+	return { ...configured, memory: memoryIndex };
 }
 
 export function required(value: unknown, label: string): string {

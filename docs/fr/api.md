@@ -9,10 +9,10 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | Méthode | Paramètres (optionnels entre crochets) | Résultat |
 | --- | --- | --- |
 | `project.inspect` | — | Pratiques existantes ou suggérées |
-| `project.configure` | practices, [previous] | Enregistre delivery, checks et instructions. Pour une mise à jour, fournis les pratiques lues précédemment. |
+| `project.configure` | practices, [previous] | Enregistre les pratiques et initialise l’index manquant. Renvoie son chemin dans `memory`. Pour une mise à jour, fournis les pratiques lues précédemment. |
 | `objective.add` | intent, [delivery], [id], [source], [waitsFor] | Ajoute la demande à la file. Réutilise le même ID pour réessayer la même demande. |
 | `objective.list` | — | File dans l’ordre d’ajout |
-| `objective.get` | id | Objectif, notes et versions des résultats |
+| `objective.get` | id | Objectif, notes, versions des résultats et `memory` (chemin de l’index dans le checkout, ou null si absent au commit `base`) |
 | `objective.start` | id | Copie de travail et pratiques retenues |
 | `objective.finish` | id, body, [delivery], [checks] | Vérifie le commit et enregistre la revue ou le rapport Markdown |
 | `result.get` | id, [number] | Revue, commits, patch et sorties des vérifications |

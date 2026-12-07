@@ -21,7 +21,7 @@ Ouvre ton agent dans **le dépôt du projet sur lequel tu veux travailler**.
 
 > Configure Kiros ici et guide-moi dans les choix.
 
-Choisis les vérifications habituelles, les décisions de routine à déléguer et le type de livraison par défaut. Ajoute `.kiros/factory.json` à Git pour partager tes réponses. Tu peux aussi répondre dans le terminal avec `kiros setup`.
+Choisis les vérifications habituelles, les décisions de routine à déléguer et le type de livraison par défaut. Le setup crée aussi `.kiros/README.md`. Demande à l’agent « Depuis une copie neuve, comment est-ce que je teste une feature ici ? Essaie le parcours local et ajoute les liens utiles à l’index. » Committe les pratiques, l’index et les guides associés pour les partager avec les prochains objectifs. Tu peux aussi répondre dans le terminal avec `kiros setup`.
 
 La commande `kiros --help` liste les commandes disponibles.
 

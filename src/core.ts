@@ -22,13 +22,14 @@ import { metrics, observeCause, suggestPractices } from "./learning";
 import { launch, owner } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import {
-	configure,
 	delivery,
 	git,
+	memoryIndex,
 	type Practices,
 	project,
 	required,
 	settings,
+	setupProject,
 } from "./project";
 import type { Review } from "./review";
 import { checkout, snapshot } from "./workspace";
@@ -173,6 +174,13 @@ export class Kiros {
 		return {
 			...row,
 			...this.progress(row),
+			memory:
+				row.base &&
+				/^100(644|755) blob /.test(
+					git(this.root, "ls-tree", row.base, "--", memoryIndex),
+				)
+					? memoryIndex
+					: null,
 			owner: owner(this.db, row.id),
 			deliveryFlexible: Boolean(
 				this.db
@@ -386,7 +394,7 @@ export class Kiros {
 				};
 			case "project.configure":
 				return this.db
-					.transaction(() => configure(this.root, p.practices, p.previous))
+					.transaction(() => setupProject(this.root, p.practices, p.previous))
 					.immediate();
 			case "objective.add":
 				return this.db

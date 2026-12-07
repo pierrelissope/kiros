@@ -23,6 +23,58 @@ function fixture() {
 	return root;
 }
 
+test("project memory follows the objective checkout across clients and setup retries", () => {
+	const root = fixture();
+	const core = new Kiros(root);
+	const api = (method: string, params = {}) => core.call({ method, params });
+	const index = ".kiros/README.md";
+	const practices = { delivery: "report", checks: [], instructions: "" };
+	try {
+		expect(api("project.configure", { practices })).toMatchObject({
+			memory: index,
+		});
+		api("objective.add", { id: "legacy", intent: "Inspect exports" });
+		expect(api("objective.start", { id: "legacy" })).toMatchObject({
+			memory: null,
+		});
+
+		const guide = "[Run the tests](testing.md)\n";
+		writeFileSync(join(root, index), guide);
+		writeFileSync(join(root, ".kiros/testing.md"), "Use the local fixture.\n");
+		api("project.configure", { practices });
+		expect(readFileSync(join(root, index), "utf8")).toBe(guide);
+		git(root, "add", ".kiros");
+		git(root, "commit", "-qm", "Document the environment");
+		api("objective.add", { id: "review", intent: "Review exports" });
+		const started = api("objective.start", { id: "review" }) as {
+			workspace: string;
+			memory: string;
+		};
+		expect(started.memory).toBe(index);
+
+		git(root, "rm", "-q", index);
+		git(root, "commit", "-qm", "Retire the index");
+		const resumed = new Kiros(started.workspace);
+		try {
+			expect(
+				resumed.call({ method: "objective.get", params: { id: "review" } }),
+			).toMatchObject({ memory: index });
+			expect(readFileSync(join(started.workspace, index), "utf8")).toBe(guide);
+			expect(
+				readFileSync(join(started.workspace, ".kiros/testing.md"), "utf8"),
+			).toBe("Use the local fixture.\n");
+			expect(api("objective.get", { id: "legacy" })).toMatchObject({
+				memory: null,
+			});
+		} finally {
+			resumed.close();
+		}
+	} finally {
+		core.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("a second client recovers the queue, verifies the exact commit and exports a replayable patch", () => {
 	const root = fixture();
 	const core = new Kiros(root);
