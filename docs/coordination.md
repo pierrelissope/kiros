@@ -61,6 +61,6 @@ In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommenda
 
 `kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. For PR delivery, `kiros publish ID` puts it in the draft PR description. An explicitly fixed delivery remains binding.
 
-Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. Commit a project practice to share it. Git distributes that file. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
+Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. In Git mode, commit the project practice to share it with other clones. In local mode, the next objective receives the updated file at start. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
 
 Use `kiros improvements` to see recurring causes, proposals and their observed pre- and post-fix rates. [Missing fixture example](examples.md)

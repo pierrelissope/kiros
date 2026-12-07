@@ -18,7 +18,7 @@ curl --unix-socket /path/to/api.sock http://localhost/api \
   -d '{"method":"objective.list"}'
 ```
 
-The response is a JSON array. Each entry has an `id`, `intent`, `delivery`, `status` and optional source objective (`source` is null for an independent request).
+The response is a JSON array. Display `title` for the short label and `intent` for the full request. Use `phase` and `progress` (`done` and `total`, or null before planning) to show how far the work has advanced. Each row also includes `id`, `delivery`, `status`, `blockedBy` and `source`.
 
 ## Show the queue in a browser
 

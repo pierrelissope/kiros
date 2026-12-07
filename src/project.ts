@@ -108,6 +108,45 @@ export function suggested(root: string): Practices {
 			"Follow the repository instructions and use its playbooks when relevant.",
 	};
 }
+// The rule ignores itself and travels with each private copy of the directory.
+const localRule = "\n# Kiros local storage\n*\n";
+function ignoreRules(root: string) {
+	const path = join(root, ".kiros", ".gitignore");
+	return lstatSync(path, { throwIfNoEntry: false })?.isFile()
+		? readFileSync(path, "utf8")
+		: "";
+}
+
+function setStorage(current: ReturnType<typeof settings>, mode: unknown) {
+	if (mode !== "git" && mode !== "local")
+		throw Error("Choose git or local storage.");
+	if (
+		mode === "local" &&
+		(git(current.root, "ls-files", "--", ".kiros") ||
+			git(current.root, "diff", "--cached", "--name-only", "--", ".kiros"))
+	)
+		throw Error(
+			"Git tracks .kiros. Run git rm -r --cached -- .kiros and commit the removal before choosing local storage.",
+		);
+	if (mode === current.storage) return;
+	const path = join(current.root, ".kiros", ".gitignore");
+	const stat = lstatSync(path, { throwIfNoEntry: false });
+	if (stat && !stat.isFile())
+		throw Error("Expected a regular .kiros/.gitignore file.");
+	const rules = ignoreRules(current.root);
+	const next =
+		mode === "local" ? rules + localRule : rules.replace(localRule, "");
+	if (next) {
+		const temp = `${path}.${randomUUID()}`;
+		try {
+			writeFileSync(temp, next, { flag: "wx" });
+			renameSync(temp, path);
+		} finally {
+			if (existsSync(temp)) unlinkSync(temp);
+		}
+	} else unlinkSync(path);
+}
+
 export function settings(cwd: string) {
 	const { root, file } = project(cwd);
 	for (const path of [join(root, ".kiros"), file]) {
@@ -121,6 +160,7 @@ export function settings(cwd: string) {
 		root,
 		file,
 		configured,
+		storage: ignoreRules(root).includes(localRule) ? "local" : "git",
 		practices: configured
 			? validate(JSON.parse(readFileSync(file, "utf8")))
 			: suggested(root),
@@ -130,20 +170,22 @@ export function configure(
 	current: ReturnType<typeof settings>,
 	value: unknown,
 	previous?: unknown,
+	storage?: unknown,
 ) {
 	const practices = validate(value);
-	mkdirSync(join(current.root, ".kiros"), { recursive: true });
+	const changed =
+		!current.configured ||
+		JSON.stringify(current.practices) !== JSON.stringify(practices);
 	if (
-		current.configured &&
-		JSON.stringify(current.practices) === JSON.stringify(practices)
-	)
-		return current;
-	if (
+		changed &&
 		current.configured &&
 		(!previous ||
 			JSON.stringify(current.practices) !== JSON.stringify(validate(previous)))
 	)
 		throw Error("Settings changed. Read the current configuration first.");
+	mkdirSync(join(current.root, ".kiros"), { recursive: true });
+	if (storage !== undefined) setStorage(current, storage);
+	if (!changed) return settings(current.root);
 	const temp = `${current.file}.${randomUUID()}`;
 	writeFileSync(temp, `${JSON.stringify(practices, null, 2)}\n`);
 	try {
@@ -157,13 +199,18 @@ export function configure(
 
 export const memoryIndex = ".kiros/README.md";
 
-export function setupProject(cwd: string, value: unknown, previous?: unknown) {
+export function setupProject(
+	cwd: string,
+	value: unknown,
+	previous?: unknown,
+	storage?: unknown,
+) {
 	const current = settings(cwd);
 	const path = join(current.root, memoryIndex);
 	const existing = lstatSync(path, { throwIfNoEntry: false });
 	if (existing && !existing.isFile())
 		throw Error(`Expected a regular file at ${memoryIndex}.`);
-	const configured = configure(current, value, previous);
+	const configured = configure(current, value, previous, storage);
 	if (!existing) {
 		const links = ["- [Project practices and checks](factory.json)"];
 		for (const name of ["README.md", "AGENTS.md"]) {

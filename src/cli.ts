@@ -17,7 +17,7 @@ import { checkForAutomaticUpdate, update } from "./update";
 const help = `Kiros · a local software factory
 
   kiros update [--auto | --no-auto]  Update Kiros or toggle daily automatic updates (alias: upgrade)
-  kiros setup                   Configure project practices
+  kiros setup [--local | --versioned]  Configure practices or choose how to store .kiros/
   kiros add "objective" [patch|pr|report|artifact] [--after ID | --integrated ID | --signal ID NAME] ...
   kiros list                    List objectives
   kiros run ID [codex|claude]     Launch the main agent in its checkout
@@ -82,11 +82,29 @@ function installSkills() {
 	}
 }
 
-async function setup(core: Kiros) {
-	const { root, practices } = core.call({ method: "project.inspect" }) as {
+function storageMessage(storage: string) {
+	return storage === "local"
+		? "Git ignores .kiros/. Kiros copies it into new objective worktrees and verification checkouts."
+		: "Commit .kiros/ to share its practices and guides through Git.";
+}
+
+async function setup(core: Kiros, flag?: string) {
+	const { root, practices, storage } = core.call({
+		method: "project.inspect",
+	}) as {
 		root: string;
 		practices: Practices;
+		storage: string;
 	};
+	if (flag) {
+		const mode = flag === "--local" ? "local" : "git";
+		core.call({
+			method: "project.configure",
+			params: { practices, storage: mode },
+		});
+		console.log(storageMessage(mode));
+		return;
+	}
 	console.log(`Configure Kiros for ${root}`);
 	const input = createInterface({
 		input: process.stdin,
@@ -98,6 +116,12 @@ async function setup(core: Kiros) {
 				(await input.question(`${label} [${value || "none"}] `)).trim() || value
 			);
 		}
+		const mode = await ask(
+			"Store .kiros/ in Git or keep it local? (git/local)",
+			storage,
+		);
+		if (mode !== "git" && mode !== "local")
+			throw Error("Choose git or local storage.");
 		const delivery = await ask(
 			"Default delivery (pr, patch, report, artifact)",
 			practices.delivery,
@@ -148,11 +172,9 @@ async function setup(core: Kiros) {
 		) {
 			core.call({
 				method: "project.configure",
-				params: { practices: proposed, previous: practices },
+				params: { practices: proposed, previous: practices, storage: mode },
 			});
-			console.log(
-				"Commit .kiros/factory.json, .kiros/README.md and the guides it links to share them with objectives.",
-			);
+			console.log(storageMessage(mode));
 		}
 	} finally {
 		input.close();
@@ -203,6 +225,11 @@ async function main() {
 	const core = new Kiros(process.cwd());
 	try {
 		if (cmd === "setup" || !cmd) {
+			if (args.length) {
+				if (args.length !== 1 || !["--local", "--versioned"].includes(args[0]))
+					throw Error("Usage: kiros setup [--local | --versioned]");
+				return await setup(core, args[0]);
+			}
 			if (!process.stdin.isTTY) {
 				console.log(help);
 				if (cmd)

@@ -19,6 +19,7 @@ import {
 	submitEntry,
 } from "./inbox";
 import { metrics, observeCause, suggestPractices } from "./learning";
+import { captureConfig, localConfig } from "./local-config";
 import { launch, notifyDecision, owner } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import {
@@ -174,16 +175,18 @@ export class Kiros {
 			throw Error("Complete the plan before delivery.");
 	}
 	private view(row: Objective) {
+		const config = localConfig(this.state, row.id);
+		const hasMemory =
+			row.base &&
+			(existsSync(config)
+				? existsSync(join(config, "README.md"))
+				: /^100(644|755) blob /.test(
+						git(this.root, "ls-tree", row.base, "--", memoryIndex),
+					));
 		return {
 			...row,
 			...this.progress(row),
-			memory:
-				row.base &&
-				/^100(644|755) blob /.test(
-					git(this.root, "ls-tree", row.base, "--", memoryIndex),
-				)
-					? memoryIndex
-					: null,
+			memory: hasMemory ? memoryIndex : null,
 			owner: owner(this.db, row.id),
 			deliveryFlexible: Boolean(
 				this.db
@@ -259,6 +262,12 @@ export class Kiros {
 					throw Error("Configure the repository with kiros setup first.");
 				const base = git(this.root, "rev-parse", "HEAD").trim();
 				const admission = this.checkGate(row, base);
+				captureConfig(
+					this.root,
+					localConfig(this.state, row.id),
+					base,
+					config.storage,
+				);
 				for (const item of admission.proofs)
 					this.db
 						.query(
@@ -336,12 +345,17 @@ export class Kiros {
 		};
 		permitted();
 		const result: Result = {
-			...snapshot(row.workspace, row.base, [
-				...new Set([
-					...(JSON.parse(row.practices) as Practices).checks,
-					...extra,
-				]),
-			]),
+			...snapshot(
+				row.workspace,
+				row.base,
+				[
+					...new Set([
+						...(JSON.parse(row.practices) as Practices).checks,
+						...extra,
+					]),
+				],
+				localConfig(this.state, row.id),
+			),
 			review,
 		};
 		return this.db
@@ -397,7 +411,9 @@ export class Kiros {
 				};
 			case "project.configure":
 				return this.db
-					.transaction(() => setupProject(this.root, p.practices, p.previous))
+					.transaction(() =>
+						setupProject(this.root, p.practices, p.previous, p.storage),
+					)
 					.immediate();
 			case "objective.add":
 				return this.db

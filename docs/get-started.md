@@ -29,7 +29,14 @@ Open your agent in **your project's repository** and ask:
 
 > Set up Kiros here. Walk me through the choices.
 
-Choose the checks you already run, which routine decisions the agent may make and your usual delivery. Setup also creates `.kiros/README.md`. Ask the agent “How do I test a feature from a fresh checkout here? Try the local workflow and add the useful links to the index.” Commit the practices, index and linked guides to share them with new objectives. You can also answer the same setup questions in a terminal with `kiros setup`.
+Choose the checks you already run, which routine decisions the agent may make and your usual delivery. Setup also creates `.kiros/README.md`. Ask the agent “How do I test a feature from a fresh checkout here? Try the local workflow and add the useful links to the index.” You can also configure the project in a terminal with `kiros setup`.
+
+Choose where to keep `.kiros/`:
+
+- **Git (default).** Commit the directory to share practices and guides with everyone who clones the repository.
+- **Local.** Run `kiros setup --local` in the project. Git ignores the directory. Each new Kiros objective gets a copy when it starts, including uncommitted guides.
+
+If Git already tracks the directory, run `git rm -r --cached -- .kiros` and commit the removal before enabling local mode. This keeps the files on disk. Earlier commits still contain their previous versions. To share the directory again, run `kiros setup --versioned`, review the files and commit the ones you want to share.
 
 Use `kiros --help` to see the available terminal commands.
 
