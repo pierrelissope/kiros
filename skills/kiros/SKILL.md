@@ -1,9 +1,12 @@
 ---
 name: kiros
-description: Set up a local software factory, launch or resume an objective, handle its inbox and deliver a verified review artifact.
+description: Set up a local software factory, launch or resume an objective, handle its inbox, deliver a verified review artifact, or build tools on the Kiros API.
 ---
 
 Use kiros in the user's Git repository. For structured calls, send one JSON request on stdin to kiros api. Speak the user's language.
+
+**Build on Kiros.** When building a script, dashboard or integration, use `kiros api` from a script or call the local `kiros serve` socket from a backend. Follow the [integration guide](https://pierrelissope.github.io/kiros/build/) and check the [API reference](https://pierrelissope.github.io/kiros/api/) for methods and parameters. The [queue viewer](https://github.com/pierrelissope/kiros/blob/main/examples/queue-viewer.ts) shows how to display objectives in a browser.
+If the links are unavailable, read `docs/build.md`, `docs/api.md` and `examples/queue-viewer.ts` in the Kiros source checkout or installed source package.
 
 **Set up.** Read project.inspect, repository instructions, scripts and CI. Agree on checks, delivery and routine decisions, then save them with project.configure and the previous practices.
 
