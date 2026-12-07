@@ -2,7 +2,7 @@
 
 > Fix empty exports and open a PR with a review artifact.
 
-Write the request in your own words. The owner picks a playbook from the available skills once it knows the task. An investigation can deliver a report. A code change normally delivers a PR. You can also ask for a patch or a standalone Markdown artifact.
+Write the request in your own words. The owner uses `poteto-mode` to select the playbook and records its name. If the skill is unavailable or you explicitly choose another workflow, the owner records the reason in the objective notes. A handoff resumes the recorded playbook. An investigation can deliver a report. A code change normally delivers a PR. You can also ask for a patch or a standalone Markdown artifact.
 
 ## Launch and hand off
 
