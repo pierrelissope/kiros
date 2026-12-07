@@ -1,9 +1,0 @@
-include mkdocs.yml
-recursive-include contracts *
-recursive-include skills *
-graft vendor
-graft examples
-graft docs
-graft scripts
-graft tests
-global-exclude __pycache__ *.py[cod]

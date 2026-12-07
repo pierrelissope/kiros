@@ -1,6 +1,0 @@
-{"t":"2026-01-10T09:00:00Z","e":"submitted","key":"submitted","intent":"Fix the empty list after clearing a report filter.","done_when":"Clearing restores permitted reports.","repo":"reports","runtime":"claude"}
-{"t":"2026-01-10T09:01:00Z","e":"planned","key":"plan-1","units":[{"id":"restore","title":"Restore reports","deps":[],"done_when":"The role sees four permitted reports."}],"playbook":"bug-fix"}
-{"t":"2026-01-10T09:02:00Z","e":"unit.started","key":"start-restore","unit":"restore"}
-{"t":"2026-01-10T09:03:00Z","e":"unit.done","key":"done-restore","unit":"restore","evidence":["Manual run displayed four reports."]}
-{"t":"2026-01-10T09:04:00Z","e":"friction","key":"fixture-1","text":"The verifier asked for the same fixture twice.","cause":"missing-fixture"}
-{"t":"2026-01-10T09:05:00Z","e":"result.recorded","key":"result-1","result":{"summary":"Report list restored in local checkout.","verification":"Manual run with demo data.","remaining":"Release not observed."}}

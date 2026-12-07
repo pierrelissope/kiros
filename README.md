@@ -1,29 +1,28 @@
 # Kiros
 
-Kiros is a building block for your own software factory. The bet is that engineers can ship a lot more and improve the quality of the code at the same time.
+Kiros gives your coding agent a queue of objectives, a separate Git checkout for each job, and a reviewable result. Your repository defines how the work happens. Ask for a patch, a report or a draft PR.
 
-Start small. Give your agent a bug and get back a patch you can actually check. Tell Codex or Claude Code what to change and what needs to keep working. Kiros keeps track of the run, works in a separate checkout, and gives you a patch or draft PR alongside the checks and their results.
+## Start in your repository
 
-Use it in one repo, or build your team’s workflow around it. Bring your own playbooks and checks, share workers and shipping rules, or build a bot on the Kiros API.
-
-## Try it in your repo
-
-Grab Git and Python, then run this in the repo you want to try.
+Install once on macOS or Linux with Git and either Bun or npm available.
 
 ```sh
-python3 -m venv ~/kiros-venv
-. ~/kiros-venv/bin/activate
-python -m pip install git+https://github.com/pierrelissope/kiros.git
+curl -fsSL https://raw.githubusercontent.com/pierrelissope/kiros/main/install.sh | sh
 ```
 
-From the repo you want to connect, run `kiros setup`. It shows the files it will change and asks before applying.
+From a clone of this version, run `./install.sh`. The installer builds a standalone executable in `~/.local/bin` and registers one skill for Codex and Claude Code. Make sure that directory is on your agent’s PATH.
 
-Open Codex or Claude Code there and use `kiros-work`. Pick something small enough to check yourself.
+Open your agent in a Git repository and say **“Configure Kiros here.”** It asks about your usual checks, how you like to work and which delivery you prefer. You can also use `kiros setup` in a terminal. Commit `.kiros/factory.json` to share those practices.
 
-> Use Kiros to fix the CLI so `--json` returns an integer for `row_count`. Keep the regular text output unchanged. Give me a patch and show me how you checked it.
+Then try **“Use Kiros to fix the export that crashes on an empty list. Open a draft PR.”** Your current agent follows the repository’s practices, delegates if useful, and returns a review artifact with links into the code and the observed checks. For a PR, the description contains that artifact and its verified commit. Publishing requires a GitHub origin, Git push access and an authenticated GitHub CLI.
 
-Your agent picks a playbook and starts a run. Open the review when it’s done. You’ll see the change, what passed, and what still needs a look. Local setup starts with patches. To open a PR through Kiros, connect GitHub and set the rules for that destination. [Installation and first run](docs/getting-started.md)
+To queue something for later, say **“Add an objective to investigate slow exports and give me a report.”** You can reopen the queue from another session or client.
 
-## Documentation
+## Build your factory
 
-See how a run works, ship your first patch, or bring your own tools. [Kiros docs](https://pierrelissope.github.io/kiros/) · [Docs source](docs/README.md) · [Documentation en français](https://pierrelissope.github.io/kiros/fr/)
+- Change practices and check commands in `.kiros/factory.json`. Reference your own playbooks in the instructions. Checks run in a fresh checkout. Include any dependency preparation they need.
+- Use `kiros --help` for terminal commands. The CLI and the agent skill use the same [local API](docs/api.md).
+- Add tools that read results, publish artifacts or group recurring friction. Kiros keeps SQLite state and objective worktrees in your Git common directory, outside tracked files.
+- If you already use the Python v2 factory, see [existing installations](docs/v2.md).
+
+Develop with `bun install --frozen-lockfile`, `bun run lint`, `bun run typecheck` and `bun test`.

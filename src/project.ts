@@ -1,0 +1,126 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import {
+	existsSync,
+	linkSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+export function git(cwd: string, ...args: string[]) {
+	return execFileSync("git", args, {
+		cwd,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "pipe"],
+		maxBuffer: 64 * 1024 * 1024,
+	});
+}
+
+export const formats = ["patch", "pr", "report"] as const;
+export type Delivery = (typeof formats)[number];
+export function delivery(value: unknown): Delivery {
+	if (!formats.includes(value as Delivery))
+		throw Error("Choose patch, pr or report.");
+	return value as Delivery;
+}
+
+export type Practices = {
+	delivery: Delivery;
+	checks: string[];
+	instructions: string;
+};
+export function validate(value: unknown): Practices {
+	if (!value || typeof value !== "object")
+		throw Error("Expected project settings.");
+	const p = value as Practices;
+	if (
+		!Array.isArray(p.checks) ||
+		!p.checks.every((c) => typeof c === "string" && c.trim())
+	)
+		throw Error("checks must be a list of shell commands.");
+	if (typeof p.instructions !== "string")
+		throw Error("instructions must be text.");
+	return {
+		delivery: delivery(p.delivery),
+		checks: p.checks,
+		instructions: p.instructions,
+	};
+}
+
+export function project(cwd: string) {
+	const root = git(cwd, "rev-parse", "--show-toplevel").trim();
+	const file = join(root, ".kiros", "factory.json");
+	const state = join(
+		git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").trim(),
+		"kiros-core",
+	);
+	return { root, file, state };
+}
+
+export function suggested(root: string): Practices {
+	const manifest = join(root, "package.json");
+	const scripts = existsSync(manifest)
+		? JSON.parse(readFileSync(manifest, "utf8")).scripts
+		: {};
+	const runner =
+		existsSync(join(root, "bun.lock")) || existsSync(join(root, "bun.lockb"))
+			? "bun"
+			: existsSync(join(root, "pnpm-lock.yaml"))
+				? "pnpm"
+				: existsSync(join(root, "yarn.lock"))
+					? "yarn"
+					: "npm";
+	let checks = ["test", "lint", "typecheck"]
+		.filter((key) => scripts?.[key])
+		.map((key) => `${runner} run ${key}`);
+	if (!checks.length && existsSync(join(root, "go.mod")))
+		checks = ["go test ./..."];
+	if (!checks.length && existsSync(join(root, "Cargo.toml")))
+		checks = ["cargo test"];
+	return {
+		delivery: "patch",
+		checks,
+		instructions:
+			"Follow the repository instructions and use its playbooks when relevant.",
+	};
+}
+export function settings(cwd: string) {
+	const { root, file } = project(cwd);
+	const configured = existsSync(file);
+	return {
+		root,
+		file,
+		configured,
+		practices: configured
+			? validate(JSON.parse(readFileSync(file, "utf8")))
+			: suggested(root),
+	};
+}
+export function configure(cwd: string, value: unknown, previous?: unknown) {
+	const current = settings(cwd);
+	const practices = validate(value);
+	mkdirSync(join(current.root, ".kiros"), { recursive: true });
+	if (
+		current.configured &&
+		JSON.stringify(current.practices) === JSON.stringify(practices)
+	)
+		return current;
+	if (
+		current.configured &&
+		JSON.stringify(current.practices) !== JSON.stringify(previous)
+	)
+		throw Error("Settings changed. Read the current configuration first.");
+	const temp = `${current.file}.${randomUUID()}`;
+	writeFileSync(temp, `${JSON.stringify(practices, null, 2)}\n`);
+	try {
+		if (current.configured) renameSync(temp, current.file);
+		else linkSync(temp, current.file);
+	} finally {
+		if (existsSync(temp)) unlinkSync(temp);
+	}
+	return settings(cwd);
+}

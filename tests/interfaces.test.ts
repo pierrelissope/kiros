@@ -1,0 +1,109 @@
+import { expect, test } from "bun:test";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Kiros } from "../src/core";
+import { git } from "../src/project";
+import { serve } from "../src/server";
+
+test("the skill transport and a frontend share a report, patch and PR artifact", async () => {
+	const temp = mkdtempSync(join(tmpdir(), "ki-"));
+	const root = join(temp, "r");
+	mkdirSync(root);
+	git(root, "init", "-q", "-b", "main");
+	git(root, "config", "user.name", "Reviewer");
+	git(root, "config", "user.email", "kiros@localhost");
+	git(root, "commit", "-qm", "init", "--allow-empty");
+	const core = new Kiros(root);
+	const { server, unix } = serve(core);
+	const api = async (method: string, params = {}) => {
+		const response = await fetch("http://localhost/api", {
+			unix,
+			method: "POST",
+			body: JSON.stringify({ method, params }),
+		});
+		if (!response.ok) throw Error(await response.text());
+		return response.json();
+	};
+	const entry = resolve(import.meta.dir, "../src/cli.ts");
+	function cli(args: string[], env: Record<string, string> = {}) {
+		const process = Bun.spawnSync([Bun.which("bun")!, entry, ...args], {
+			cwd: root,
+			env: { ...Bun.env, ...env },
+		});
+		if (process.exitCode) throw Error(process.stderr.toString());
+		return process.stdout.toString();
+	}
+	try {
+		await api("project.configure", {
+			practices: {
+				delivery: "report",
+				checks: [],
+				instructions: "Use our tests",
+			},
+		});
+		for (const format of ["report", "pr"]) {
+			const row = JSON.parse(cli(["add", "Investigate exports", format]));
+			const started = await api("objective.start", { id: row.id });
+			if (format === "pr") {
+				writeFileSync(join(started.workspace, "out"), "fixed");
+				git(started.workspace, "add", "out");
+				git(started.workspace, "commit", "-qm", "fix");
+			}
+			const body =
+				"## Why\n\nEmpty exports should work.\n\n## How\n\nReturn an empty result.";
+			writeFileSync(join(temp, "review.md"), body);
+			cli(["finish", row.id, join(temp, "review.md")]);
+			expect(cli(["review", row.id])).toContain(body);
+			if (format === "report") {
+				expect(cli(["patch", row.id])).toBe("");
+				continue;
+			}
+			git(
+				root,
+				"remote",
+				"add",
+				"origin",
+				"https://github.com/example/kiros-test.git",
+			);
+			// Exercise pushes against a bare Git remote and capture the gh adapter request.
+			const bare = join(temp, "remote.git");
+			git(temp, "init", "--bare", "-q", bare);
+			const realGit = Bun.which("git");
+			writeFileSync(
+				join(temp, "git"),
+				'#!/bin/sh\nif [ "$1" = push ]; then shift 2; exec "$TEST_GIT" push "$TEST_REMOTE" "$@"; fi\nexec "$TEST_GIT" "$@"\n',
+				{ mode: 0o755 },
+			);
+			writeFileSync(
+				join(temp, "gh"),
+				'#!/bin/sh\ncase "$2" in list) echo "[]";; create) cat > "$TEST_BODY"; echo https://github.com/example/kiros-test/pull/1;; *) exit 2;; esac\n',
+				{ mode: 0o755 },
+			);
+			const artifact = join(temp, "pr.md");
+			const result = JSON.parse(
+				cli(["publish", row.id], {
+					PATH: `${temp}:${Bun.env.PATH}`,
+					TEST_GIT: String(realGit),
+					TEST_REMOTE: bare,
+					TEST_BODY: artifact,
+				}),
+			);
+			expect(git(bare, "rev-parse", `refs/heads/kiros/${row.id}`).trim()).toBe(
+				result.head,
+			);
+			expect(readFileSync(artifact, "utf8")).toContain(result.head);
+			expect(readFileSync(artifact, "utf8")).toContain(body);
+		}
+	} finally {
+		await server.stop(true);
+		core.close();
+		rmSync(temp, { recursive: true, force: true });
+	}
+});

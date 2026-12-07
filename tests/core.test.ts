@@ -1,0 +1,98 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Kiros } from "../src/core";
+import { git } from "../src/project";
+import { markdown, type Review } from "../src/review";
+
+function fixture() {
+	const root = mkdtempSync(join(tmpdir(), "kiros-test-"));
+	git(root, "init", "-q", "-b", "main");
+	git(root, "config", "user.email", "kiros@localhost");
+	git(root, "config", "user.name", "Kiros");
+	writeFileSync(join(root, "value"), "before\n");
+	git(root, "add", "value");
+	git(root, "commit", "-qm", "fixture");
+	return root;
+}
+
+test("a second client recovers the queue, verifies the exact commit and exports a replayable patch", () => {
+	const root = fixture();
+	const core = new Kiros(root);
+	const api = (method: string, params = {}) => core.call({ method, params });
+	try {
+		const practices = {
+			delivery: "patch",
+			checks: ['test "$(cat value)" = after'],
+			instructions: "Use our playbook.",
+		};
+		api("project.configure", { practices });
+		expect(() =>
+			api("project.configure", { practices: { ...practices, checks: [] } }),
+		).toThrow("Settings changed");
+		writeFileSync(join(root, "value"), "my uncommitted edit");
+		const params = { id: "feature", intent: "Fix export" };
+		api("objective.add", params);
+		api("objective.add", params);
+		expect(() =>
+			api("objective.add", { ...params, intent: "different" }),
+		).toThrow("different request");
+		const second = new Kiros(root);
+		try {
+			expect(second.call({ method: "objective.list" })).toHaveLength(1);
+		} finally {
+			second.close();
+		}
+		const { workspace } = api("objective.start", { id: "feature" }) as {
+			workspace: string;
+		};
+		expect(readFileSync(join(workspace, "value"), "utf8")).toBe("before\n");
+		expect(api("objective.start", { id: "feature" })).toMatchObject({
+			workspace,
+		});
+		api("objective.finish", { id: "feature", body: "Baseline inspection" });
+		expect(api("result.get", { id: "feature" })).toMatchObject({
+			checks: [{ passed: false }],
+		});
+		writeFileSync(join(workspace, "value"), "after\n");
+		expect(() =>
+			api("objective.finish", { id: "feature", body: "why" }),
+		).toThrow("Commit");
+		git(workspace, "commit", "-qam", "Fix");
+		api("objective.finish", { id: "feature", body: "Why and how" });
+		const result = api("result.get", { id: "feature" }) as Review;
+		expect(result.stale).toBe(false);
+		expect(result.checks[0].passed).toBe(true);
+		expect(markdown(result)).toContain(result.head);
+		expect(readFileSync(join(root, "value"), "utf8")).toBe(
+			"my uncommitted edit",
+		);
+		expect(api("result.get", { id: "feature", number: 1 })).toMatchObject({
+			stale: true,
+		});
+		const clean = join(root, ".git", "replay");
+		git(root, "worktree", "add", "--detach", clean, result.base);
+		writeFileSync(join(root, "change.patch"), result.patch);
+		git(clean, "apply", join(root, "change.patch"));
+		expect(readFileSync(join(clean, "value"), "utf8")).toBe("after\n");
+		api("objective.note", {
+			id: "feature",
+			kind: "friction",
+			text: "Missing fixture",
+		});
+		expect(api("improvement.list")).toMatchObject([
+			{ text: "Missing fixture", occurrences: 1 },
+		]);
+		expect(
+			api("objective.add", {
+				intent: "Add fixture",
+				source: "feature",
+				delivery: "report",
+			}),
+		).toMatchObject({ source: "feature" });
+	} finally {
+		core.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});

@@ -1,0 +1,15 @@
+{
+  "name": "kiros-core",
+  "version": "3.0.0-alpha.1",
+  "type": "module",
+  "private": true,
+  "exports": "./src/core.ts",
+  "bin": { "kiros": "./src/cli.ts" },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src tests",
+    "build": "bun build --compile src/cli.ts --outfile dist/kiros"
+  },
+  "devDependencies": { "@biomejs/biome": "^2", "@types/bun": "^1", "typescript": "^5.9" }
+}
