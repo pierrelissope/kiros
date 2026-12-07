@@ -292,6 +292,12 @@ const value=flag=>args[args.indexOf(flag)+1];
 let item=rows.find(x=>x.address===args.at(-1)||x.name===args.at(-1));
 if(cmd==="get" && !item) { console.error(JSON.stringify({error:{kind:"not_found"}}));process.exit(1); }
 if(cmd==="kill")item.state="finished";
+if(cmd==="send"){
+  if(args.includes("--force")) process.exit(1);
+  item=rows.find(x=>x.address===value("--json"));
+  (item.messages??=[]).push(args.at(-1));
+  writeFileSync(store,JSON.stringify(rows)); if(item.loseReceipt)process.exit(1); console.log(JSON.stringify({turn:item.messages.length}));process.exit(0);
+}
 if(cmd==="run"){item={address:"t"+(rows.length+1),state:"live",labels:{"kiros-owner":value("--label").split("=")[1]},name:value("--name"),cwd:value("--cwd"),argv:args.slice(args.indexOf("--")+1)};rows.push(item);}
 writeFileSync(store,JSON.stringify(rows));if(cmd==="run" && rows.length===1) process.exit(1);
 console.log(JSON.stringify(item));
@@ -354,11 +360,71 @@ console.log(JSON.stringify(item));
 		expect(api("objective.get", { id })).toMatchObject({
 			owner: { address: "t2", checkpoint: handoff.checkpoint },
 		});
+		const question = api("decision.ask", {
+			id,
+			category: "authorization",
+			text: "May I continue?",
+			key: "permission",
+		});
+		const refuse = {
+			ref: question.ref,
+			answer: "Not yet",
+			outcome: "rejected",
+		};
+		expect(api("inbox.resolve", refuse)).toMatchObject({
+			status: "rejected",
+			notification: { state: "sent" },
+		});
+		expect(api("objective.gate", { id }).open).toBe(false);
+		api("inbox.resolve", refuse);
+		api("decision.renew", { ref: question.ref, revision: 0 });
+		const reply = { ref: question.ref, answer: "Use the fixture", revision: 1 };
+		const offline = JSON.parse(readFileSync(registry, "utf8"));
+		offline[1].status = { state: "blocked" };
+		writeFileSync(registry, JSON.stringify(offline));
+		expect(api("inbox.resolve", reply)).toMatchObject({
+			answer: reply.answer,
+			notification: { state: "unavailable" },
+		});
+		expect(api("objective.gate", { id }).open).toBe(true);
+		offline[1].status = { state: "done" };
+		writeFileSync(registry, JSON.stringify(offline));
+		expect(api("inbox.resolve", reply)).toMatchObject({
+			notification: { state: "sent" },
+		});
+		api("inbox.resolve", reply);
+		const delivered = JSON.parse(readFileSync(registry, "utf8"));
+		expect(delivered[0].messages).toBeUndefined();
+		expect(delivered[1].messages).toHaveLength(2);
+		expect(delivered[1].messages[1]).toContain(question.ref);
+		expect(delivered[1].messages[1]).not.toContain(reply.answer);
+
 		api("objective.plan", { id, playbook: "Investigation" });
 		api("objective.handoff", { ...handoff, from: b.token, runtime: "claude" });
 		const resumed = JSON.parse(readFileSync(registry, "utf8"))[2].argv.at(-1);
 		expect(resumed).toContain("Resume the recorded playbook");
 		expect(resumed).not.toContain("/poteto-mode");
+		const next = api("decision.ask", {
+			id,
+			key: "next",
+			category: "product",
+			text: "Which output?",
+			evidence: "Checked the fixture",
+		});
+		const terminals = JSON.parse(readFileSync(registry, "utf8"));
+		terminals[2].loseReceipt = true;
+		writeFileSync(registry, JSON.stringify(terminals));
+		const answer = { ref: next.ref, answer: "Report" };
+		expect(api("inbox.resolve", answer)).toMatchObject({
+			answer: "Report",
+			notification: { state: "unconfirmed" },
+		});
+		expect(api("inbox.resolve", answer)).toMatchObject({
+			notification: { state: "unconfirmed" },
+		});
+		expect(JSON.parse(readFileSync(registry, "utf8"))[2].messages).toHaveLength(
+			1,
+		);
 	} finally {
 		f.close();
 	}

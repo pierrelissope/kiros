@@ -53,7 +53,7 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 | `inbox.list` | [scope] | Return pending items and unavailable repositories. Use all to span local repositories. |
 | `decision.renew` | ref, revision, [expiresAt] | Reopen a rejected or expired decision on human instruction. |
 | `improvement.metrics` | — | Proposals, affected objective IDs and before/after recurrence by cause and playbook. |
-| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Record the human reply in the source repository. |
+| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Save the human reply. For a human decision, `notification.state` reports `sent`, `no_owner`, `unavailable` (retry the same reply), or `unconfirmed` (inspect the terminal). |
 
 In `waitsFor`, use an ID for a verified result, or an object such as `{"id":"api","when":"integrated"}`. For a milestone use `"when":"signal:contract"`. Priorities are `routine`, `normal` and `critical`. Reuse the same `key` to retry an inbox submission. Socket clients are trusted and can read the local cross-repository inbox. [Coordinate an objective](coordination.md)
 

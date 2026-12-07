@@ -44,7 +44,7 @@ La publication exige des vérifications réussies, une origine GitHub, le droit 
 | `inbox.list` | [scope] | Liste les éléments ouverts et les dépôts inaccessibles. all agrège les dépôts locaux. |
 | `decision.renew` | ref, revision, [expiresAt] | Rouvre une question refusée ou expirée sur décision humaine. |
 | `improvement.metrics` | — | Propositions, objectifs concernés et taux avant/après adoption par cause et playbook. |
-| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Enregistre la réponse humaine dans le dépôt source. |
+| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Enregistre la réponse. Pour une décision humaine, `notification.state` indique `sent`, `no_owner`, `unavailable` (réessaie la même réponse) ou `unconfirmed` (vérifie le terminal). |
 
 Dans `waitsFor`, utilise un ID pour attendre un résultat vérifié, ou un objet `{"id":"api","when":"integrated"}`. Un jalon utilise `"when":"signal:contrat"`. Les priorités sont `routine`, `normal` et `critical`. Réutilise la même `key` pour réessayer un envoi dans l’inbox. Les clients du socket sont de confiance et peuvent consulter l’inbox locale multi-dépôts. [Piloter un objectif](coordination.md)
 
