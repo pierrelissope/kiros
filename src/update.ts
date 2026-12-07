@@ -1,0 +1,185 @@
+import { Database } from "bun:sqlite";
+import { execFileSync, spawn } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+const repository = "https://github.com/pierrelissope/kiros.git";
+const compiled = Bun.main.startsWith("/$bunfs/");
+const cli = compiled ? process.execPath : Bun.main;
+const stateDir = join(
+	process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
+	"kiros",
+);
+const stateFile = join(stateDir, "updates.sqlite3");
+const day = 86_400_000;
+
+function run(command: string, args: string[], cwd: string, env = process.env) {
+	return execFileSync(command, args, {
+		cwd,
+		env: { ...env, GIT_TERMINAL_PROMPT: "0" },
+		encoding: "utf8",
+		timeout: 120_000,
+		stdio: ["ignore", "pipe", "pipe"],
+	}).trim();
+}
+
+function installation(cwd: string) {
+	const binDir = dirname(cli);
+	const marker = join(binDir, ".kiros-installed");
+	let revision: string;
+	let globalCli: string | undefined;
+	if (compiled && existsSync(marker)) {
+		revision = readFileSync(marker, "utf8").trim();
+	} else if (!compiled) {
+		globalCli = join(run(process.execPath, ["pm", "bin", "-g"], cwd), "kiros");
+		if (!existsSync(globalCli) || realpathSync(globalCli) !== realpathSync(cli))
+			throw Error(
+				"Run the installed kiros command to update. Update a source checkout with Git.",
+			);
+		const tag = join(dirname(binDir), ".bun-tag");
+		revision = existsSync(tag)
+			? readFileSync(tag, "utf8")
+					.trim()
+					.replace(/^pierrelissope-kiros-/, "")
+			: "";
+	} else {
+		throw Error(
+			"Use ./install.sh to register this standalone installation first.",
+		);
+	}
+
+	return { revision, binDir, globalCli };
+}
+
+function installUpdate(cwd: string) {
+	const { revision, binDir, globalCli } = installation(cwd);
+	const remote = run(
+		"git",
+		["ls-remote", "--exit-code", repository, "refs/heads/main"],
+		cwd,
+	).split(/\s/)[0];
+	if (!/^[0-9a-f]{40}$/.test(remote))
+		throw Error("Could not identify the main commit.");
+	if (/^[0-9a-f]{7,40}$/.test(revision) && remote.startsWith(revision)) {
+		if (globalCli) run(process.execPath, [globalCli, "install-skills"], cwd);
+		return `Kiros is up to date (${remote.slice(0, 7)}).`;
+	}
+	if (globalCli) {
+		run(
+			process.execPath,
+			["add", "--global", `github:pierrelissope/kiros#${remote}`],
+			cwd,
+		);
+		run(process.execPath, [globalCli, "install-skills"], cwd);
+	} else {
+		run(
+			"git",
+			[
+				"clone",
+				"--quiet",
+				"--single-branch",
+				"--branch",
+				"main",
+				repository,
+				".",
+			],
+			cwd,
+		);
+		run("git", ["checkout", "--quiet", "--detach", remote], cwd);
+		if (/^[0-9a-f]{40}$/.test(revision)) {
+			try {
+				run("git", ["merge-base", "--is-ancestor", revision, remote], cwd);
+			} catch {
+				return `Keeping local build ${revision.slice(0, 7)}. Its commit has not reached upstream main (${remote.slice(0, 7)}).`;
+			}
+		}
+		run("sh", ["./install.sh"], cwd, { ...process.env, KIROS_BIN_DIR: binDir });
+	}
+	return `Updated Kiros and its skills to ${remote.slice(0, 7)}.`;
+}
+
+export function update(args: string[]) {
+	const option = args[0];
+	if (
+		args.length > 1 ||
+		(option && !["--auto", "--no-auto", "--scheduled"].includes(option))
+	)
+		throw Error("Usage: kiros update [--auto | --no-auto]");
+	mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+	const db = new Database(stateFile, { create: true });
+	try {
+		db.exec(
+			"CREATE TABLE IF NOT EXISTS updates(cli TEXT PRIMARY KEY, enabled INTEGER DEFAULT 0, checked INTEGER DEFAULT 0)",
+		);
+		if (option === "--auto" || option === "--no-auto") {
+			if (option === "--auto") installation(tmpdir());
+			db.query(
+				"INSERT INTO updates(cli,enabled) VALUES(?,?) ON CONFLICT(cli) DO UPDATE SET enabled=excluded.enabled",
+			).run(cli, Number(option === "--auto"));
+			console.log(
+				`Automatic updates ${option === "--auto" ? "enabled" : "disabled"}.`,
+			);
+			return;
+		}
+		db.transaction(() => {
+			if (
+				option === "--scheduled" &&
+				!db.query("SELECT 1 FROM updates WHERE cli=? AND enabled=1").get(cli)
+			)
+				return;
+			db.query("UPDATE updates SET checked=? WHERE cli=?").run(Date.now(), cli);
+			const temp = mkdtempSync(join(tmpdir(), "kiros-update-"));
+			try {
+				console.log(installUpdate(temp));
+			} catch (error) {
+				// Commit the check time even when offline, so ordinary commands don't retry in a loop.
+				console.error(error instanceof Error ? error.message : String(error));
+				process.exitCode = 1;
+			} finally {
+				rmSync(temp, { recursive: true, force: true });
+			}
+		}).immediate();
+	} finally {
+		db.close();
+	}
+}
+
+export function checkForAutomaticUpdate() {
+	if (!existsSync(stateFile)) return;
+	try {
+		const db = new Database(stateFile);
+		let due: boolean;
+		try {
+			db.exec("PRAGMA busy_timeout=0");
+			const now = Date.now();
+			due =
+				db
+					.query(
+						"UPDATE updates SET checked=? WHERE cli=? AND enabled=1 AND checked<=?",
+					)
+					.run(now, cli, now - day).changes > 0;
+		} finally {
+			db.close();
+		}
+		if (due) {
+			const args = [...(compiled ? [] : [cli]), "update", "--scheduled"];
+			const child = spawn(process.execPath, args, {
+				cwd: tmpdir(),
+				detached: true,
+				stdio: "ignore",
+			});
+			child.on("error", () => {});
+			child.unref();
+		}
+	} catch {
+		// Installation maintenance must not interrupt an objective or its API output.
+	}
+}

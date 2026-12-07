@@ -29,7 +29,8 @@ fi
 "$scratch/kiros" install-skills
 install -m 755 "$scratch/kiros" "$bin_dir/kiros.new"
 mv -f "$bin_dir/kiros.new" "$bin_dir/kiros"
-touch "$bin_dir/.kiros-installed"
+revision=$(git -C "$source_dir" rev-parse --verify HEAD 2>/dev/null || true)
+printf '%s\n' "$revision" > "$bin_dir/.kiros-installed"
 
 echo "Ready. Open your agent in a Git repository and ask: Configure Kiros here."
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your shell PATH so your agent can find kiros." ;; esac

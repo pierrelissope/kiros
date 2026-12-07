@@ -12,9 +12,11 @@ import type { PlanView } from "./plan";
 import type { Practices } from "./project";
 import { markdown, type Review } from "./review";
 import { serve } from "./server";
+import { checkForAutomaticUpdate, update } from "./update";
 
 const help = `Kiros · a local software factory
 
+  kiros update [--auto | --no-auto]  Update Kiros or toggle daily automatic updates (alias: upgrade)
   kiros setup                   Configure project practices
   kiros add "objective" [patch|pr|report|artifact] [--after ID | --integrated ID | --signal ID NAME] ...
   kiros list                    List objectives
@@ -165,6 +167,8 @@ async function main() {
 		argv.splice(0, 2);
 	}
 	const [cmd, ...args] = argv;
+	if (cmd === "update" || cmd === "upgrade") return update(args);
+	if (cmd !== "install-skills") checkForAutomaticUpdate();
 	if (cmd === "inbox") {
 		const { items, unavailable } = sharedInbox();
 		for (const i of items) {

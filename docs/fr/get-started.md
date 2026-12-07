@@ -15,6 +15,14 @@ Vérifie avec `kiros --version`. Si le terminal ne trouve pas la commande, ajout
 
 **Si tu veux que Kiros lance l’agent**, installe Herdr Core et vérifie que `hc --version` fonctionne. `kiros run`, la connexion à ce terminal avec `kiros open` et le passage de relais avec `kiros handoff` utilisent `hc`. Il te faut aussi la CLI Claude Code ou Codex de ton choix, déjà connectée. Si ton agent est déjà ouvert, `kiros start ID` prépare sa copie de travail. La file, les plans, l’inbox et la revue fonctionnent sans Herdr Core. [Installer Herdr Core](https://herdr.dev/core/)
 
+## Mettre Kiros à jour
+
+Lance `kiros update` (ou `kiros upgrade`) depuis n’importe quel dossier. La CLI récupère le dernier commit de la branche `main` officielle et met à jour le skill pour Claude Code et Codex.
+
+Avec `kiros update --auto`, l’utilisation de la CLI déclenche une vérification en arrière-plan au plus une fois par 24 heures. La nouvelle version sert aux prochaines commandes. Cette option est désactivée par défaut. Utilise `kiros update --no-auto` pour la désactiver.
+
+Si ta version ne connaît pas encore `update`, refais une fois l’installation ci-dessus. Pour le binaire autonome, lance `git pull --ff-only && ./install.sh` dans le clone de Kiros sur `main`.
+
 ## Configurer ton projet
 
 Ouvre ton agent dans **le dépôt du projet sur lequel tu veux travailler**.
