@@ -7,7 +7,7 @@ Give your coding agent an objective. Kiros keeps it in a local queue and gives y
 On macOS or Linux, you need Git and either Bun or npm.
 
 ```sh
-git clone --depth 1 --branch codex/local-factory-core https://github.com/pierrelissope/kiros.git
+git clone --depth 1 https://github.com/pierrelissope/kiros.git
 ./kiros/install.sh
 ```
 
