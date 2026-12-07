@@ -149,7 +149,7 @@ export function launch(
 					);
 				}
 			}
-			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. Select a playbook and publish it with objective.plan. Publish task-specific steps as soon as you know them. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. On handoff resume the existing plan. Delegate as appropriate and deliver the review artifact. Investigate before asking. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. Only proceed on a valid answer. Inspect git status before editing.`;
+			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. Select a playbook and publish it with objective.plan. Publish task-specific steps as soon as you know them. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. On handoff resume the existing plan. Delegate as appropriate and deliver the review artifact. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. Only proceed on a valid answer. Inspect git status before editing.`;
 			const term = hc([
 				"run",
 				"--json",
@@ -165,7 +165,9 @@ export function launch(
 				workspace,
 				"--",
 				Bun.which(reserved.runtime) ?? reserved.runtime,
-				...(reserved.runtime === "codex" ? ["--no-daemon"] : []),
+				...(reserved.runtime === "codex"
+					? ["--no-daemon", "--yolo"]
+					: ["--dangerously-skip-permissions"]),
 				prompt,
 			]);
 			if (term?.state !== "live" || !/^t[a-z0-9]+$/i.test(term.address))

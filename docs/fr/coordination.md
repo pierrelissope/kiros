@@ -17,6 +17,10 @@ kiros handoff ID codex "Le cas vide est reproduit. Le test rouge est dans export
 
 Le lancement nécessite Herdr Core (`hc`) et la CLI du runtime choisi, déjà connectée. Kiros ouvre une session principale dans le worktree de l’objectif. La relancer retrouve le terminal vivant. Le propriétaire décide quand déléguer. Il peut lier plusieurs workers avec `kiros attach ID NOM herdr TERMINAL` ou `kiros attach ID NOM web URL`. `kiros open ID NOM` y donne accès.
 
+Lors d’un `run` ou d’un `handoff`, Kiros lance Codex avec `--no-daemon --yolo` ou Claude Code avec `--dangerously-skip-permissions`. Ces modes désactivent les confirmations de commandes du runtime. Codex désactive aussi son sandbox. Le worktree isole les changements Git ; utilise un environnement isolé pour limiter les accès de l’agent.
+
+L’agent peut enregistrer son plan directement. Si une action exige ton autorisation, il doit appeler `decision.ask` avant d’agir. Cette demande apparaît dans `kiros inbox`. Une invite native (par exemple une connexion au runtime) reste dans le terminal. Les sessions déjà ouvertes gardent leur mode de lancement.
+
 Fais le passage de relais depuis un terminal distinct, après avoir arrêté les écritures des sous-agents et enregistré ce qu’il faut reprendre. Kiros termine l’ancienne session principale et lance la suivante dans le même worktree. Les fichiers, le contexte ajouté, la synthèse de reprise et les décisions sont disponibles. L’historique de chat reste dans son runtime. Pour utiliser un agent déjà ouvert, `kiros start ID` prépare uniquement le checkout.
 
 ## Lire le plan d’un coup d’œil
