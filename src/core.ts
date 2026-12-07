@@ -161,7 +161,9 @@ export class Kiros {
 		if (!gate.open) phase = "waiting";
 		else if (row.status === "active")
 			phase = plan?.steps.length ? "executing" : "framing";
-		return { gate, phase, plan };
+		const title =
+			plan?.title ?? row.intent.split(/[\r\n\u2028\u2029]/u, 1)[0].trimEnd();
+		return { gate, phase, plan, title };
 	}
 	private checkDelivery(row: Objective) {
 		const { gate, plan } = this.progress(row);
@@ -515,9 +517,10 @@ export class Kiros {
 					.query<Objective, []>("SELECT * FROM objectives ORDER BY rowid")
 					.all()
 					.map((row) => {
-						const { phase, plan, gate } = this.progress(row);
+						const { phase, plan, gate, title } = this.progress(row);
 						return {
 							id: row.id,
+							title,
 							intent: row.intent,
 							delivery: row.delivery,
 							status: row.status,

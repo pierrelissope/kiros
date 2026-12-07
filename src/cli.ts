@@ -488,7 +488,7 @@ async function main() {
 			const rows = result as {
 				id: string;
 				status: string;
-				intent: string;
+				title: string;
 				phase: string;
 				progress: { done: number; total: number } | null;
 			}[];
@@ -496,7 +496,7 @@ async function main() {
 				rows
 					.map(
 						(r) =>
-							`${r.id}  ${r.phase}${r.progress?.total ? ` · ${r.progress.done}/${r.progress.total} steps` : ""}  ${r.intent}`,
+							`${r.id}  ${r.phase}${r.progress?.total ? ` · ${r.progress.done}/${r.progress.total} steps` : ""}  ${r.title}`,
 					)
 					.join("\n") || "No objectives yet.",
 			);
@@ -554,6 +554,7 @@ Connect with kiros open ${id}`);
 		else {
 			const row = result as {
 				id: string;
+				title: string;
 				intent: string;
 				delivery: string;
 				status: string;
@@ -588,8 +589,9 @@ Connect with kiros open ${id}`);
 				notes: { kind: string; text: string }[];
 				results: { number: number }[];
 			};
-			console.log(`${row.id}  ${row.phase}  ${row.intent}
+			console.log(`${row.id}  ${row.phase}  ${row.title}
 Delivery: ${row.delivery}${row.deliveryFlexible ? " (agent may adapt)" : ""}`);
+			if (row.title !== row.intent) console.log(`Request: ${row.intent}`);
 			if (row.plan) {
 				console.log(
 					`Playbook: ${row.plan.playbook} · ${row.plan.done}/${row.plan.steps.length} steps`,

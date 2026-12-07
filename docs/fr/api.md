@@ -30,7 +30,7 @@ La publication exige des vérifications réussies, une origine GitHub, le droit 
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Lance ou retrouve le terminal principal. Runtime vaut codex ou claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Passe le token du propriétaire actuel dans from. Enregistre la synthèse et change de session. |
-| `objective.plan` | id, [playbook], [steps], [revision] | Enregistre le playbook dès son choix ou révise la liste des étapes. |
+| `objective.plan` | id, [playbook], [title], [steps], [revision] | Envoie le titre court avec les premières étapes. Omettre le titre lors des révisions conserve sa valeur. |
 | `step.start` | id, step | Démarre une étape disponible. Plusieurs étapes indépendantes peuvent avancer ensemble. |
 | `step.done` | id, step, evidence | Termine une étape en cours avec sa preuve. |
 | `objective.dependencies` | id, waitsFor | Remplace les prérequis avant le démarrage. |
@@ -51,3 +51,5 @@ Dans `waitsFor`, utilise un ID pour attendre un résultat vérifié, ou un objet
 Chaque étape a un identifiant stable, un titre et des prérequis facultatifs, par exemple `{"id":"tests","title":"Tester les permissions","after":["routes"]}`. Pour réviser le plan, passe sa `revision` courante et la liste complète. `objective.get` renvoie `phase` et `plan`, avec état, décisions et preuve de chaque étape. Dans `decision.ask`, `blocks:["routes"]` vise cette étape et ses dépendants. Omettre `blocks` suspend tout l’objectif. La réponse lève uniquement la décision correspondante.
 
 Une question identique réutilise sa référence. Utilise une clé stable si tu dois distinguer deux demandes. `options` est une liste de réponses, `owner` identifie le décideur dans ce client local de confiance et `expiresAt` est une date ISO avec fuseau horaire. Pour refuser, envoie `outcome:"rejected"` et le motif dans `answer`. Une question refusée ou expirée continue à bloquer le travail. Après renouvellement, la prochaine réponse doit inclure la nouvelle révision.
+
+`objective.list` et `objective.get` renvoient le libellé dans `title` et la demande complète dans `intent`. Sans titre publié, le libellé reprend la première ligne de la demande.

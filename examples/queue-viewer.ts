@@ -15,11 +15,15 @@ const viewer = Bun.serve({
 				body: JSON.stringify({ method: "objective.list" }),
 			});
 			if (!response.ok) throw Error(await response.text());
-			const objectives: { intent: string; status: string; delivery: string }[] =
-				await response.json();
+			const objectives: {
+				title?: string;
+				intent: string;
+				status: string;
+				delivery: string;
+			}[] = await response.json();
 			const rows = objectives.map(
-				({ intent, status, delivery }) =>
-					`<tr><td>${Bun.escapeHTML(intent)}</td><td>${Bun.escapeHTML(status)}</td><td>${Bun.escapeHTML(delivery)}</td></tr>`,
+				({ title, intent, status, delivery }) =>
+					`<tr><td>${Bun.escapeHTML(title ?? intent)}</td><td>${Bun.escapeHTML(status)}</td><td>${Bun.escapeHTML(delivery)}</td></tr>`,
 			);
 			return new Response(
 				`<!doctype html><html lang="en"><meta charset="utf-8">

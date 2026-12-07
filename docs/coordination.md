@@ -25,7 +25,7 @@ Hand off from a separate controlling terminal after stopping concurrent edits by
 
 ## See where work stands
 
-During framing, `kiros show ID` shows `framing` and the selected playbook as soon as the owner records it. The owner then publishes steps specific to the task. A back-office objective might look like this during execution.
+During framing, `kiros show ID` shows `framing` and the selected playbook as soon as the owner records it. The owner publishes a short title with the first steps. The queue shows that title alongside progress. Open the objective to read the full request. A back-office objective might look like this during execution.
 
 ```text
 Playbook: feature · 1/4 steps

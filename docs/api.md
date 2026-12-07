@@ -39,7 +39,7 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Launch or find the owner terminal. Runtime is codex or claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Use the current owner token as from. Save the checkpoint and switch sessions. |
-| `objective.plan` | id, [playbook], [steps], [revision] | Record a playbook before the first steps, or replace the step definitions. |
+| `objective.plan` | id, [playbook], [title], [steps], [revision] | Send the short objective title with the first steps. Omitting it on revisions keeps the current title. |
 | `step.start` | id, step | Start a ready step. Multiple independent steps can run. |
 | `step.done` | id, step, evidence | Complete a running step with evidence. |
 | `objective.dependencies` | id, waitsFor | Replace prerequisites before admission. |
@@ -60,3 +60,5 @@ In `waitsFor`, use an ID for a verified result, or an object such as `{"id":"api
 Each step has a stable ID, a title and optional prerequisites, e.g. `{"id":"tests","title":"Test permissions","after":["routes"]}`. Pass the current plan `revision` and the complete list when revising steps. `objective.get` returns `phase` and `plan` with each step’s state, decisions and evidence. In `decision.ask`, `blocks:["routes"]` holds that step and its dependents. Omit `blocks` to hold the whole objective. Answering clears only that decision.
 
 An identical question reuses its reference. Supply a stable key to distinguish separate requests. Pass answer strings in `options`, the decision maker in `owner` (routing metadata for trusted local clients), and a timezone-qualified ISO timestamp in `expiresAt`. Reject with `outcome:"rejected"` and the reason in `answer`. Rejection and expiry keep the gate closed. After renewal the next reply must include the new revision.
+
+`objective.list` and `objective.get` return the display title in `title` and the full request in `intent`. Until a title is published, the display title uses the first line of the request.
