@@ -25,18 +25,34 @@ const help = `Kiros · a local software factory
   kiros install-skills          Enable the skill for Codex and Claude Code`;
 
 function installSkills() {
-	for (const dir of [".agents", ".claude"]) {
-		const file = join(
+	const files = [".agents", ".claude"].map((dir) =>
+		join(
 			process.env.KIROS_SKILL_HOME ?? homedir(),
 			dir,
 			"skills",
 			"kiros",
 			"SKILL.md",
-		);
+		),
+	);
+	const digest = (value: string) =>
+		new Bun.CryptoHasher("sha256").update(value).digest("hex");
+	for (const file of files) {
+		const marker = join(dirname(file), ".kiros-installed");
+		if (existsSync(file)) {
+			const current = readFileSync(file, "utf8");
+			if (
+				current !== skill &&
+				(!existsSync(marker) ||
+					readFileSync(marker, "utf8") !== digest(current))
+			)
+				throw Error(`Existing skill contains custom changes: ${file}`);
+		}
+	}
+	for (const file of files) {
 		mkdirSync(dirname(file), { recursive: true });
-		if (existsSync(file) && readFileSync(file, "utf8") !== skill)
-			throw Error(`An existing skill needs a manual update: ${file}`);
+		const marker = join(dirname(file), ".kiros-installed");
 		writeFileSync(file, skill);
+		writeFileSync(marker, digest(skill));
 		console.log(file);
 	}
 }
@@ -80,7 +96,9 @@ async function setup(core: Kiros) {
 			practices.instructions,
 		);
 		const proposed = { delivery, checks, instructions };
-		console.log(JSON.stringify(proposed, null, 2));
+		console.log(
+			`Delivery: ${delivery}\nChecks: ${checks.join(", ") || "none"}\nPractices: ${instructions}`,
+		);
 		if (
 			(await ask("Save .kiros/factory.json? (y/n)", "y")).toLowerCase() === "y"
 		) {
@@ -181,8 +199,10 @@ async function main() {
 		}
 		const result = core.call(request);
 		if (cmd === "review") process.stdout.write(markdown(result as Review));
-		else if (cmd === "patch") process.stdout.write((result as Review).patch);
-		else if (cmd === "list") {
+		else if (cmd === "patch") {
+			const { patch, patchEncoding } = result as Review;
+			process.stdout.write(Buffer.from(patch, patchEncoding));
+		} else if (cmd === "list") {
 			const rows = result as { id: string; status: string; intent: string }[];
 			console.log(
 				rows.map((r) => `${r.id}  ${r.status}  ${r.intent}`).join("\n") ||
@@ -199,8 +219,32 @@ async function main() {
 					id,
 			);
 			if (review.checks.some((c) => !c.passed)) process.exitCode = 1;
-		} else
-			console.log(JSON.stringify(result, null, cmd === "api" ? undefined : 2));
+		} else if (cmd === "api") console.log(JSON.stringify(result));
+		else if (cmd === "publish") console.log((result as { url: string }).url);
+		else {
+			const row = result as {
+				id: string;
+				intent: string;
+				delivery: string;
+				status: string;
+				workspace: string | null;
+				practices: Practices | null;
+				notes: { kind: string; text: string }[];
+				results: { number: number }[];
+			};
+			console.log(`${row.id}  ${row.status}  ${row.intent}
+Delivery: ${row.delivery}`);
+			if (row.workspace) console.log(`Checkout: ${row.workspace}`);
+			if (row.practices)
+				console.log(`Practices: ${row.practices.instructions}
+Checks: ${row.practices.checks.join(", ") || "none"}`);
+			for (const note of row.notes) console.log(`${note.kind}: ${note.text}`);
+			if (row.results.length)
+				console.log(
+					`Results: ${row.results.map((r) => r.number).join(", ")}. Run kiros review ${row.id}`,
+				);
+			if (cmd === "add") console.log(`Start with kiros start ${row.id}`);
+		}
 	} finally {
 		core.close();
 	}

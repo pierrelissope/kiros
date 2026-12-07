@@ -14,7 +14,7 @@ curl --unix-socket "$(git rev-parse --path-format=absolute --git-common-dir)/kir
   http://localhost/api -d '{"method":"objective.list"}'
 ```
 
-The API runs with the local user's permissions. Project checks are shell commands. Use it with trusted local clients and trusted project practices. The socket supports the same operations as the CLI, including publication. Keep deployment and remote authentication in the client or service you build around it.
+The API runs with the local user's permissions. Project checks are shell commands. Run checks only on candidate code you trust to execute on your machine, including dependencies and scripts it invokes. Checks receive a temporary home and a minimal environment. They retain the local user’s filesystem and network access. Use an isolated machine or container for untrusted contributions. The socket supports the same operations as the CLI, including publication. Keep deployment and remote authentication in the client or service you build around it.
 
 | Method | Parameters | Result |
 | --- | --- | --- |
@@ -35,3 +35,5 @@ Practices carry `delivery` (patch, report or pr), `checks` (ordered shell comman
 For a new objective, commit the intended changes in its returned checkout. Finish with Markdown explaining the context, changes, architecture, verification and anything needing review. A report can finish at the baseline commit. A failed check is saved with its output. Publishing a PR uses the saved head and review and requires the configured checks to pass. Retrying publication updates the open draft on the objective branch. Each saved result records its commit. If the checkout moves, retrieve or generate the current review before publishing.
 
 To improve a practice, record the same friction description on affected objectives, link a new objective with `source`, and compare the old and proposed behavior. Adopt the resulting change through repository review. Subsequent work uses the versioned practice when it starts.
+
+The API result includes `patchEncoding` (`utf8` or `base64`). The CLI always writes original patch bytes. After an amended commit is verified again, publication updates its existing branch with a Git lease on the last published head. An intervening push from another user requires reconciliation.

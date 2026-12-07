@@ -33,12 +33,12 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 	};
 	const entry = resolve(import.meta.dir, "../src/cli.ts");
 	function cli(args: string[], env: Record<string, string> = {}) {
-		const process = Bun.spawnSync([Bun.which("bun")!, entry, ...args], {
+		const child = Bun.spawnSync([process.execPath, entry, ...args], {
 			cwd: root,
 			env: { ...Bun.env, ...env },
 		});
-		if (process.exitCode) throw Error(process.stderr.toString());
-		return process.stdout.toString();
+		if (child.exitCode) throw Error(child.stderr.toString());
+		return child.stdout.toString();
 	}
 	try {
 		await api("project.configure", {
@@ -49,7 +49,9 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 			},
 		});
 		for (const format of ["report", "pr"]) {
-			const row = JSON.parse(cli(["add", "Investigate exports", format]));
+			const row = {
+				id: cli(["add", "Investigate exports", format]).split(" ")[0],
+			};
 			const started = await api("objective.start", { id: row.id });
 			if (format === "pr") {
 				writeFileSync(join(started.workspace, "out"), "fixed");
@@ -59,7 +61,9 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 			const body =
 				"## Why\n\nEmpty exports should work.\n\n## How\n\nReturn an empty result.";
 			writeFileSync(join(temp, "review.md"), body);
-			cli(["finish", row.id, join(temp, "review.md")]);
+			if (format === "report")
+				await api("objective.finish", { id: row.id, body });
+			else cli(["finish", row.id, join(temp, "review.md")]);
 			expect(cli(["review", row.id])).toContain(body);
 			if (format === "report") {
 				expect(cli(["patch", row.id])).toBe("");
@@ -87,19 +91,35 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 				{ mode: 0o755 },
 			);
 			const artifact = join(temp, "pr.md");
-			const result = JSON.parse(
-				cli(["publish", row.id], {
-					PATH: `${temp}:${Bun.env.PATH}`,
-					TEST_GIT: String(realGit),
-					TEST_REMOTE: bare,
-					TEST_BODY: artifact,
-				}),
-			);
+			const env = {
+				PATH: `${temp}:${Bun.env.PATH}`,
+				TEST_GIT: String(realGit),
+				TEST_REMOTE: bare,
+				TEST_BODY: artifact,
+			};
+			const url = cli(["publish", row.id], env).trim();
+			expect(url).toBe("https://github.com/example/kiros-test/pull/1");
+			const result = await api("result.get", { id: row.id });
 			expect(git(bare, "rev-parse", `refs/heads/kiros/${row.id}`).trim()).toBe(
 				result.head,
 			);
 			expect(readFileSync(artifact, "utf8")).toContain(result.head);
 			expect(readFileSync(artifact, "utf8")).toContain(body);
+			writeFileSync(join(started.workspace, "out"), "amended");
+			git(started.workspace, "commit", "-qam", "amended", "--amend");
+			await api("objective.finish", { id: row.id, body: "Updated review" });
+			writeFileSync(
+				join(temp, "gh"),
+				`#!/bin/sh
+case "$2" in list) echo '[{"url":"https://github.com/example/kiros-test/pull/1","isCrossRepository":false}]';; edit) cat > "$TEST_BODY";; *) exit 2;; esac
+`,
+				{ mode: 0o755 },
+			);
+			expect(cli(["publish", row.id], env).trim()).toBe(url);
+			expect(readFileSync(artifact, "utf8")).toContain("Updated review");
+			expect(git(bare, "rev-parse", `refs/heads/kiros/${row.id}`).trim()).toBe(
+				git(started.workspace, "rev-parse", "HEAD").trim(),
+			);
 		}
 	} finally {
 		await server.stop(true);

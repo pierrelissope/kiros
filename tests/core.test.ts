@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Kiros } from "../src/core";
@@ -94,5 +100,55 @@ test("a second client recovers the queue, verifies the exact commit and exports 
 	} finally {
 		core.close();
 		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("project setup stays in the repository and API retries preserve the requested work", () => {
+	const root = fixture();
+	const outside = mkdtempSync(join(tmpdir(), "kiros-outside-"));
+	const core = new Kiros(root);
+	const api = (method: string, params = {}) => core.call({ method, params });
+	try {
+		symlinkSync(outside, join(root, ".kiros"));
+		const practices = { delivery: "pr", checks: [], instructions: "Review" };
+		expect(() => api("project.configure", { practices })).toThrow(
+			"inside the repository",
+		);
+		rmSync(join(root, ".kiros"));
+		api("project.configure", { practices });
+		const params = { id: "export", intent: "Fix export" };
+		api("objective.add", params);
+		api("project.configure", {
+			practices: { ...practices, delivery: "report" },
+			previous: { instructions: "Review", checks: [], delivery: "pr" },
+		});
+		expect(api("objective.add", params)).toMatchObject({ delivery: "pr" });
+		api("objective.add", { ...params, id: "Export" });
+		const lower = api("objective.start", { id: "export" }) as {
+			workspace: string;
+		};
+		const upper = api("objective.start", { id: "Export" }) as {
+			workspace: string;
+		};
+		expect(lower.workspace).not.toBe(upper.workspace);
+		writeFileSync(join(upper.workspace, "value"), Buffer.from([0xe9, 0x0a]));
+		git(upper.workspace, "commit", "-qam", "legacy encoding");
+		const result = api("objective.finish", {
+			id: "Export",
+			body: "Review",
+		}) as Review;
+		expect(result.patchEncoding).toBe("base64");
+		writeFileSync(
+			join(root, "change.patch"),
+			Buffer.from(result.patch, result.patchEncoding),
+		);
+		git(lower.workspace, "apply", join(root, "change.patch"));
+		expect(readFileSync(join(lower.workspace, "value"))).toEqual(
+			Buffer.from([0xe9, 0x0a]),
+		);
+	} finally {
+		core.close();
+		rmSync(root, { recursive: true, force: true });
+		rmSync(outside, { recursive: true, force: true });
 	}
 });

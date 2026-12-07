@@ -49,6 +49,7 @@ export class Kiros {
       PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS objectives(id TEXT PRIMARY KEY, intent TEXT NOT NULL, delivery TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', base TEXT, branch TEXT, workspace TEXT, practices TEXT, source TEXT REFERENCES objectives(id));
       CREATE TABLE IF NOT EXISTS results(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
 	}
 	close() {
@@ -141,7 +142,7 @@ export class Kiros {
 				git(
 					this.root,
 					"update-ref",
-					`refs/kiros/results/${row.id}/${result.head}`,
+					`refs/kiros/results/${Buffer.from(row.id).toString("hex")}/${result.head}`,
 					result.head,
 				);
 				const previous = this.latest(row.id);
@@ -192,7 +193,7 @@ export class Kiros {
 				const row = this.objective(id);
 				if (
 					row.intent !== intent ||
-					row.delivery !== format ||
+					(p.delivery !== undefined && row.delivery !== format) ||
 					row.source !== source
 				)
 					throw Error("Objective id already belongs to a different request.");
@@ -241,12 +242,24 @@ export class Kiros {
 					method: "result.get",
 					params: { id: row.id },
 				}) as Review;
+				const published = this.db
+					.query<{ head: string }, [string]>(
+						"SELECT head FROM publications WHERE objective=?",
+					)
+					.get(row.id);
 				const url = publish(
 					this.root,
 					row.id,
 					row.intent,
 					row.branch ?? "",
 					result,
+					published?.head,
+					() =>
+						this.db
+							.query(
+								"INSERT INTO publications(objective,head) VALUES(?,?) ON CONFLICT(objective) DO UPDATE SET head=excluded.head",
+							)
+							.run(row.id, result.head),
 				);
 				this.db
 					.query(

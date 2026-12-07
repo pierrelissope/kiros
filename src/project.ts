@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
 	existsSync,
 	linkSync,
+	lstatSync,
 	mkdirSync,
 	readFileSync,
 	renameSync,
@@ -63,8 +64,8 @@ export function project(cwd: string) {
 
 export function suggested(root: string): Practices {
 	const manifest = join(root, "package.json");
-	const scripts = existsSync(manifest)
-		? JSON.parse(readFileSync(manifest, "utf8")).scripts
+	const pkg = existsSync(manifest)
+		? JSON.parse(readFileSync(manifest, "utf8"))
 		: {};
 	const runner =
 		existsSync(join(root, "bun.lock")) || existsSync(join(root, "bun.lockb"))
@@ -75,8 +76,15 @@ export function suggested(root: string): Practices {
 					? "yarn"
 					: "npm";
 	let checks = ["test", "lint", "typecheck"]
-		.filter((key) => scripts?.[key])
+		.filter((key) => pkg.scripts?.[key])
 		.map((key) => `${runner} run ${key}`);
+	if (checks.length && (pkg.devDependencies || pkg.dependencies)) {
+		if (runner === "bun" || runner === "pnpm")
+			checks.unshift(`${runner} install --frozen-lockfile`);
+		else if (runner === "npm" && existsSync(join(root, "package-lock.json")))
+			checks.unshift("npm ci");
+		else checks.unshift(`${runner} install`);
+	}
 	if (!checks.length && existsSync(join(root, "go.mod")))
 		checks = ["go test ./..."];
 	if (!checks.length && existsSync(join(root, "Cargo.toml")))
@@ -90,6 +98,12 @@ export function suggested(root: string): Practices {
 }
 export function settings(cwd: string) {
 	const { root, file } = project(cwd);
+	for (const path of [join(root, ".kiros"), file]) {
+		if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())
+			throw Error(
+				"The .kiros configuration must reside inside the repository.",
+			);
+	}
 	const configured = existsSync(file);
 	return {
 		root,
@@ -111,7 +125,8 @@ export function configure(cwd: string, value: unknown, previous?: unknown) {
 		return current;
 	if (
 		current.configured &&
-		JSON.stringify(current.practices) !== JSON.stringify(previous)
+		(!previous ||
+			JSON.stringify(current.practices) !== JSON.stringify(validate(previous)))
 	)
 		throw Error("Settings changed. Read the current configuration first.");
 	const temp = `${current.file}.${randomUUID()}`;

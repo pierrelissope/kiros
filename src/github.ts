@@ -8,6 +8,8 @@ export function publish(
 	title: string,
 	base: string,
 	result: Review,
+	previous: string | undefined,
+	recordPush: () => void,
 ) {
 	if (!base) throw Error("The objective needs a named target branch.");
 	if (result.stale !== false || result.checks.some((c) => !c.passed))
@@ -24,7 +26,7 @@ export function publish(
 			"Publishing requires a GitHub origin and an authenticated gh CLI.",
 		);
 	const repo = match[1];
-	const branch = `kiros/${id}`;
+	const branch = `kiros/${id.replace(/[A-Z]/g, (c) => `+${c.toLowerCase()}`)}`;
 	function gh(args: string[], body?: string) {
 		return execFileSync("gh", [...args, "--repo", repo], {
 			cwd: root,
@@ -48,7 +50,15 @@ export function publish(
 		]),
 	) as { url: string; isCrossRepository: boolean }[];
 	const existing = prs.find((pr) => !pr.isCrossRepository);
-	git(root, "push", "origin", `${result.head}:refs/heads/${branch}`);
+	const ref = `refs/heads/${branch}`;
+	git(
+		root,
+		"push",
+		"origin",
+		`--force-with-lease=${ref}:${previous ?? ""}`,
+		`${result.head}:${ref}`,
+	);
+	recordPush();
 	if (existing) {
 		gh(["pr", "edit", existing.url, "--body-file", "-"], markdown(result));
 		return existing.url;
