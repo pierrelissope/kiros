@@ -15,7 +15,7 @@ theme:
     text: Inter
     code: IBM Plex Mono
   icon:
-    logo: material/book-open-variant
+    logo: material/layers-triple-outline
   features:
     - content.code.copy
     - content.action.edit

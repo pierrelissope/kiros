@@ -6,7 +6,7 @@ Pars d’une question sur ton projet et retrouve le rapport dans ton terminal. C
 
 La première commande installe la CLI depuis GitHub. La seconde ajoute les instructions qui permettent à Codex et Claude Code de piloter Kiros.
 
-```sh
+```sh title="Terminal"
 bun add --global github:pierrelissope/kiros
 kiros install-skills
 ```

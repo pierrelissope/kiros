@@ -6,7 +6,7 @@ Take one of your projects from a question to a saved report. This guide covers t
 
 Install the CLI from the project's GitHub repository. The second command registers the Kiros skill for Codex and Claude Code.
 
-```sh
+```sh title="Terminal"
 bun add --global github:pierrelissope/kiros
 kiros install-skills
 ```
