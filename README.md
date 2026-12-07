@@ -20,6 +20,6 @@ Your agent picks up the objective and follows your project's practices. Kiros ru
 
 - **Define the work.** Keep checks and team practices in Git. Your agent can delegate steps using its own tools.
 - **Choose the interface.** The CLI, agent skill and your own clients share one local API. A dashboard can read the same queue your agent uses. [Build a queue viewer](docs/build.md)
-- **Improve a practice.** Record recurring problems on objectives, try a change to the playbook, then compare the results before adopting it. [Examples](docs/examples.md)
+- **Improve a practice.** Record recurring problems on objectives, try a change to the playbook, then compare the results before adopting it [Examples](docs/examples.md)
 
 [Documentation website](https://pierrelissope.github.io/kiros/) · [Contribute](CONTRIBUTING.md) · [API reference](docs/api.md) · [MIT license](LICENSE)
