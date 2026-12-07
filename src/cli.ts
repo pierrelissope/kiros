@@ -527,10 +527,18 @@ Connect with kiros open ${id}`);
 				status: string;
 				answer: string | null;
 				revision: number;
+				notification?: { state: string; reason?: string };
 			};
 			console.log(
 				`${item.status} · revision ${item.revision}${item.answer ? ` · ${item.answer}` : ""}`,
 			);
+			if (
+				item.notification &&
+				["unavailable", "unconfirmed"].includes(item.notification.state)
+			)
+				console.error(
+					`Decision saved. Owner notification ${item.notification.state}. ${item.notification.reason ?? "Inspect the owner terminal."}`,
+				);
 		} else if (cmd === "improvements") {
 			const groups = result as ReturnType<typeof metrics>;
 			if (!groups.length) console.log("No recurring causes yet.");

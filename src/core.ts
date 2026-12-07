@@ -19,7 +19,7 @@ import {
 	submitEntry,
 } from "./inbox";
 import { metrics, observeCause, suggestPractices } from "./learning";
-import { launch, owner } from "./owner";
+import { launch, notifyDecision, owner } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import {
 	delivery,
@@ -72,6 +72,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS signals(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL,evidence TEXT NOT NULL,PRIMARY KEY(objective,name));
       CREATE TABLE IF NOT EXISTS workers(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL, provider TEXT NOT NULL, address TEXT NOT NULL, PRIMARY KEY(objective,name));
       CREATE TABLE IF NOT EXISTS inbox(ref TEXT PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), key TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL, recommendation TEXT NOT NULL, answer TEXT, resolution TEXT, blocks TEXT NOT NULL DEFAULT '[]', details TEXT NOT NULL DEFAULT '{}', UNIQUE(objective,key));
+      CREATE TABLE IF NOT EXISTS decision_wakes(ref TEXT REFERENCES inbox(ref),revision INTEGER,outcome TEXT,state TEXT NOT NULL,PRIMARY KEY(ref,revision,outcome));
       CREATE TABLE IF NOT EXISTS blocker_observations(objective TEXT NOT NULL REFERENCES objectives(id), cause TEXT NOT NULL, practice TEXT NOT NULL, PRIMARY KEY(objective,cause));
       CREATE TABLE IF NOT EXISTS measured_practices(cause TEXT NOT NULL, playbook TEXT NOT NULL, proposal TEXT UNIQUE NOT NULL REFERENCES inbox(ref), adoptedThrough INTEGER, fixCommit TEXT, PRIMARY KEY(cause,playbook));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
@@ -676,8 +677,8 @@ export class Kiros {
 				return this.db.transaction(() => metrics(this.db, this.root))();
 			case "decision.renew":
 				return this.db.transaction(() => renewDecision(this.db, p)).immediate();
-			case "inbox.resolve":
-				return this.db
+			case "inbox.resolve": {
+				const item = this.db
 					.transaction(() =>
 						resolveEntry(
 							this.db,
@@ -688,6 +689,11 @@ export class Kiros {
 						),
 					)
 					.immediate();
+				if (item.kind !== "decision" || item.resolution === "policy")
+					return item;
+				const notification = notifyDecision(this.db, item);
+				return { ...item, notification };
+			}
 			case "objective.context":
 			case "objective.note":
 				return this.db

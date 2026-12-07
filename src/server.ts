@@ -13,6 +13,7 @@ export function serve(core: Kiros) {
 				const call = (await request.json()) as Request;
 				if (
 					call.method === "objective.finish" ||
+					call.method === "inbox.resolve" ||
 					call.method === "result.publish"
 				) {
 					server.timeout(request, 0);
