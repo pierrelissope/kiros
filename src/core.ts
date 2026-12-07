@@ -2,7 +2,22 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+	blockers,
+	dependencies,
+	setDependencies,
+	waitsFor,
+} from "./dependencies";
 import { publish } from "./github";
+import {
+	openEntries,
+	privateInstructions,
+	required,
+	resolveEntry,
+	sharedInbox,
+	submitEntry,
+} from "./inbox";
+import { launch, owner } from "./owner";
 import {
 	configure,
 	delivery,
@@ -13,12 +28,6 @@ import {
 } from "./project";
 import type { Review } from "./review";
 import { checkout, snapshot } from "./workspace";
-
-function required(value: unknown, label: string): string {
-	if (typeof value !== "string" || !value.trim())
-		throw Error(`Missing ${label}.`);
-	return value.trim();
-}
 
 type Objective = {
 	id: string;
@@ -50,6 +59,13 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS objectives(id TEXT PRIMARY KEY, intent TEXT NOT NULL, delivery TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', base TEXT, branch TEXT, workspace TEXT, practices TEXT, source TEXT REFERENCES objectives(id));
       CREATE TABLE IF NOT EXISTS results(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
+      CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
+      CREATE TABLE IF NOT EXISTS flexible_deliveries(objective TEXT PRIMARY KEY REFERENCES objectives(id));
+      CREATE TABLE IF NOT EXISTS dependencies(objective TEXT NOT NULL REFERENCES objectives(id), prerequisite TEXT NOT NULL REFERENCES objectives(id), condition TEXT NOT NULL, proof TEXT, PRIMARY KEY(objective,prerequisite,condition));
+      CREATE TABLE IF NOT EXISTS signals(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL,evidence TEXT NOT NULL,PRIMARY KEY(objective,name));
+      CREATE TABLE IF NOT EXISTS workers(objective TEXT NOT NULL REFERENCES objectives(id), name TEXT NOT NULL, provider TEXT NOT NULL, address TEXT NOT NULL, PRIMARY KEY(objective,name));
+      CREATE TABLE IF NOT EXISTS inbox(ref TEXT PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), key TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL, recommendation TEXT NOT NULL, answer TEXT, resolution TEXT, UNIQUE(objective,key));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
 	}
 	close() {
@@ -62,9 +78,62 @@ export class Kiros {
 		if (!row) throw Error("Unknown objective.");
 		return row;
 	}
+	private pending(id: string) {
+		return this.db
+			.query<{ ref: string }, [string]>(
+				"SELECT ref FROM inbox WHERE objective=? AND kind='decision' AND answer IS NULL ORDER BY rowid",
+			)
+			.all(id)
+			.map((r) => r.ref);
+	}
+	private gate(row: Objective, base?: string) {
+		const edges = waitsFor(this.db, row.id);
+		const reasons = this.pending(row.id).map(
+			(ref) => `Decision pending: ${ref}`,
+		);
+		const check =
+			!row.base && edges.length
+				? blockers(this.db, edges, this.root, base ?? "HEAD")
+				: { blocked: [], proofs: [] };
+		reasons.push(...check.blocked);
+		const proofs = row.base
+			? this.db
+					.query<{ id: string; when: string; proof: string }, [string]>(
+						"SELECT prerequisite AS id,condition AS 'when',proof FROM dependencies WHERE objective=? ORDER BY prerequisite,condition",
+					)
+					.all(row.id)
+			: check.proofs;
+		return { open: reasons.length === 0, reasons, waitsFor: edges, proofs };
+	}
+	private checkGate(row: Objective, base?: string) {
+		const gate = this.gate(row, base);
+		if (!gate.open)
+			throw Error(`Objective blocked: ${gate.reasons.join("; ")}`);
+		return gate;
+	}
 	private view(row: Objective) {
 		return {
 			...row,
+			gate: this.gate(row),
+			owner: owner(this.db, row.id),
+			deliveryFlexible: Boolean(
+				this.db
+					.query("SELECT 1 FROM flexible_deliveries WHERE objective=?")
+					.get(row.id),
+			),
+			signals: this.db
+				.query(
+					"SELECT name,evidence FROM signals WHERE objective=? ORDER BY name",
+				)
+				.all(row.id),
+			workers: this.db
+				.query(
+					"SELECT name,provider,address FROM workers WHERE objective=? ORDER BY name",
+				)
+				.all(row.id),
+			inbox: this.db
+				.query("SELECT * FROM inbox WHERE objective=? ORDER BY rowid")
+				.all(row.id),
 			practices: row.practices
 				? (JSON.parse(row.practices) as Practices)
 				: null,
@@ -85,20 +154,40 @@ export class Kiros {
 		this.db
 			.transaction(() => {
 				const row = this.objective(id);
-				if (row.base) return;
+				if (row.base) {
+					this.checkGate(row);
+					return;
+				}
 				const config = settings(this.root);
 				if (!config.configured)
 					throw Error("Configure the repository with kiros setup first.");
 				const base = git(this.root, "rev-parse", "HEAD").trim();
+				const admission = this.checkGate(row, base);
+				for (const item of admission.proofs)
+					this.db
+						.query(
+							"UPDATE dependencies SET proof=? WHERE objective=? AND prerequisite=? AND condition=?",
+						)
+						.run(item.proof, row.id, item.id, item.when);
+				const personal = privateInstructions(this.db);
+				const practices = personal.length
+					? {
+							...config.practices,
+							guidance: [
+								...new Set([...(config.practices.guidance ?? []), ...personal]),
+							],
+						}
+					: config.practices;
 				const branch = git(this.root, "branch", "--show-current").trim();
 				this.db
 					.query("UPDATE objectives SET base=?,branch=?,practices=? WHERE id=?")
-					.run(base, branch, JSON.stringify(config.practices), row.id);
+					.run(base, branch, JSON.stringify(practices), row.id);
 			})
 			.immediate();
 		return this.db
 			.transaction(() => {
 				const row = this.objective(id);
+				this.checkGate(row);
 				if (row.workspace) {
 					if (!existsSync(row.workspace))
 						throw Error(`Objective checkout is missing: ${row.workspace}`);
@@ -119,21 +208,53 @@ export class Kiros {
 			})
 			.immediate();
 	}
-	private finish(id: unknown, body: unknown) {
+	private finish(
+		id: unknown,
+		body: unknown,
+		format: unknown,
+		extra: unknown = [],
+	) {
 		const row = this.objective(id);
 		if (!row.workspace || !row.base || !row.practices)
 			throw Error("Start this objective first.");
+		this.checkGate(row);
 		const review = required(body, "review or report Markdown");
+		const selected = delivery(format ?? row.delivery);
+		if (
+			!Array.isArray(extra) ||
+			!extra.every((x) => typeof x === "string" && x.trim())
+		)
+			throw Error("checks must be a list of shell commands.");
+		const permitted = () => {
+			const current = this.objective(id);
+			if (
+				selected !== current.delivery &&
+				!this.db
+					.query("SELECT 1 FROM flexible_deliveries WHERE objective=?")
+					.get(row.id)
+			)
+				throw Error("The requested delivery is fixed.");
+		};
+		permitted();
 		const result: Result = {
-			...snapshot(
-				row.workspace,
-				row.base,
-				(JSON.parse(row.practices) as Practices).checks,
-			),
+			...snapshot(row.workspace, row.base, [
+				...new Set([
+					...(JSON.parse(row.practices) as Practices).checks,
+					...extra,
+				]),
+			]),
 			review,
 		};
 		return this.db
 			.transaction(() => {
+				this.checkGate(row);
+				permitted();
+				this.db
+					.query("UPDATE objectives SET delivery=? WHERE id=?")
+					.run(selected, row.id);
+				this.db
+					.query("DELETE FROM flexible_deliveries WHERE objective=?")
+					.run(row.id);
 				if (
 					git(row.workspace as string, "rev-parse", "HEAD").trim() !==
 					result.head
@@ -171,46 +292,125 @@ export class Kiros {
 	call({ method, params: p = {} }: Request): unknown {
 		switch (method) {
 			case "project.inspect":
-				return settings(this.root);
+				return {
+					...settings(this.root),
+					privateGuidance: privateInstructions(this.db),
+				};
 			case "project.configure":
 				return this.db
 					.transaction(() => configure(this.root, p.practices, p.previous))
 					.immediate();
-			case "objective.add": {
-				const intent = required(p.intent, "objective");
-				const format = delivery(
-					p.delivery ?? settings(this.root).practices.delivery,
-				);
-				const source = p.source ? this.objective(p.source).id : null;
-				const id = p.id === undefined ? randomUUID() : required(p.id, "id");
-				if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}$/.test(id))
-					throw Error("Invalid objective id.");
-				this.db
-					.query(
-						"INSERT INTO objectives(id,intent,delivery,source) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
-					)
-					.run(id, intent, format, source);
-				const row = this.objective(id);
-				if (
-					row.intent !== intent ||
-					(p.delivery !== undefined && row.delivery !== format) ||
-					row.source !== source
-				)
-					throw Error("Objective id already belongs to a different request.");
-				return this.view(row);
-			}
+			case "objective.add":
+				return this.db
+					.transaction(() => {
+						const intent = required(p.intent, "objective");
+						const format = delivery(
+							p.delivery ?? settings(this.root).practices.delivery,
+						);
+						const source = p.source ? this.objective(p.source).id : null;
+						const id = p.id === undefined ? randomUUID() : required(p.id, "id");
+						if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}$/.test(id))
+							throw Error("Invalid objective id.");
+						const inserted = this.db
+							.query(
+								"INSERT INTO objectives(id,intent,delivery,source) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+							)
+							.run(id, intent, format, source);
+						if (inserted.changes && p.delivery === undefined)
+							this.db
+								.query("INSERT INTO flexible_deliveries VALUES(?)")
+								.run(id);
+						const row = this.objective(id);
+						if (
+							row.intent !== intent ||
+							(p.delivery !== undefined && row.delivery !== format) ||
+							row.source !== source
+						)
+							throw Error(
+								"Objective id already belongs to a different request.",
+							);
+						if (p.waitsFor !== undefined) {
+							const edges = dependencies(p.waitsFor);
+							if (
+								!inserted.changes &&
+								JSON.stringify(edges) !== JSON.stringify(waitsFor(this.db, id))
+							)
+								throw Error("Objective id has different dependencies.");
+							setDependencies(this.db, id, edges);
+						}
+						return this.view(row);
+					})
+					.immediate();
+			case "objective.dependencies":
+				return this.db
+					.transaction(() => {
+						const row = this.objective(p.id);
+						setDependencies(this.db, row.id, dependencies(p.waitsFor));
+						return this.gate(row);
+					})
+					.immediate();
+			case "objective.signal":
+				return this.db
+					.transaction(() => {
+						const row = this.objective(p.id);
+						const name = required(p.name, "signal name"),
+							evidence = required(p.evidence, "signal evidence");
+						if (!/^[A-Za-z0-9_-]{1,80}$/.test(name))
+							throw Error("Invalid signal name.");
+						const old = this.db
+							.query<{ evidence: string }, [string, string]>(
+								"SELECT evidence FROM signals WHERE objective=? AND name=?",
+							)
+							.get(row.id, name);
+						if (old && old.evidence !== evidence)
+							throw Error("Signal already recorded with different evidence.");
+						if (!old) {
+							this.checkGate(row);
+							this.db
+								.query("INSERT INTO signals VALUES(?,?,?)")
+								.run(row.id, name, evidence);
+						}
+						return { id: row.id, name, evidence };
+					})
+					.immediate();
+			case "objective.gate":
+				return this.gate(this.objective(p.id));
 			case "objective.list":
 				return this.db
-					.query(
-						"SELECT id,intent,delivery,status,source FROM objectives ORDER BY rowid",
-					)
-					.all();
+					.query<Objective, []>("SELECT * FROM objectives ORDER BY rowid")
+					.all()
+					.map((row) => ({
+						id: row.id,
+						intent: row.intent,
+						delivery: row.delivery,
+						status: row.status,
+						source: row.source,
+						blockedBy: this.gate(row).reasons,
+					}));
 			case "objective.get":
 				return this.view(this.objective(p.id));
 			case "objective.start":
 				return this.start(p.id);
 			case "objective.finish":
-				return this.finish(p.id, p.body);
+				return this.finish(p.id, p.body, p.delivery, p.checks);
+			case "objective.run":
+			case "objective.handoff": {
+				const row = this.objective(p.id);
+				const workspace = row.workspace ?? this.start(row.id).workspace;
+				this.checkGate(this.objective(row.id));
+				if (!workspace || !existsSync(workspace))
+					throw Error("Objective checkout is missing.");
+				const transfer =
+					method === "objective.handoff"
+						? {
+								from: required(p.from, "current owner token"),
+								checkpoint: required(p.checkpoint, "handoff summary"),
+							}
+						: undefined;
+				if (transfer && !p.runtime)
+					throw Error("Choose the destination runtime.");
+				return launch(this.db, row.id, workspace, p.runtime, transfer);
+			}
 			case "result.get": {
 				const row = this.objective(p.id);
 				const saved =
@@ -238,6 +438,7 @@ export class Kiros {
 				const row = this.objective(p.id);
 				if (row.delivery !== "pr")
 					throw Error("This objective was not requested as a PR.");
+				this.checkGate(row);
 				const result = this.call({
 					method: "result.get",
 					params: { id: row.id },
@@ -268,14 +469,106 @@ export class Kiros {
 					.run(row.id, url, row.id, url);
 				return { url, head: result.head };
 			}
-			case "objective.note": {
-				const row = this.objective(p.id);
-				const kind = required(p.kind ?? "comment", "kind");
-				this.db
-					.query("INSERT INTO notes(objective,kind,text) VALUES(?,?,?)")
-					.run(row.id, kind, required(p.text, "note"));
-				return this.view(row);
-			}
+			case "worker.attach":
+			case "worker.detach":
+				return this.db
+					.transaction(() => {
+						const row = this.objective(p.id);
+						const name = required(p.name, "worker name");
+						if (method === "worker.detach")
+							this.db
+								.query("DELETE FROM workers WHERE objective=? AND name=?")
+								.run(row.id, name);
+						else {
+							const provider = required(p.provider, "provider"),
+								address = required(p.address, "address");
+							if (provider === "herdr" && !/^t[a-z0-9]+$/i.test(address))
+								throw Error("Expected a Herdr terminal ID.");
+							if (
+								provider === "web" &&
+								!["https:", "http:"].includes(new URL(address).protocol)
+							)
+								throw Error("Expected an HTTP(S) URL.");
+							const old = this.db
+								.query<{ provider: string; address: string }, [string, string]>(
+									"SELECT provider,address FROM workers WHERE objective=? AND name=?",
+								)
+								.get(row.id, name);
+							if (old && (old.provider !== provider || old.address !== address))
+								throw Error(
+									"Worker name is already attached. Detach it first.",
+								);
+							this.db
+								.query("INSERT OR IGNORE INTO workers VALUES(?,?,?,?)")
+								.run(row.id, name, provider, address);
+						}
+						return this.view(row);
+					})
+					.immediate();
+			case "inbox.list":
+				return p.scope === "all"
+					? sharedInbox()
+					: { items: openEntries(this.db), unavailable: [] };
+			case "decision.ask":
+			case "improvement.propose":
+				return this.db
+					.transaction(() => {
+						const row = this.objective(p.id);
+						return submitEntry(
+							this.db,
+							this.root,
+							join(this.state, "core.sqlite3"),
+							row.id,
+							method === "decision.ask" ? "decision" : "improvement",
+							p,
+						);
+					})
+					.immediate();
+			case "inbox.resolve":
+				return this.db
+					.transaction(() =>
+						resolveEntry(
+							this.db,
+							this.root,
+							required(p.ref, "reference"),
+							required(p.answer, "answer"),
+						),
+					)
+					.immediate();
+			case "objective.context":
+			case "objective.note":
+				return this.db
+					.transaction(() => {
+						const row = this.objective(p.id);
+						const kind =
+							method === "objective.context"
+								? "context"
+								: required(p.kind ?? "comment", "kind");
+						const text = required(p.text, "note");
+						if (
+							(p.notify ?? method === "objective.note") === true ||
+							p.priority === "critical"
+						) {
+							const key = required(p.key ?? randomUUID(), "request key");
+							const exists = this.db
+								.query("SELECT ref FROM inbox WHERE objective=? AND key=?")
+								.get(row.id, key);
+							submitEntry(
+								this.db,
+								this.root,
+								join(this.state, "core.sqlite3"),
+								row.id,
+								"notice",
+								{ ...p, key, category: kind },
+							);
+							if (exists) return this.view(row);
+						}
+						this.db
+							.query("INSERT INTO notes(objective,kind,text) VALUES(?,?,?)")
+							.run(row.id, kind, text);
+						return this.view(row);
+					})
+					.immediate();
 			case "improvement.list":
 				return this.db
 					.query(

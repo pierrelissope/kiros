@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import skill from "../skills/kiros/SKILL.md" with { type: "text" };
 import { Kiros, type Request } from "./core";
+import { sharedInbox } from "./inbox";
 import type { Practices } from "./project";
 import { markdown, type Review } from "./review";
 import { serve } from "./server";
@@ -12,11 +14,23 @@ import { serve } from "./server";
 const help = `Kiros · a local software factory
 
   kiros setup                   Configure project practices
-  kiros add "objective" [patch|pr|report]
+  kiros add "objective" [patch|pr|report|artifact] [--after ID | --integrated ID | --signal ID NAME] ...
   kiros list                    List objectives
+  kiros run ID [codex|claude]     Launch the main agent in its checkout
+  kiros handoff ID RUNTIME "checkpoint"
   kiros start ID                Get the objective checkout and practices
   kiros show ID                 Read state, notes and result versions
-  kiros finish ID FILE          Verify the committed work and save Markdown
+  kiros wait ID                 Wait until the objective can start
+  kiros signal ID NAME "evidence"
+  kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"]
+  kiros propose ID "practice"
+  kiros context ID "text" [--notify]       Add information for its workers
+  kiros attach ID NAME PROVIDER ADDRESS
+  kiros detach ID NAME
+  kiros open ID [NAME]            Connect to a linked Herdr terminal or web UI
+  kiros inbox                   Show pending items across local repositories
+  kiros [-C REPO] answer REF "answer"
+  kiros finish ID FILE [--as FORMAT] [--check COMMAND]   Verify the committed work and save Markdown
   kiros review ID               Read the review artifact or report
   kiros patch ID                Write the verified patch to stdout
   kiros publish ID              Open or update the requested GitHub draft PR
@@ -74,7 +88,7 @@ async function setup(core: Kiros) {
 			);
 		}
 		const delivery = await ask(
-			"Default delivery (patch, pr, report)",
+			"Default delivery (pr, patch, report, artifact)",
 			practices.delivery,
 		);
 		console.log(`Current checks: ${practices.checks.join(", ") || "none"}`);
@@ -91,13 +105,27 @@ async function setup(core: Kiros) {
 				checks.push(check);
 			}
 		} else if (action !== "keep") throw Error("Choose keep, replace or clear.");
-		const instructions = await ask(
-			"Working practices or playbook path",
-			practices.instructions,
+		const instructions = await ask("Working practices", practices.instructions);
+		const auto = await ask(
+			"Routine decision categories the agent may settle (comma-separated, or none)",
+			practices.autoDecide?.join(", ") || "none",
 		);
-		const proposed = { delivery, checks, instructions };
+		const autoDecide =
+			auto === "none"
+				? []
+				: auto
+						.split(",")
+						.map((x) => x.trim())
+						.filter(Boolean);
+		const proposed = {
+			...practices,
+			delivery,
+			checks,
+			instructions,
+			autoDecide,
+		};
 		console.log(
-			`Delivery: ${delivery}\nChecks: ${checks.join(", ") || "none"}\nPractices: ${instructions}`,
+			`Delivery: ${delivery}\nChecks: ${checks.join(", ") || "none"}\nPractices: ${instructions}\nAutomatic routine decisions: ${autoDecide.join(", ") || "none"}`,
 		);
 		if (
 			(await ask("Save .kiros/factory.json? (y/n)", "y")).toLowerCase() === "y"
@@ -114,7 +142,29 @@ async function setup(core: Kiros) {
 }
 
 async function main() {
-	const [cmd, ...args] = process.argv.slice(2);
+	const argv = process.argv.slice(2);
+	if (argv[0] === "-C") {
+		if (!argv[1]) throw Error("Usage: kiros -C REPO COMMAND");
+		process.chdir(argv[1]);
+		argv.splice(0, 2);
+	}
+	const [cmd, ...args] = argv;
+	if (cmd === "inbox") {
+		const { items, unavailable } = sharedInbox();
+		for (const i of items) {
+			console.log(
+				`[${i.priority}] ${i.kind} · ${i.objective} · ${i.repo}\n  ${i.text}\n  ${i.ref}`,
+			);
+			if (i.evidence !== "Unspecified")
+				console.log(`  Evidence: ${i.evidence}`);
+			if (i.recommendation) console.log(`  Suggested: ${i.recommendation}`);
+		}
+		if (!items.length)
+			console.log("No pending items in available repositories.");
+		for (const repo of unavailable)
+			console.error(`Unavailable repository: ${repo}`);
+		return;
+	}
 	if (cmd === "install-skills") return installSkills();
 	if (cmd === "--help" || cmd === "help" || cmd === "-h") {
 		console.log(help);
@@ -165,12 +215,148 @@ async function main() {
 			case "api":
 				request = JSON.parse(await Bun.stdin.text());
 				break;
-			case "add":
+			case "add": {
+				const rest = args.slice(1);
+				const delivery =
+					rest[0] && !rest[0].startsWith("--") ? rest.shift() : undefined;
+				const waitsFor = [];
+				while (rest.length) {
+					const flag = rest.shift(),
+						parent = rest.shift();
+					if (flag === "--signal" && parent && rest[0]) {
+						waitsFor.push({ id: parent, when: `signal:${rest.shift()}` });
+						continue;
+					}
+					if ((flag !== "--after" && flag !== "--integrated") || !parent)
+						throw Error(
+							"Expected --after ID, --integrated ID or --signal ID NAME.",
+						);
+					waitsFor.push({
+						id: parent,
+						when: flag === "--after" ? "ready" : "integrated",
+					});
+				}
 				request = {
 					method: "objective.add",
-					params: { intent: id, delivery: args[1] },
+					params: { intent: id, delivery, waitsFor },
 				};
 				break;
+			}
+			case "wait": {
+				for (;;) {
+					const gate = core.call({
+						method: "objective.gate",
+						params: { id },
+					}) as { open: boolean; reasons: string[] };
+					if (gate.open) {
+						console.log("Ready to proceed.");
+						return;
+					}
+					if (process.stdout.isTTY)
+						process.stdout.write(`\rWaiting: ${gate.reasons.join("; ")}\x1b[K`);
+					await Bun.sleep(1000);
+				}
+			}
+			case "detach":
+				request = { method: "worker.detach", params: { id, name: args[1] } };
+				break;
+			case "ask":
+				request = {
+					method: "decision.ask",
+					params: {
+						id,
+						category: args[1],
+						priority: args[2],
+						text: args[3],
+						evidence: args[4],
+						recommendation: args[5],
+					},
+				};
+				break;
+			case "propose":
+				request = {
+					method: "improvement.propose",
+					params: { id, text: args[1] },
+				};
+				break;
+			case "signal":
+				request = {
+					method: "objective.signal",
+					params: { id, name: args[1], evidence: args[2] },
+				};
+				break;
+			case "context":
+				request = {
+					method: "objective.context",
+					params: { id, text: args[1], notify: args[2] === "--notify" },
+				};
+				break;
+			case "answer":
+				request = {
+					method: "inbox.resolve",
+					params: { ref: id, answer: args[1] },
+				};
+				break;
+			case "attach":
+				request = {
+					method: "worker.attach",
+					params: { id, name: args[1], provider: args[2], address: args[3] },
+				};
+				break;
+			case "run":
+				request = { method: "objective.run", params: { id, runtime: args[1] } };
+				break;
+			case "handoff": {
+				const view = core.call({ method: "objective.get", params: { id } }) as {
+					owner: { token: string } | null;
+				};
+				if (!view.owner) throw Error("Start the owner with kiros run first.");
+				request = {
+					method: "objective.handoff",
+					params: {
+						id,
+						runtime: args[1],
+						checkpoint: args[2],
+						from: view.owner.token,
+					},
+				};
+				break;
+			}
+			case "open": {
+				const row = core.call({ method: "objective.get", params: { id } }) as {
+					workers: { name: string; provider: string; address: string }[];
+					owner: { address: string | null } | null;
+				};
+				const worker = args[1]
+					? row.workers.find((w) => w.name === args[1])
+					: row.owner?.address
+						? { provider: "herdr", address: row.owner.address }
+						: null;
+				if (!worker)
+					throw Error(
+						"Unknown worker. Use kiros show ID to list attached workers.",
+					);
+				if (worker.provider !== "web" && worker.provider !== "herdr") {
+					console.log(`${worker.provider}: ${worker.address}`);
+					return;
+				}
+				const app =
+					worker.provider === "herdr"
+						? "hc"
+						: process.platform === "darwin"
+							? "open"
+							: "xdg-open";
+				const proc = spawnSync(
+					app,
+					worker.provider === "herdr"
+						? ["attach", worker.address]
+						: [worker.address],
+					{ stdio: "inherit" },
+				);
+				if (proc.error) throw proc.error;
+				if (proc.status !== 0) throw Error("Could not open this worker.");
+				return;
+			}
 			case "list":
 				request = { method: "objective.list" };
 				break;
@@ -180,13 +366,23 @@ async function main() {
 			case "start":
 				request = { method: "objective.start", params: { id } };
 				break;
-			case "finish":
+			case "finish": {
 				if (!args[1]) throw Error("Usage: kiros finish ID FILE");
+				const checks: string[] = [];
+				let delivery: string | undefined;
+				for (let index = 2; index < args.length; index += 2) {
+					const value = args[index + 1];
+					if (!value) throw Error(`Expected a value after ${args[index]}`);
+					if (args[index] === "--as") delivery = value;
+					else if (args[index] === "--check") checks.push(value);
+					else throw Error("Expected --as FORMAT or --check COMMAND.");
+				}
 				request = {
 					method: "objective.finish",
-					params: { id, body: readFileSync(args[1], "utf8") },
+					params: { id, body: readFileSync(args[1], "utf8"), delivery, checks },
 				};
 				break;
+			}
 			case "review":
 			case "patch":
 				request = { method: "result.get", params: { id } };
@@ -203,10 +399,19 @@ async function main() {
 			const { patch, patchEncoding } = result as Review;
 			process.stdout.write(Buffer.from(patch, patchEncoding));
 		} else if (cmd === "list") {
-			const rows = result as { id: string; status: string; intent: string }[];
+			const rows = result as {
+				id: string;
+				status: string;
+				intent: string;
+				blockedBy: string[];
+			}[];
 			console.log(
-				rows.map((r) => `${r.id}  ${r.status}  ${r.intent}`).join("\n") ||
-					"No objectives yet.",
+				rows
+					.map(
+						(r) =>
+							`${r.id}  ${r.blockedBy.length ? "waiting" : r.status}  ${r.intent}`,
+					)
+					.join("\n") || "No objectives yet.",
 			);
 		} else if (cmd === "finish") {
 			const review = result as Review;
@@ -220,6 +425,18 @@ async function main() {
 			);
 			if (review.checks.some((c) => !c.passed)) process.exitCode = 1;
 		} else if (cmd === "api") console.log(JSON.stringify(result));
+		else if (cmd === "run" || cmd === "handoff") {
+			const session = result as { runtime: string; address: string };
+			console.log(`${session.runtime} · ${session.address}
+Connect with kiros open ${id}`);
+		} else if (cmd === "signal") console.log(`Recorded signal ${args[1]}.`);
+		else if (cmd === "ask" || cmd === "propose") {
+			const item = result as { ref: string; answer: string | null };
+			console.log(
+				`${item.ref}  ${item.answer ?? "Waiting for your decision."}`,
+			);
+		} else if (cmd === "answer")
+			console.log(`Recorded: ${(result as { answer: string }).answer}`);
 		else if (cmd === "publish") console.log((result as { url: string }).url);
 		else {
 			const row = result as {
@@ -229,15 +446,52 @@ async function main() {
 				status: string;
 				workspace: string | null;
 				practices: Practices | null;
+				gate: { reasons: string[] };
+				signals: { name: string; evidence: string }[];
+				owner: {
+					runtime: string;
+					address: string | null;
+					checkpoint: string;
+				} | null;
+				deliveryFlexible: boolean;
+				workers: { name: string; provider: string; address: string }[];
+				inbox: {
+					ref: string;
+					kind: string;
+					text: string;
+					priority: string;
+					evidence: string;
+					recommendation: string;
+					answer: string | null;
+				}[];
 				notes: { kind: string; text: string }[];
 				results: { number: number }[];
 			};
 			console.log(`${row.id}  ${row.status}  ${row.intent}
-Delivery: ${row.delivery}`);
+Delivery: ${row.delivery}${row.deliveryFlexible ? " (agent may adapt)" : ""}`);
+			if (row.owner)
+				console.log(`Owner: ${row.owner.runtime} · ${row.owner.address ?? "launch pending"}
+Checkpoint: ${row.owner.checkpoint || "initial session"}`);
 			if (row.workspace) console.log(`Checkout: ${row.workspace}`);
 			if (row.practices)
 				console.log(`Practices: ${row.practices.instructions}
 Checks: ${row.practices.checks.join(", ") || "none"}`);
+			for (const reason of row.gate.reasons) console.log(`Waiting: ${reason}`);
+			for (const w of row.workers)
+				console.log(`Worker: ${w.name} · ${w.provider} · ${w.address}`);
+			for (const signal of row.signals)
+				console.log(`Signal: ${signal.name} · ${signal.evidence}`);
+			for (const item of row.inbox) {
+				console.log(
+					`[${item.priority}] ${item.kind} ${item.ref}: ${item.text} → ${item.answer ?? "pending"}`,
+				);
+				if (item.evidence !== "Unspecified")
+					console.log(`  Evidence: ${item.evidence}`);
+				if (item.recommendation)
+					console.log(`  Suggested: ${item.recommendation}`);
+			}
+			for (const guidance of row.practices?.guidance ?? [])
+				console.log(`Practice: ${guidance}`);
 			for (const note of row.notes) console.log(`${note.kind}: ${note.text}`);
 			if (row.results.length)
 				console.log(

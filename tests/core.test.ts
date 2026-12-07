@@ -85,6 +85,7 @@ test("a second client recovers the queue, verifies the exact commit and exports 
 		api("objective.note", {
 			id: "feature",
 			kind: "friction",
+			notify: false,
 			text: "Missing fixture",
 		});
 		expect(api("improvement.list")).toMatchObject([

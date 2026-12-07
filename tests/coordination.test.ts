@@ -1,0 +1,349 @@
+import { expect, test } from "bun:test";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Kiros } from "../src/core";
+import { git } from "../src/project";
+
+function fixture() {
+	const temp = mkdtempSync(join(tmpdir(), "kiros-flow-"));
+	const prev = process.env.KIROS_HOME;
+	process.env.KIROS_HOME = join(temp, "catalog");
+	const clients: Kiros[] = [];
+	function connect(root: string) {
+		const core = new Kiros(root);
+		clients.push(core);
+		return (method: string, params = {}) => core.call({ method, params });
+	}
+	function repo(name: string) {
+		const root = join(temp, name);
+		mkdirSync(root);
+		git(root, "init", "-q", "-b", "main");
+		git(root, "config", "user.email", "kiros@local");
+		git(root, "config", "user.name", "Test");
+		git(root, "commit", "--allow-empty", "-qm", "init");
+		const api = connect(root);
+		api("project.configure", {
+			practices: {
+				delivery: "pr",
+				instructions: "Respect project rules.",
+				checks: [],
+				autoDecide: ["format", "security"],
+			},
+		});
+		git(root, "add", ".kiros");
+		git(root, "commit", "-qm", "config");
+		return { root, api };
+	}
+	return {
+		temp,
+		repo,
+		connect,
+		close: () => {
+			for (const core of clients) core.close();
+			if (prev === undefined) delete process.env.KIROS_HOME;
+			else process.env.KIROS_HOME = prev;
+			rmSync(temp, { recursive: true, force: true });
+		},
+	};
+}
+
+test("dependencies admit the verified revision, survive retries and freeze the starting proof", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("repo");
+		const parent = { id: "api" };
+		api("objective.add", { ...parent, intent: "Prepare contract" });
+		const child = {
+			id: "client",
+			intent: "Use contract",
+			waitsFor: [
+				{ id: "api", when: "integrated" },
+				"api",
+				{ id: "api", when: "signal:contract" },
+			],
+		};
+		api("objective.add", child);
+		expect(() => api("objective.start", { id: "client" })).toThrow("blocked");
+		expect(() =>
+			api("objective.dependencies", { id: "api", waitsFor: ["client"] }),
+		).toThrow("cycle");
+		expect(() =>
+			api("objective.dependencies", { id: "client", waitsFor: ["missing"] }),
+		).toThrow("Unknown prerequisite");
+		expect(api("objective.add", child)).toMatchObject({
+			gate: {
+				open: false,
+				waitsFor: [
+					{ id: "api", when: "integrated" },
+					{ id: "api", when: "ready" },
+					{ id: "api", when: "signal:contract" },
+				],
+			},
+		});
+		const { workspace } = api("objective.start", parent) as {
+			workspace: string;
+		};
+		git(workspace, "commit", "--allow-empty", "-qm", "contract");
+		api("objective.finish", {
+			...parent,
+			body: "Contract",
+			delivery: "artifact",
+			checks: ["test -d .kiros"],
+		});
+		const signal = {
+			...parent,
+			name: "contract",
+			evidence: "Schema validated",
+		};
+		api("objective.signal", signal);
+		api("objective.signal", signal);
+		expect(() =>
+			api("objective.signal", { ...signal, evidence: "another" }),
+		).toThrow("different");
+		expect(api("objective.gate", { id: "client" })).toMatchObject({
+			open: false,
+			reasons: [expect.stringContaining("starting history")],
+		});
+		git(root, "merge", "--ff-only", git(workspace, "rev-parse", "HEAD").trim());
+		expect(api("objective.start", { id: "client" })).toMatchObject({
+			gate: {
+				open: true,
+				proofs: expect.arrayContaining([
+					{ id: "api", when: "signal:contract", proof: "Schema validated" },
+				]),
+			},
+		});
+		git(workspace, "commit", "--allow-empty", "-qm", "changed");
+		expect(api("objective.gate", { id: "client" })).toMatchObject({
+			open: true,
+		});
+		expect(
+			api("objective.add", { id: "later", intent: "Later", waitsFor: ["api"] }),
+		).toMatchObject({ gate: { open: false } });
+		expect(() =>
+			api("objective.dependencies", { id: "client", waitsFor: [] }),
+		).toThrow("after start");
+		expect(() =>
+			api("objective.finish", { ...parent, body: "Change", delivery: "pr" }),
+		).toThrow("fixed");
+	} finally {
+		f.close();
+	}
+});
+
+test("inbox spans repositories, answers and context reach workers, private and shared adoption stay separate", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("one");
+		const other = f.repo("two");
+		const id = "fix",
+			p = { id };
+		api("objective.add", { id, intent: "Repair", delivery: "pr" });
+		const { workspace } = api("objective.start", p) as { workspace: string };
+		const worker = f.connect(workspace);
+		worker("worker.attach", {
+			id,
+			name: "review",
+			provider: "herdr",
+			address: "ta",
+		});
+		worker("objective.context", { id, text: "Keep API compatibility" });
+		expect(api("objective.get", p)).toMatchObject({
+			workers: [{ address: "ta" }],
+			notes: [{ text: "Keep API compatibility" }],
+		});
+		const routine = {
+			id,
+			category: "format",
+			priority: "routine",
+			recommendation: "spaces",
+			text: "Indentation?",
+			evidence: "Inspected source and formatter",
+		};
+		expect(() => api("decision.ask", { ...routine, evidence: "" })).toThrow(
+			"evidence",
+		);
+		expect(api("decision.ask", routine)).toMatchObject({
+			answer: "spaces",
+			resolution: "policy",
+		});
+		other.api("objective.add", { id, intent: "Other" });
+		other.api("objective.note", { id, text: "Status" });
+		const ask = { ...routine, category: "security", key: "permissions" };
+		const { ref } = worker("decision.ask", ask) as { ref: string };
+		expect(api("decision.ask", ask)).toMatchObject({
+			ref,
+			priority: "critical",
+			answer: null,
+		});
+		expect(other.api("inbox.list", { scope: "all" })).toMatchObject({
+			items: [{ ref }, { kind: "notice" }],
+		});
+		expect(() => api("objective.finish", { id, body: "Report" })).toThrow(
+			"blocked",
+		);
+		expect(() => api("result.publish", p)).toThrow("blocked");
+		expect(() => other.api("inbox.resolve", { ref, answer: "yes" })).toThrow(
+			"Unknown",
+		);
+		api("inbox.resolve", { ref, answer: "Use read-only access" });
+		worker("inbox.resolve", { ref, answer: "Use read-only access" });
+		expect(() => api("inbox.resolve", { ref, answer: "other" })).toThrow(
+			"differently",
+		);
+		expect(worker("objective.get", p)).toMatchObject({
+			gate: { open: true },
+			inbox: expect.arrayContaining([
+				expect.objectContaining({ ref, answer: "Use read-only access" }),
+			]),
+		});
+		for (const answer of ["private", "project", "decline"]) {
+			const proposal = worker("improvement.propose", {
+				id,
+				text: `${answer} rule`,
+			}) as { ref: string };
+			worker("inbox.resolve", { ref: proposal.ref, answer });
+		}
+		expect(git(root, "diff", "--", ".kiros/factory.json")).toContain(
+			"project rule",
+		);
+		expect(
+			readFileSync(join(root, ".kiros", "factory.json"), "utf8"),
+		).not.toContain("private rule");
+		expect(git(workspace, "status", "--porcelain")).toBe("");
+		api("objective.add", { id: "next", intent: "Follow up" });
+		expect(api("objective.start", { id: "next" })).toMatchObject({
+			practices: { guidance: ["project rule", "private rule"] },
+		});
+		expect(api("project.inspect")).toMatchObject({
+			privateGuidance: ["private rule"],
+		});
+		rmSync(other.root, { recursive: true, force: true });
+		expect(api("inbox.list", { scope: "all" })).toMatchObject({
+			unavailable: [expect.stringContaining("/two")],
+		});
+	} finally {
+		f.close();
+	}
+});
+
+test("two API clients racing to add opposite dependencies cannot deadlock the queue", async () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("repo");
+		for (const id of ["a", "b"]) api("objective.add", { id, intent: id });
+		const processes = [
+			["a", "b"],
+			["b", "a"],
+		].map(([id, parent]) =>
+			Bun.spawn(
+				[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
+				{
+					cwd: root,
+					stdin: new Blob([
+						JSON.stringify({
+							method: "objective.dependencies",
+							params: { id, waitsFor: [parent] },
+						}),
+					]),
+					stdout: "ignore",
+					stderr: "pipe",
+				},
+			),
+		);
+		expect((await Promise.all(processes.map((x) => x.exited))).sort()).toEqual([
+			0, 1,
+		]);
+		expect(
+			(
+				await Promise.all(processes.map((x) => new Response(x.stderr).text()))
+			).join(""),
+		).toContain("cycle");
+	} finally {
+		f.close();
+	}
+});
+
+test("owner launch and handoff requests survive retries and uncertain responses", () => {
+	const f = fixture(),
+		originalPath = process.env.PATH;
+	try {
+		const { root } = f.repo("project");
+		for (const runtime of ["codex", "claude"])
+			writeFileSync(join(f.temp, runtime), "#!/bin/sh\nexit 0", {
+				mode: 0o755,
+			});
+		const registry = join(f.temp, "terminals.json");
+		writeFileSync(
+			join(f.temp, "hc"),
+			`#!${process.execPath}
+import {readFileSync,writeFileSync,existsSync} from "node:fs";
+const store=${JSON.stringify(registry)},rows=existsSync(store)?JSON.parse(readFileSync(store)):[];
+const [cmd,...args]=process.argv.slice(2);
+const value=flag=>args[args.indexOf(flag)+1];
+let item=rows.find(x=>x.address===args.at(-1)||x.name===args.at(-1));
+if(cmd==="get" && !item) { console.error(JSON.stringify({error:{kind:"not_found"}}));process.exit(1); }
+if(cmd==="kill")item.state="finished";
+if(cmd==="run"){item={address:"t"+(rows.length+1),state:"live",labels:{"kiros-owner":value("--label").split("=")[1]},name:value("--name"),cwd:value("--cwd"),argv:args.slice(args.indexOf("--")+1)};rows.push(item);}
+writeFileSync(store,JSON.stringify(rows));if(cmd==="run" && rows.length===1) process.exit(1);
+console.log(JSON.stringify(item));
+`,
+			{ mode: 0o755 },
+		);
+		const api = (method: string, params = {}) => {
+			const proc = Bun.spawnSync(
+				[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
+				{
+					cwd: root,
+					env: { ...process.env, PATH: `${f.temp}:${originalPath}` },
+					stdin: Buffer.from(JSON.stringify({ method, params })),
+				},
+			);
+			if (proc.exitCode) throw Error(proc.stderr.toString());
+			return JSON.parse(proc.stdout.toString());
+		};
+		const id = "export";
+		api("objective.add", { id, intent: "Report on CSV exports" });
+		expect(() => api("objective.run", { id, runtime: "claude" })).toThrow();
+		const a = api("objective.run", { id }) as {
+			token: string;
+			address: string;
+		};
+		expect(a.address).toBe("t1");
+		const handoff = {
+			id,
+			runtime: "codex",
+			from: a.token,
+			checkpoint: "Continue the CSV test.",
+		};
+		const b = api("objective.handoff", handoff);
+		expect(api("objective.handoff", handoff)).toEqual(b);
+		expect(() =>
+			api("objective.handoff", { ...handoff, checkpoint: "Stale request" }),
+		).toThrow("changed");
+		const rows = JSON.parse(readFileSync(registry, "utf8"));
+		expect(rows).toHaveLength(2);
+		expect(rows[0].state).toBe("finished");
+		expect(rows[1]).toMatchObject({
+			state: "live",
+			cwd: rows[0].cwd,
+			argv: [
+				join(f.temp, "codex"),
+				"--no-daemon",
+				expect.stringContaining("kiros show export"),
+			],
+		});
+		expect(api("objective.get", { id })).toMatchObject({
+			owner: { address: "t2", checkpoint: handoff.checkpoint },
+		});
+	} finally {
+		f.close();
+	}
+});

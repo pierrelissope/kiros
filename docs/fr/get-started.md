@@ -19,7 +19,7 @@ Ouvre ton agent dans **le dépôt du projet sur lequel tu veux travailler**.
 
 > Configure Kiros ici et guide-moi dans les choix.
 
-Choisis les vérifications habituelles, le playbook à suivre et le type de livraison par défaut. Ajoute `.kiros/factory.json` à Git pour partager tes réponses. Tu peux aussi répondre dans le terminal avec `kiros setup`.
+Choisis les vérifications habituelles, les décisions de routine à déléguer et le type de livraison par défaut. Ajoute `.kiros/factory.json` à Git pour partager tes réponses. Tu peux aussi répondre dans le terminal avec `kiros setup`.
 
 La commande `kiros --help` liste les commandes disponibles.
 
@@ -30,3 +30,5 @@ La commande `kiros --help` liste les commandes disponibles.
 L’agent enquête dans une copie de travail et enregistre son rapport. Lance `kiros list` à la racine du projet. Copie l’identifiant de la première colonne, puis lance `kiros review ID` en remplaçant `ID` par cet identifiant. Tu retrouves le rapport, le commit concerné et les vérifications effectuées.
 
 [Essayer un exemple en terminal](examples.md) · [Comprendre le fonctionnement](how-it-works.md)
+
+[Lancer Claude ou Codex, suivre les workers et répondre dans l’inbox](coordination.md).

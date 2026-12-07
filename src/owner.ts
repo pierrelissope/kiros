@@ -1,0 +1,182 @@
+import type { Database } from "bun:sqlite";
+import { randomUUID } from "node:crypto";
+
+type Owner = {
+	token: string;
+	runtime: "claude" | "codex";
+	address: string | null;
+	checkpoint: string;
+	previous: string | null;
+	attempted: number;
+};
+
+export function owner(db: Database, id: string) {
+	return db
+		.query<Owner, [string]>(
+			"SELECT * FROM owners WHERE objective=? ORDER BY rowid DESC LIMIT 1",
+		)
+		.get(id);
+}
+
+type Terminal = {
+	address: string;
+	state: string;
+	labels: Record<string, string>;
+};
+function hc(argv: string[], allowMissing = false): Terminal | null {
+	const p = Bun.spawnSync(["hc", ...argv], { timeout: 10000 });
+	if (p.exitCode !== 0) {
+		const message = p.stderr.toString().trim() || p.stdout.toString().trim();
+		if (allowMissing && !p.signalCode) {
+			try {
+				if (JSON.parse(message).error.kind === "not_found") return null;
+			} catch {}
+		}
+		throw Error(
+			message ||
+				"Herdr did not confirm the operation. Inspect the terminal before retrying.",
+		);
+	}
+	return JSON.parse(p.stdout.toString()) as Terminal;
+}
+const terminalName = (token: string) =>
+	`ki-${token.replaceAll("-", "").slice(0, 28)}`;
+function lookup(row: Owner) {
+	const term = hc(
+		["get", "--json", row.address ?? terminalName(row.token)],
+		true,
+	);
+	if (term && term.labels?.["kiros-owner"] !== row.token)
+		throw Error("Terminal ownership changed. Inspect Herdr before continuing.");
+	return term;
+}
+
+export function launch(
+	db: Database,
+	id: string,
+	workspace: string,
+	runtime: unknown,
+	transfer?: { from: string; checkpoint: string },
+) {
+	if (!Bun.which("hc"))
+		throw Error(
+			"Install Herdr Core (hc) to launch a session, or use objective.start with an existing agent.",
+		);
+	const reserved = db
+		.transaction(() => {
+			const current = owner(db, id);
+			const selected =
+				runtime ??
+				current?.runtime ??
+				(Bun.which("codex") ? "codex" : "claude");
+			if (selected !== "codex" && selected !== "claude")
+				throw Error("Choose codex or claude.");
+			if (!Bun.which(selected))
+				throw Error(`Install ${selected} or choose another runtime.`);
+			if (current && !transfer) {
+				if (selected !== current.runtime)
+					throw Error("Use handoff to change the owner.");
+				return current;
+			}
+			if (
+				transfer &&
+				current?.previous === transfer.from &&
+				current.runtime === selected &&
+				current.checkpoint === transfer.checkpoint
+			)
+				return current;
+			if (transfer && current?.token !== transfer.from)
+				throw Error("Owner changed. Read the current owner before handoff.");
+			if (
+				transfer &&
+				current?.address &&
+				process.env.HC_TERMINAL_ID === current.address
+			)
+				throw Error("Run handoff from a separate terminal.");
+			const token = randomUUID();
+			db.query(
+				"INSERT INTO owners(objective,token,runtime,previous,checkpoint) VALUES(?,?,?,?,?)",
+			).run(
+				id,
+				token,
+				selected,
+				current?.token ?? null,
+				transfer?.checkpoint ?? "",
+			);
+			return owner(db, id) as Owner;
+		})
+		.immediate();
+
+	// Commit the dispatch claim before touching the terminal. An ambiguous launch can never spawn twice.
+	const claimed = db
+		.query("UPDATE owners SET attempted=1 WHERE token=? AND attempted=0")
+		.run(reserved.token).changes;
+	return db
+		.transaction(() => {
+			if (owner(db, id)?.token !== reserved.token)
+				throw Error("Owner changed before launch.");
+			const existing = lookup(reserved);
+			if (existing) {
+				if (existing.state !== "live")
+					throw Error("Owner session ended. Use handoff to resume.");
+				db.query("UPDATE owners SET address=? WHERE token=?").run(
+					existing.address,
+					reserved.token,
+				);
+				return owner(db, id);
+			}
+			if (reserved.address || !claimed)
+				throw Error(
+					"Session not confirmed. Inspect Herdr, then use handoff to start a new session.",
+				);
+			if (reserved.previous) {
+				const priorOwners = db
+					.query<Owner, [string, string]>(
+						"SELECT * FROM owners WHERE objective=? AND token<>? AND retired=0 ORDER BY rowid",
+					)
+					.all(id, reserved.token);
+				for (const prior of priorOwners) {
+					const terminal = lookup(prior);
+					if (terminal?.state === "live") {
+						if (process.env.HC_TERMINAL_ID === terminal.address)
+							throw Error("Run handoff from a separate terminal.");
+						hc(["kill", "--json", terminal.address]);
+						if (lookup(prior)?.state === "live")
+							throw Error("Previous session is still running.");
+					}
+					db.query("UPDATE owners SET retired=1 WHERE token=?").run(
+						prior.token,
+					);
+				}
+			}
+			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Follow the Kiros skill. Select an available playbook for this task, delegate as appropriate, and produce the requested reviewable artifact. Investigate before asking. Record decisions requiring the user in the shared inbox. Inspect git status before editing.`;
+			const term = hc([
+				"run",
+				"--json",
+				"--bg",
+				"--no-parent",
+				"--outlive-parent",
+				"--no-notify",
+				"--name",
+				terminalName(reserved.token),
+				"--label",
+				`kiros-owner=${reserved.token}`,
+				"--cwd",
+				workspace,
+				"--",
+				Bun.which(reserved.runtime) ?? reserved.runtime,
+				...(reserved.runtime === "codex" ? ["--no-daemon"] : []),
+				prompt,
+			]);
+			if (term?.state !== "live" || !/^t[a-z0-9]+$/i.test(term.address))
+				throw Error(
+					"Herdr did not confirm a live owner. Inspect Herdr before retrying.",
+				);
+			db.query("UPDATE owners SET address=? WHERE token=?").run(
+				term.address,
+				reserved.token,
+			);
+			return owner(db, id);
+		})
+		.immediate();
+}

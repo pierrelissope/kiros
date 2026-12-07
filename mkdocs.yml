@@ -60,6 +60,7 @@ plugins:
             Using Kiros: Utiliser Kiros
             Get started: Démarrer
             How it works: Fonctionnement
+            Coordinate objectives: Piloter les objectifs
             Examples: Exemples
             Integration: Intégration
             Build on the API: Construire sur l’API
@@ -81,6 +82,7 @@ nav:
   - Using Kiros:
       - Get started: get-started.md
       - How it works: how-it-works.md
+      - Coordinate objectives: coordination.md
       - Examples: examples.md
   - Integration:
       - Build on the API: build.md

@@ -1,0 +1,42 @@
+# Piloter un objectif
+
+> Corrige l’export vide et ouvre une PR avec un artifact de revue.
+
+Écris cette demande telle quelle. L’agent choisit un playbook à partir de la tâche et des skills disponibles. Une enquête peut demander un rapport, une modification de code appelle généralement une PR. Tu peux aussi demander un patch ou un artifact Markdown autonome.
+
+## Lancer et reprendre
+
+`kiros add "…"` met la demande en file et affiche son ID. Si tu pilotes depuis un terminal, remplace `ID` par cet identifiant.
+
+```sh
+kiros run ID claude
+kiros open ID
+kiros context ID "Le format CSV sert aussi aux intégrations partenaires."
+kiros handoff ID codex "Le cas vide est reproduit. Le test rouge est dans export.test.ts."
+```
+
+Le lancement nécessite Herdr Core (`hc`) et la CLI du runtime choisi, déjà connectée. Kiros ouvre une session principale dans le worktree de l’objectif. La relancer retrouve le terminal vivant. Le propriétaire décide quand déléguer. Il peut lier plusieurs workers avec `kiros attach ID NOM herdr TERMINAL` ou `kiros attach ID NOM web URL`. `kiros open ID NOM` y donne accès.
+
+Fais le passage de relais depuis un terminal distinct, après avoir arrêté les écritures des sous-agents et enregistré ce qu’il faut reprendre. Kiros termine l’ancienne session principale et lance la suivante dans le même worktree. Les fichiers, le contexte ajouté, la synthèse de reprise et les décisions sont disponibles. L’historique de chat reste dans son runtime. Pour utiliser un agent déjà ouvert, `kiros start ID` prépare uniquement le checkout.
+
+## Attendre juste ce qu’il faut
+
+| Cet objectif a besoin… | À ajouter à `kiros add "…"` |
+| --- | --- |
+| du résultat vérifié d’un autre objectif | `--after ID_PARENT` |
+| de son commit vérifié dans l’historique de départ | `--integrated ID_PARENT` |
+| d’un fait précis, par exemple un contrat validé | `--signal ID_PARENT contrat` |
+
+Les conditions se cumulent. L’agent ou ton intégration enregistre le fait avec `kiros signal ID_PARENT contrat "Schéma validé par le consommateur"`. Une vérification externe relève de l’émetteur du signal. `kiros wait ID` attend que toutes les conditions soient réunies. Tu peux interrompre cette commande et la relancer. Le démarrage revérifie les conditions et conserve la preuve qui a permis de démarrer. Chaque objectif garde son propre checkout.
+
+## Décider dans l’inbox
+
+`kiros inbox` affiche les éléments en attente dans les dépôts enregistrés de ton compte local, même en dehors d’un dépôt. L’agent consulte d’abord le code et réalise les tests à sa portée. S’il lui manque une décision humaine, il enregistre la question, ses recherches et sa recommandation. Dans une conversation active, il relaie la même référence. Réponds dans le chat via l’agent ou directement avec `kiros -C CHEMIN_DU_DÉPÔT answer RÉF "ta réponse"`. L’objectif peut alors reprendre. Le contexte et les réponses sont lus aux points de suivi de l’agent.
+
+Dans `.kiros/factory.json`, `"autoDecide": ["format"]` autorise une recommandation de routine dans la catégorie `format`. Une question critique reste ouverte, y compris pour les catégories réservées `authorization`, `destructive` et `security`. Une note remonte par défaut sans bloquer. Le contexte ajouté s’adresse aux workers. Passe `--notify` pour le faire aussi apparaître dans l’inbox.
+
+## Vérifier et améliorer
+
+`kiros finish ID revue.md --as report --check 'bun test export.test.ts'` ajoute un contrôle spécifique aux contrôles obligatoires du projet. Kiros exécute ces commandes dans une copie propre du commit et conserve leurs sorties. L’agent décrit séparément ses essais manuels, leurs résultats, leurs preuves et les cas encore incertains. Lis l’artifact avec `kiros review ID`. Pour une livraison PR, `kiros publish ID` met cet artifact dans la description de la draft PR. Un format explicitement fixé à la création est conservé.
+
+Une proposition de pratique arrive dans l’inbox avec `kiros propose ID "Vérifier le CSV vide"`. La réponse `private` l’applique aux prochains objectifs dans ce clone. `project` modifie le fichier de pratiques dans le checkout principal, à relire et committer pour le partager. `decline` clôt la proposition. Git distribue ce fichier. SQLite conserve localement les décisions et l’exécution dans le dossier Git commun aux worktrees. [Référence API](api.md)

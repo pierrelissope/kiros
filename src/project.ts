@@ -21,11 +21,11 @@ export function git(cwd: string, ...args: string[]) {
 	});
 }
 
-export const formats = ["patch", "pr", "report"] as const;
+export const formats = ["patch", "pr", "report", "artifact"] as const;
 export type Delivery = (typeof formats)[number];
 export function delivery(value: unknown): Delivery {
 	if (!formats.includes(value as Delivery))
-		throw Error("Choose patch, pr or report.");
+		throw Error("Choose patch, pr, report or artifact.");
 	return value as Delivery;
 }
 
@@ -33,6 +33,8 @@ export type Practices = {
 	delivery: Delivery;
 	checks: string[];
 	instructions: string;
+	autoDecide?: string[];
+	guidance?: string[];
 };
 export function validate(value: unknown): Practices {
 	if (!value || typeof value !== "object")
@@ -45,7 +47,17 @@ export function validate(value: unknown): Practices {
 		throw Error("checks must be a list of shell commands.");
 	if (typeof p.instructions !== "string")
 		throw Error("instructions must be text.");
+	for (const key of ["autoDecide", "guidance"] as const) {
+		if (
+			p[key] !== undefined &&
+			(!Array.isArray(p[key]) ||
+				!p[key].every((x) => typeof x === "string" && x.trim()))
+		)
+			throw Error(`${key} must be a list of non-empty strings.`);
+	}
 	return {
+		...(p.autoDecide ? { autoDecide: p.autoDecide } : {}),
+		...(p.guidance ? { guidance: p.guidance } : {}),
 		delivery: delivery(p.delivery),
 		checks: p.checks,
 		instructions: p.instructions,
@@ -90,7 +102,7 @@ export function suggested(root: string): Practices {
 	if (!checks.length && existsSync(join(root, "Cargo.toml")))
 		checks = ["cargo test"];
 	return {
-		delivery: "patch",
+		delivery: "pr",
 		checks,
 		instructions:
 			"Follow the repository instructions and use its playbooks when relevant.",

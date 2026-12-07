@@ -1,0 +1,42 @@
+# Coordinate an objective
+
+> Fix empty exports and open a PR with a review artifact.
+
+Write the request in your own words. The owner picks a playbook from the available skills once it knows the task. An investigation can deliver a report. A code change normally delivers a PR. You can also ask for a patch or a standalone Markdown artifact.
+
+## Launch and hand off
+
+`kiros add "…"` queues the request and prints an ID. Substitute it for `ID` below.
+
+```sh
+kiros run ID claude
+kiros open ID
+kiros context ID "Partner integrations also consume the CSV."
+kiros handoff ID codex "Reproduced the empty export. The failing test is in export.test.ts."
+```
+
+Launching requires Herdr Core (`hc`) and a signed-in CLI for the selected runtime. Kiros opens one owner session in the objective checkout. Repeating the launch finds the live terminal. The owner decides when to delegate. Link any number of workers with `kiros attach ID NAME herdr TERMINAL` or `kiros attach ID NAME web URL`. Use `kiros open ID NAME` to connect.
+
+Hand off from a separate controlling terminal after stopping concurrent edits by helpers and saving a checkpoint. Kiros ends the old owner session and starts the next one in the same checkout. Files, additional context, checkpoint and decisions carry over. Chat history stays with its runtime. To use an already open agent, `kiros start ID` prepares just the checkout.
+
+## Wait for a prerequisite
+
+| What this objective needs | Append to `kiros add "…"` |
+| --- | --- |
+| A verified result from another objective | `--after PARENT_ID` |
+| Its verified commit in the starting history | `--integrated PARENT_ID` |
+| A specific fact, such as a validated contract | `--signal PARENT_ID contract` |
+
+Combine conditions as needed. An agent or integration records a fact with `kiros signal PARENT_ID contract "Consumer validated the schema"`. The producer verifies the external condition. `kiros wait ID` waits for every condition. You can interrupt it and wait again later. Starting rechecks the conditions and records the evidence used for admission. Each objective keeps its own checkout.
+
+## Decide from the inbox
+
+`kiros inbox` shows pending items in registered repositories for your local account, even outside a repository. The agent first inspects the code and runs available tests. When it needs human judgment, it records the question, investigation and recommendation. In an active chat it relays the same reference. Answer in chat through the agent or with `kiros -C REPO_PATH answer REF "your answer"`. The objective can then proceed. Workers read new context and answers at checkpoints.
+
+In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommendation in the `format` category. Critical questions always require a person, including categories `authorization`, `destructive` and `security`. Notes appear in the inbox by default without blocking work. Additional context goes to the workers. Pass `--notify` to show it in the inbox as well.
+
+## Verify and improve
+
+`kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. For PR delivery, `kiros publish ID` puts it in the draft PR description. An explicitly fixed delivery remains binding.
+
+Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. Commit a project practice to share it. Git distributes that file. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)

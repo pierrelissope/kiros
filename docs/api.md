@@ -13,17 +13,17 @@ For a frontend, run `kiros serve`. Have your backend send the same JSON via `POS
 | --- | --- | --- |
 | `project.inspect` | — | Read current or suggested practices |
 | `project.configure` | practices, [previous] | Save delivery, checks and instructions. Pass the previous practices when updating. |
-| `objective.add` | intent, [delivery], [id], [source] | Queue work. Reuse an ID for retries. |
+| `objective.add` | intent, [delivery], [id], [source], [waitsFor] | Queue work. Reuse an ID for retries. |
 | `objective.list` | — | Read the queue |
 | `objective.get` | id | Read status, notes and result versions |
 | `objective.start` | id | Get a separate checkout and its practices |
-| `objective.finish` | id, body | Check the committed work and save the Markdown review or report |
+| `objective.finish` | id, body, [delivery], [checks] | Check the committed work and save the Markdown review or report |
 | `result.get` | id, [number] | Read a saved result, check output and patch |
 | `result.publish` | id | Open or update the draft PR for the verified commit |
-| `objective.note` | id, text, [kind] | Record feedback. Use `friction` for problems worth tracking. |
+| `objective.note` | id, text, [kind], [notify], [priority], [key] | Record feedback. Use `friction` for problems worth tracking. |
 | `improvement.list` | — | Group friction by description. Link follow-up work with `source`. |
 
-Delivery is `patch`, `report` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
+Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
 
 ## Results and retries
 
@@ -32,3 +32,22 @@ Delivery is `patch`, `report` or `pr`. Publishing requires passing checks, a Git
 `result.get` returns the review, baseline and candidate hashes, check outcomes and output, plus the patch and its `patchEncoding` (`utf8` or `base64`). Its `stale` field is true when the objective checkout moved and null when its current head is unavailable. Pass a result number to read an older version.
 
 [Run a client against the socket](build.md) · [Follow an objective](how-it-works.md)
+
+## Coordination
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `objective.run` | id, [runtime] | Launch or find the owner terminal. Runtime is codex or claude. |
+| `objective.handoff` | id, from, runtime, checkpoint | Use the current owner token as from. Save the checkpoint and switch sessions. |
+| `objective.dependencies` | id, waitsFor | Replace prerequisites before admission. |
+| `objective.gate` | id | Read open, reasons, waitsFor and proofs. |
+| `objective.signal` | id, name, evidence | Record an immutable named milestone. |
+| `objective.context` | id, text, [notify], [priority], [key] | Add context for all workers. |
+| `worker.attach` | id, name, provider, address | Register a terminal, URL or provider-specific reference. |
+| `worker.detach` | id, name | Remove the worker link. |
+| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation] | Open a decision or record a permitted routine recommendation. Noncritical questions require evidence. |
+| `improvement.propose` | id, text, [key], [evidence] | Submit a practice to the inbox. |
+| `inbox.list` | [scope] | Return pending items and unavailable repositories. Use all to span local repositories. |
+| `inbox.resolve` | ref, answer | Record the human reply in the source repository. |
+
+In `waitsFor`, use an ID for a verified result, or an object such as `{"id":"api","when":"integrated"}`. For a milestone use `"when":"signal:contract"`. Priorities are `routine`, `normal` and `critical`. Reuse the same `key` to retry an inbox submission. Socket clients are trusted and can read the local cross-repository inbox. [Coordinate an objective](coordination.md)

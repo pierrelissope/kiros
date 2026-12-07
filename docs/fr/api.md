@@ -10,16 +10,35 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | --- | --- | --- |
 | `project.inspect` | — | Pratiques existantes ou suggérées |
 | `project.configure` | practices, [previous] | Enregistre delivery, checks et instructions. Pour une mise à jour, fournis les pratiques lues précédemment. |
-| `objective.add` | intent, [delivery], [id], [source] | Ajoute la demande à la file. Réutilise le même ID pour réessayer la même demande. |
+| `objective.add` | intent, [delivery], [id], [source], [waitsFor] | Ajoute la demande à la file. Réutilise le même ID pour réessayer la même demande. |
 | `objective.list` | — | File dans l’ordre d’ajout |
 | `objective.get` | id | Objectif, notes et versions des résultats |
 | `objective.start` | id | Copie de travail et pratiques retenues |
-| `objective.finish` | id, body | Vérifie le commit et enregistre la revue ou le rapport Markdown |
+| `objective.finish` | id, body, [delivery], [checks] | Vérifie le commit et enregistre la revue ou le rapport Markdown |
 | `result.get` | id, [number] | Revue, commits, patch et sorties des vérifications |
 | `result.publish` | id | Ouvre ou met à jour la draft PR |
-| `objective.note` | id, text, [kind] | Ajoute une observation. Utilise `friction` pour une difficulté récurrente. |
+| `objective.note` | id, text, [kind], [notify], [priority], [key] | Ajoute une observation. Utilise `friction` pour une difficulté récurrente. |
 | `improvement.list` | — | Regroupe les difficultés par description. Relie un objectif de suivi avec `source`. |
 
-Les livraisons possibles sont `patch`, `report` et `pr`. Un résultat contient le format du patch dans `patchEncoding` (`utf8` ou `base64`). `kiros patch ID` produit directement les octets du patch. `stale` vaut vrai si le commit de la copie de travail a changé, et null si Kiros ne peut pas le lire. Fournis `number` pour consulter une version précédente.
+Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résultat contient le format du patch dans `patchEncoding` (`utf8` ou `base64`). `kiros patch ID` produit directement les octets du patch. `stale` vaut vrai si le commit de la copie de travail a changé, et null si Kiros ne peut pas le lire. Fournis `number` pour consulter une version précédente.
 
 La publication exige des vérifications réussies, une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Après une modification, termine à nouveau l’objectif pour vérifier le nouveau commit. [Construire un client](build.md)
+
+## Coordination
+
+| Méthode | Paramètres | Résultat |
+| --- | --- | --- |
+| `objective.run` | id, [runtime] | Lance ou retrouve le terminal principal. Runtime vaut codex ou claude. |
+| `objective.handoff` | id, from, runtime, checkpoint | Passe le token du propriétaire actuel dans from. Enregistre la synthèse et change de session. |
+| `objective.dependencies` | id, waitsFor | Remplace les prérequis avant le démarrage. |
+| `objective.gate` | id | Renvoie open, reasons, waitsFor et proofs. |
+| `objective.signal` | id, name, evidence | Enregistre un jalon nommé et sa preuve. |
+| `objective.context` | id, text, [notify], [priority], [key] | Ajoute du contexte pour les workers. |
+| `worker.attach` | id, name, provider, address | Relie un terminal, une URL ou une référence personnalisée. |
+| `worker.detach` | id, name | Retire le lien vers le worker. |
+| `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation] | Ouvre une décision ou enregistre une recommandation de routine autorisée. Une question non critique exige la trace des recherches. |
+| `improvement.propose` | id, text, [key], [evidence] | Soumet une pratique dans l’inbox. |
+| `inbox.list` | [scope] | Liste les éléments ouverts et les dépôts inaccessibles. all agrège les dépôts locaux. |
+| `inbox.resolve` | ref, answer | Enregistre la réponse humaine dans le dépôt source. |
+
+Dans `waitsFor`, utilise un ID pour attendre un résultat vérifié, ou un objet `{"id":"api","when":"integrated"}`. Un jalon utilise `"when":"signal:contrat"`. Les priorités sont `routine`, `normal` et `critical`. Réutilise la même `key` pour réessayer un envoi dans l’inbox. Les clients du socket sont de confiance et peuvent consulter l’inbox locale multi-dépôts. [Piloter un objectif](coordination.md)

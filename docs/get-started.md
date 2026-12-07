@@ -19,7 +19,7 @@ Open your agent in **your project's repository** and ask:
 
 > Set up Kiros here. Walk me through the choices.
 
-Choose the checks you already run, any playbook the agent should follow and your usual delivery. Commit the resulting `.kiros/factory.json` to share those practices. You can also answer the same setup questions in a terminal with `kiros setup`.
+Choose the checks you already run, which routine decisions the agent may make and your usual delivery. Commit the resulting `.kiros/factory.json` to share those practices. You can also answer the same setup questions in a terminal with `kiros setup`.
 
 Use `kiros --help` to see the available terminal commands.
 
@@ -30,3 +30,5 @@ Use `kiros --help` to see the available terminal commands.
 The agent works in a separate checkout and saves its findings. From the project root, run `kiros list`. Copy the objective ID from the first column and run `kiros review ID`, replacing `ID` with that value. You'll see the report, the commit it describes and the checks Kiros ran.
 
 To try the same path entirely in a terminal, follow the [worked example](examples.md). To change how the next objective runs, see [How it works](how-it-works.md).
+
+[Launch Claude or Codex, follow workers and answer the inbox](coordination.md).
