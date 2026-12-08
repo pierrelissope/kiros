@@ -24,6 +24,7 @@ bun run build
 | Checkouts and verification | `src/workspace.ts` |
 | Review artifacts and PR publishing | `src/review.ts` and `src/github.ts` |
 | Terminal, local socket or agent behavior | `src/cli.ts`, `src/server.ts` or `skills/kiros/SKILL.md` |
+| Local web client, browser API and worker terminal previews | `web/`, `src/web.ts` and `src/web-workers.ts` |
 | Documentation | `docs/` and `mkdocs.yml` |
 
 ## Preview the documentation

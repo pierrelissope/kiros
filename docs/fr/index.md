@@ -10,6 +10,7 @@ Le [guide de démarrage](get-started.md) t’accompagne jusqu’à ton premier r
 
 ## Travailler avec Kiros
 
+- Lance `kiros web` pour ouvrir la factory locale, répondre dans l’Inbox et examiner les livraisons. [Ouvrir la factory](get-started.md#ouvrir-la-factory)
 - Les [exemples](examples.md) montrent comment produire un rapport, livrer un patch et améliorer un playbook.
 - Le guide [Construire sur l’API](build.md) explique comment afficher la file de ton projet dans un navigateur. La [référence API](api.md) détaille les méthodes et leurs paramètres.
 - Le guide [Contribuer](contribute.md) explique comment lancer le projet et ses tests.

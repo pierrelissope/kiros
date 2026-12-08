@@ -44,7 +44,7 @@ La commande `kiros --help` liste les commandes disponibles. [Commandes de revue,
 
 Depuis le dépôt, lance `kiros web` et ouvre l’adresse affichée sur la même machine. Pour conserver un favori, choisis un port avec `kiros web --port 8080`. Garde le terminal ouvert. Ctrl+C arrête le serveur web. Les objectifs et leurs revues restent enregistrés dans le projet.
 
-**New objective** permet de décrire le résultat attendu. Ouvre l’objectif en file et choisis **Launch agent** pour démarrer Codex ou Claude via Herdr. Le pipeline affiche le plan publié par l’agent. Clique sur un état pour retrouver les étapes en parallèle, les décisions bloquantes ou les prérequis.
+Choisis **New objective**, décris le résultat attendu et clique sur **Add to queue**. Le champ grandit pendant la saisie et défile pour les demandes plus longues. Ouvre l’objectif en file et choisis **Launch agent** pour démarrer Codex ou Claude via Herdr. Le pipeline affiche le plan publié par l’agent. Clique sur un état pour retrouver les étapes en parallèle, les décisions bloquantes ou les prérequis.
 
 L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Pour accepter la dernière revue dont les contrôles ont réussi, choisis **Mark as done** en haut de la fiche. L’objectif passe dans **Done** et ses livrables restent accessibles. Cette acceptation est indépendante de la fusion d’une pull request.
 
@@ -52,7 +52,7 @@ Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et le
 
 Les icônes de la file et de la fiche utilisent les mêmes repères. L’ambre indique une décision ou un blocage, le bleu une activité en cours, le violet une revue à lire, le vert une étape terminée ou un contrôle réussi et le rouge un échec.
 
-Appuie sur **⌘K** sur macOS ou **Ctrl+K** pour rechercher un objectif. Utilise les flèches et Entrée pour ouvrir un résultat ou choisir une option dans un menu. Dans **Recently opened**, un objectif déjà consulté garde sa place quand tu y retournes. Les indicateurs animés signalent les étapes en cours et respectent le réglage de réduction des animations de ton appareil.
+Appuie sur **⌘K** sur macOS ou **Ctrl+K** pour rechercher un objectif. Utilise les flèches et Entrée pour ouvrir un résultat ou choisir une option dans un menu. Dans **Recently opened**, un objectif déjà consulté garde sa place quand tu y retournes. Dans **Current activity**, l’indicateur bleu tourne dès la sélection du playbook et pendant l’exécution de l’objectif. Tu retrouves ce repère sur la fiche. Il respecte le réglage de réduction des animations de ton appareil.
 
 ## Obtenir un premier résultat
 
