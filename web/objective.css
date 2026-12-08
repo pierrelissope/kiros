@@ -14,6 +14,16 @@
 	color: var(--soft);
 	white-space: pre-line;
 }
+.objective-intent:not(:has(+ .objective-intent-disclosure[open])) {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	overflow: hidden;
+}
+.objective-intent-disclosure[open] .intent-more,
+.objective-intent-disclosure:not([open]) .intent-less {
+	display: none;
+}
 .facts .btn:where(:first-of-type) {
 	margin-left: auto;
 }

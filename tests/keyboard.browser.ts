@@ -29,10 +29,14 @@ try {
 	const id = "release";
 	const call = (method: string, params = {}) =>
 		core.call({ method, params: { id, ...params } });
-	call("objective.add", { intent: "Review release notes" });
+	const intent = Array(8)
+		.fill("Review release notes for the upcoming release.")
+		.join("\n");
+	call("objective.add", { intent });
 	call("objective.start");
 	call("objective.plan", {
 		playbook: "feature",
+		title: "Review release notes",
 		steps: [{ id: "read", title: "Read the notes" }],
 	});
 	call("step.start", { step: "read" });
@@ -62,6 +66,35 @@ try {
 	assert.ok(await row.evaluate((el) => el === document.activeElement));
 	await press("l");
 	await page.getByRole("heading", { name: "Review 1" }).waitFor();
+	const prompt = page.locator(".objective-intent");
+	const showMore = page.getByText("Show more", { exact: true });
+	const showLess = page.getByText("Show less", { exact: true });
+	const disclosure = page.locator(".objective-intent-disclosure summary");
+	await showMore.waitFor();
+	const isClamped = () =>
+		prompt.evaluate(
+			(el) =>
+				getComputedStyle(el).webkitLineClamp === "3" &&
+				el.scrollHeight > el.clientHeight,
+		);
+	assert.equal(await prompt.textContent(), intent);
+	assert.ok(await isClamped());
+	await disclosure.press("Enter");
+	await showLess.waitFor();
+	assert.ok(
+		await prompt.evaluate((el) => el.scrollHeight === el.clientHeight),
+		"The expanded prompt displays all lines",
+	);
+	call("objective.context", { text: "The operator opened the prompt." });
+	await page.getByText("The operator opened the prompt.").waitFor();
+	assert.ok(await showLess.isVisible());
+	assert.ok(await disclosure.evaluate((el) => el.matches(":focus")));
+	await page.setViewportSize({ width: 390, height: 700 });
+	await showLess.click();
+	await showMore.waitFor();
+	assert.ok(await isClamped());
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await page.getByRole("button", { name: "Work queue" }).focus();
 	const review = page.locator(".saved-review > .review-text");
 	for (
 		let i = 0;
@@ -125,8 +158,38 @@ try {
 		await page.locator("#menu").getAttribute("aria-expanded"),
 		"true",
 	);
+	const shortId = "short-prompt";
+	core.call({
+		method: "objective.add",
+		params: {
+			id: shortId,
+			intent:
+				"Check the release checklist and confirm that the uploaded installer matches the version listed in the notes. Record the installer version beside the release link. Use the same version in the download page and the update announcement.",
+		},
+	});
+	core.call({ method: "objective.start", params: { id: shortId } });
+	core.call({
+		method: "objective.plan",
+		params: {
+			id: shortId,
+			title: "Check installer version",
+			playbook: "feature",
+			steps: [{ id: "check", title: "Check the version" }],
+		},
+	});
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await page.goto(new URL(`#objective/${shortId}`, address).href);
+	await page
+		.getByRole("heading", { name: "Check installer version" })
+		.waitFor();
+	assert.equal(await showMore.isVisible(), false);
+	await page.setViewportSize({ width: 390, height: 700 });
+	await showMore.waitFor();
+	assert.ok(await isClamped());
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await showMore.waitFor({ state: "hidden" });
 	console.log(
-		"Passed keyboard navigation, form editing and review focus after a live update.",
+		"Passed prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
 	);
 } finally {
 	await browser.close();

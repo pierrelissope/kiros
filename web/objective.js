@@ -38,6 +38,25 @@ const labels = {
 	friction: "Reported friction",
 };
 
+let intentObserver;
+
+export function bindObjectiveIntent(view) {
+	intentObserver?.disconnect();
+	intentObserver = undefined;
+	const disclosure = view.querySelector(".objective-intent-disclosure");
+	if (!disclosure) return;
+
+	const intent = disclosure.previousElementSibling;
+	const update = () => {
+		disclosure.hidden =
+			!disclosure.open && intent.scrollHeight <= intent.clientHeight;
+	};
+	update();
+	disclosure.addEventListener("toggle", update);
+	intentObserver = new ResizeObserver(update);
+	intentObserver.observe(intent);
+}
+
 function detailHeader(objective, review) {
 	const pendingDecision = objective.inbox.some(
 		(entry) => entry.kind === "decision" && entry.answer === null,
@@ -53,6 +72,7 @@ function detailHeader(objective, review) {
 			: group;
 	const owner = objective.owner;
 	const runtime = { codex: "Codex", claude: "Claude" }[owner?.runtime];
+	const intentId = `intent-${esc(objective.id)}`;
 	const canComplete =
 		objective.status === "ready" &&
 		!pendingDecision &&
@@ -68,7 +88,15 @@ function detailHeader(objective, review) {
 		<button class="back" data-action="queue">${icon("arrow-left")}Work queue</button>
 		<div class="topline"><span class="id">${esc(objective.id)}</span><span class="signal tone-${phaseState}">${statusIcon(phaseState)}${esc(phase)}</span></div>
 		<h1>${esc(objective.title)}</h1>
-		${objective.intent !== objective.title ? `<p class="objective-intent">${esc(objective.intent)}</p>` : ""}
+		${
+			objective.intent !== objective.title
+				? `
+			<p class="objective-intent" id="${intentId}">${esc(objective.intent)}</p>
+			<details class="objective-intent-disclosure" id="${intentId}-disclosure">
+				<summary aria-controls="${intentId}"><span class="intent-more">Show more</span><span class="intent-less">Show less</span></summary>
+			</details>`
+				: ""
+		}
 		<div class="facts">${icon("terminal")}${esc(runtime ?? "No agent assigned")}
 			${objective.deliverables.length ? `<i></i>${icon("file-text")}${objective.deliverables.map((kind) => esc(kinds[kind] ?? kind)).join(" · ")}` : ""}
 			${canComplete ? '<button class="btn primary" data-action="complete">Mark as done</button>' : ""}
