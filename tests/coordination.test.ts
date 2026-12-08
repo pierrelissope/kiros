@@ -455,6 +455,8 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 				join(f.temp, "codex"),
 				"--no-daemon",
 				"--yolo",
+				"--model",
+				"gpt-6.2-sol",
 				expect.stringContaining("kiros show export"),
 			],
 		});

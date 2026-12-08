@@ -360,7 +360,7 @@ export function launch(
 				"--",
 				Bun.which(reserved.runtime) ?? reserved.runtime,
 				...(reserved.runtime === "codex"
-					? ["--no-daemon", "--yolo"]
+					? ["--no-daemon", "--yolo", "--model", "gpt-6.2-sol"]
 					: ["--dangerously-skip-permissions"]),
 				prompt,
 			]);
