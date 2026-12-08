@@ -287,6 +287,32 @@ main {
 	min-height: calc(100svh - 58px);
 	overflow: clip;
 }
+@media (min-height: 18rem) and (min-width: 22.5rem), (min-height: 21rem) {
+	.work:has(#rows) {
+		height: 100dvh;
+	}
+	.work:has(#rows) > header,
+	#view:has(> #rows) > :not(#rows) {
+		flex-shrink: 0;
+	}
+	#view:has(> #rows) {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	#view:has(> #rows) > .columns,
+	#rows {
+		scrollbar-gutter: stable;
+	}
+	#view:has(> #rows) > .columns {
+		overflow-y: hidden;
+	}
+	#rows {
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+}
 .head,
 .toolbar,
 .columns,

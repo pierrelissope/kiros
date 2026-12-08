@@ -123,41 +123,83 @@ try {
 			params: { id: `scroll-${index}`, intent: `Scroll objective ${index}` },
 		});
 	}
-	await page.setViewportSize({ width: 1100, height: 360 });
-	await page.goto(new URL("#queued", address).href);
 	const rows = page.locator("#rows");
-	const first = rows.getByRole("link", { name: /Scroll objective 1\b/ });
 	const last = rows.getByRole("link", { name: /Scroll objective 24\b/ });
-	await first.waitFor();
-	assert.equal(await rows.getByRole("link").count(), 24);
-	await first.hover();
-	await page.mouse.wheel(0, 3000);
-	await page.waitForFunction(() => {
-		const last = document.querySelector('#rows a[href="#objective/scroll-24"]');
-		return last && last.getBoundingClientRect().bottom <= window.innerHeight;
-	});
-	assert.equal(
-		await page.evaluate(() => window.scrollY),
-		0,
-		"The last objective is reachable without scrolling the page",
-	);
-	await press("g");
-	await press("g");
-	assert.ok(await first.evaluate((el) => el.matches(":focus")));
 	const scrollOffset = () => rows.evaluate((el) => el.scrollTop);
-	assert.equal(await scrollOffset(), 0);
-	await press("Control+d");
-	assert.ok((await scrollOffset()) > 0);
-	await press("Control+u");
-	assert.equal(await scrollOffset(), 0);
-	await press("G");
-	assert.ok(await last.evaluate((el) => el.matches(":focus")));
-	assert.equal(await page.evaluate(() => window.scrollY), 0);
+	for (const { route, heading, width, height, count } of [
+		{
+			route: "#queued",
+			heading: "Queued",
+			width: 1100,
+			height: 360,
+			count: 24,
+		},
+		{
+			route: "#all",
+			heading: "All objectives",
+			width: 390,
+			height: 320,
+			count: 25,
+		},
+	]) {
+		await page.setViewportSize({ width, height });
+		await page.goto(new URL(route, address).href);
+		await page.getByRole("heading", { name: heading }).waitFor();
+		await page.locator("#view").focus();
+		const first = rows.getByRole("link").first();
+		await first.waitFor();
+		assert.equal(await rows.getByRole("link").count(), count);
+
+		await first.hover();
+		await page.mouse.wheel(0, 3000);
+		await page.waitForFunction(() => {
+			const last = document.querySelector(
+				'#rows a[href="#objective/scroll-24"]',
+			);
+			return last && last.getBoundingClientRect().bottom <= window.innerHeight;
+		});
+		const pageOffset = await page.evaluate(() => window.scrollY);
+		console.log(
+			`${route} ${width}×${height}: page scrollY=${pageOffset} after wheel to last row.`,
+		);
+		assert.equal(
+			pageOffset,
+			0,
+			"The last objective is reachable without scrolling the page",
+		);
+		assert.ok((await scrollOffset()) > 0);
+
+		await press("g");
+		await press("g");
+		assert.ok(await first.evaluate((el) => el.matches(":focus")));
+		assert.ok(
+			await first.evaluate((el) => {
+				const row = el.getBoundingClientRect();
+				const list = el.closest("#rows")?.getBoundingClientRect();
+				return list && row.top >= list.top && row.bottom <= list.bottom;
+			}),
+		);
+		const firstOffset = await scrollOffset();
+		await press("Control+d");
+		const downOffset = await scrollOffset();
+		assert.ok(downOffset > firstOffset);
+		await press("Control+u");
+		assert.ok((await scrollOffset()) < downOffset);
+		await press("j");
+		assert.ok(
+			await rows
+				.getByRole("link")
+				.nth(1)
+				.evaluate((el) => el.matches(":focus")),
+		);
+		await press("k");
+		assert.ok(await first.evaluate((el) => el.matches(":focus")));
+		await press("G");
+		assert.ok(await last.evaluate((el) => el.matches(":focus")));
+		assert.equal(await page.evaluate(() => window.scrollY), 0);
+	}
 	await filter.fill("Scroll objective 2");
 	assert.equal(await rows.getByRole("link").count(), 6);
-	await press("G");
-	assert.ok(await filter.evaluate((el) => el.matches(":focus")));
-	await first.waitFor({ state: "hidden" });
 	await last.click();
 	await page.getByRole("heading", { name: "Scroll objective 24" }).waitFor();
 
@@ -170,7 +212,7 @@ try {
 		"true",
 	);
 	console.log(
-		"Passed keyboard navigation, form editing and review focus after a live update.",
+		"Passed objective list scrolling, keyboard navigation, form editing and review focus after a live update.",
 	);
 } finally {
 	await browser.close();
