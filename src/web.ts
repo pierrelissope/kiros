@@ -12,10 +12,13 @@ import interFont from "../web/inter.woff2" with { type: "file" };
 import keyboard from "../web/keyboard.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
+import projectRules from "../web/project-rules.js" with { type: "text" };
 import sounds from "../web/sounds.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
 import workers from "../web/workers.js" with { type: "text" };
 import type { Request as ApiRequest, Kiros } from "./core";
+import { settings } from "./project";
+import { listGuides, readGuide, saveGuide } from "./project-memory";
 import type { Review } from "./review";
 import { runApi } from "./server";
 import { renderWebReview } from "./web-review";
@@ -41,6 +44,7 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/ui.js", ["text/javascript", ui]],
 	["/workers.js", ["text/javascript", workers]],
 	["/objective.js", ["text/javascript", objective]],
+	["/project-rules.js", ["text/javascript", projectRules]],
 	["/inbox.js", ["text/javascript", inbox]],
 	["/factory.css", ["text/css", `${factoryCss}\n${controlsCss}`]],
 	["/objective.css", ["text/css", objectiveCss]],
@@ -52,6 +56,10 @@ const assets = new Map<string, [string, string | Blob]>([
 
 const parameters = new Map<string, string[]>([
 	["web.overview", []],
+	["web.projectRules", []],
+	["web.saveProjectInstructions", ["instructions", "previous"]],
+	["web.readProjectGuide", ["path"]],
+	["web.saveProjectGuide", ["path", "body", "revision"]],
 	["web.workers", ["id"]],
 	["web.workerScreen", ["id", "session"]],
 	["web.openWorker", ["id", "session"]],
@@ -158,6 +166,41 @@ export function serveWeb(core: Kiros, port = 0) {
 									method === "web.openWorker",
 								);
 					return Response.json(data, { headers });
+				}
+				switch (method) {
+					case "web.projectRules": {
+						const { practices, storage } = settings(core.root);
+						return Response.json(
+							{
+								instructions: practices.instructions,
+								storage,
+								guides: listGuides(core.root),
+							},
+							{ headers },
+						);
+					}
+					case "web.saveProjectInstructions": {
+						const { practices } = settings(core.root);
+						if (params.previous !== practices.instructions)
+							throw Error(
+								"Project instructions changed. Reopen them before saving.",
+							);
+						core.call({
+							method: "project.configure",
+							params: {
+								previous: practices,
+								practices: { ...practices, instructions: params.instructions },
+							},
+						});
+						return Response.json({ saved: true }, { headers });
+					}
+					case "web.readProjectGuide":
+						return Response.json(readGuide(core.root, params.path), {
+							headers,
+						});
+					case "web.saveProjectGuide":
+						saveGuide(core.root, params.path, params.body, params.revision);
+						return Response.json({ saved: true }, { headers });
 				}
 				if (method === "web.overview") {
 					const objectives = core.call({

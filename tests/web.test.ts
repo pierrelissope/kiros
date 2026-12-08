@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Kiros } from "../src/core";
@@ -244,4 +251,100 @@ test("web accepts a system-selected port or an explicit local port", () => {
 		["--port"],
 	])
 		expect(() => webPort(args)).toThrow("Usage");
+});
+
+test("the project web client edits rules and Markdown within project memory", async () => {
+	const root = mkdtempSync(join(tmpdir(), "kiros-web-memory-"));
+	git(root, "init", "-q");
+	const core = new Kiros(root);
+	const { server, address } = serveWeb(core);
+	async function api(method: string, params = {}) {
+		const response = await fetch(new URL("api", address), {
+			method: "POST",
+			headers: {
+				Origin: new URL(address).origin,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({ method, params }),
+		});
+		const data = await response.json();
+		if (!response.ok) throw Error(data.error);
+		return data;
+	}
+	try {
+		const practices = {
+			checks: ["bun test"],
+			instructions: "Review changes",
+			guidance: ["Read README"],
+		};
+		core.call({
+			method: "project.configure",
+			params: { practices, storage: "local" },
+		});
+		expect(await api("web.projectRules")).toEqual({
+			storage: "local",
+			instructions: practices.instructions,
+			guides: ["README.md"],
+		});
+		const revised = "Use Conventional Commits.";
+		await api("web.saveProjectInstructions", {
+			instructions: revised,
+			previous: practices.instructions,
+		});
+		expect(core.call({ method: "project.inspect" })).toMatchObject({
+			storage: "local",
+			practices: { ...practices, instructions: revised },
+		});
+		await expect(
+			api("web.saveProjectInstructions", {
+				instructions: "",
+				previous: practices.instructions,
+			}),
+		).rejects.toThrow("changed");
+
+		const path = "guides/testing.md";
+		const body = "\n# Testing\n\n    bun test\n";
+		await api("web.saveProjectGuide", { path, body, revision: null });
+		const guide = await api("web.readProjectGuide", { path });
+		expect(guide.body).toBe(body);
+		await api("web.saveProjectGuide", {
+			path,
+			body: `${body}\nRun before shipping.\n`,
+			revision: guide.revision,
+		});
+		await expect(
+			api("web.saveProjectGuide", { path, body, revision: guide.revision }),
+		).rejects.toThrow("changed");
+		expect((await api("web.projectRules")).guides).toEqual([
+			"guides/testing.md",
+			"README.md",
+		]);
+
+		const outside = join(root, "outside.md");
+		writeFileSync(outside, "Outside memory");
+		symlinkSync(outside, join(root, ".kiros", "outside.md"));
+		for (const badPath of [
+			"../outside.md",
+			"/outside.md",
+			"outside.md",
+			"factory.json",
+		]) {
+			await expect(
+				api("web.readProjectGuide", { path: badPath }),
+			).rejects.toThrow();
+			await expect(
+				api("web.saveProjectGuide", {
+					path: badPath,
+					body: "",
+					revision: null,
+				}),
+			).rejects.toThrow();
+		}
+		expect(readFileSync(outside, "utf8")).toBe("Outside memory");
+		expect((await api("web.projectRules")).guides).not.toContain("outside.md");
+	} finally {
+		await server.stop(true);
+		core.close();
+		rmSync(root, { force: true, recursive: true });
+	}
 });

@@ -1,6 +1,7 @@
 import { inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
 import { downloadPatch, objectiveView } from "./objective.js";
+import { projectRulesAction, projectRulesView } from "./project-rules.js";
 import {
 	loadSoundPreference,
 	observeEscalations,
@@ -28,6 +29,7 @@ const pages = { inbox: "Inbox", settings: "Settings" };
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
 let objective = null;
+let projectRules = null;
 let review = null;
 let workerList = { sessions: [], available: true };
 let reviewNumber = null;
@@ -276,7 +278,7 @@ function render() {
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
 	} else if (screen === "settings") {
-		html = settingsView();
+		html = settingsView() + projectRulesView(projectRules);
 	} else {
 		html = toolbar(screen);
 	}
@@ -327,10 +329,13 @@ async function refresh(soundsOnly = false) {
 			await overviewRead;
 			return;
 		}
-		const [factory, detail, sessions] = await Promise.all([
+		const [factory, detail, sessions, rules] = await Promise.all([
 			overviewRead,
 			screen === "objective" ? api("objective.get", { id }) : null,
 			screen === "objective" ? api("web.workers", { id }) : null,
+			screen === "settings"
+				? api("web.projectRules").catch((error) => ({ error: error.message }))
+				: null,
 		]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
@@ -350,6 +355,7 @@ async function refresh(soundsOnly = false) {
 		}
 		if (version !== requestVersion) return;
 		overview = factory;
+		projectRules = rules;
 		if (detail && objective?.id !== id) rememberObjective(id);
 		objective = detail;
 		workerList = sessions;
@@ -406,7 +412,7 @@ function fieldControl(field) {
 			value: field.value ?? (placeholder ? "" : options[0]?.value),
 		});
 	} else if (field.type === "textarea") {
-		control = `<textarea ${attrs}>${esc(field.value)}</textarea>`;
+		control = `<textarea ${attrs}>\n${esc(field.value)}</textarea>`;
 	} else {
 		control = `<input type="text" ${attrs} value="${esc(field.value)}">`;
 	}
@@ -674,7 +680,7 @@ $("#form").onsubmit = async (event) => {
 	$("#cancel").disabled = true;
 	$("#formError").hidden = true;
 	try {
-		const receipt = await submitForm(values);
+		const receipt = await submitForm(values, data);
 		modal.close();
 		tell(receipt || "Saved.");
 		await refresh();
@@ -788,6 +794,13 @@ document.addEventListener("click", (event) => {
 			if (!played)
 				tell("Sound is unavailable. Check your browser’s audio settings.");
 		});
+	} else if (action.startsWith("project-")) {
+		projectRulesAction(action, id, {
+			api,
+			form,
+			rules: projectRules,
+			isCurrent: () => route().screen === "settings" && !modal.open,
+		}).catch((error) => tell(error.message));
 	} else if (action === "new") newObjective();
 	else if (action === "queue") location.hash = "#all";
 	else if (action.startsWith("inbox-")) {
