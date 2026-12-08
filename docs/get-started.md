@@ -56,6 +56,8 @@ To end work on an objective, open it and choose **Stop objective**. Confirm to e
 
 To hear when an agent requests a decision, open **Settings** and select **Play a sound for new escalations**. Choose **Test sound** to hear the chime. Keep the tab open. When you reopen it, click the page once to allow playback. Your browser remembers the setting at the same address and port.
 
+In **Settings**, **Private practices** lists the rules you adopted in the **Inbox** with **Adopt for me in this clone**. These rules apply to future objectives in this clone. You can read them alongside **Project rules**.
+
 **Workers** lists the owner, registered workers and their live Herdr child terminals. Choose **View terminal** for a read-only preview that refreshes every four seconds while visible. Choose **Open in Herdr** to interact with the same terminal. A worker registered with the `web` provider has an **Open session** link.
 
 Status icons use the same cues in the queue and objective view. Amber marks decisions and blocks, blue marks active work, violet marks reviews, green marks completion or passing checks, and red marks failures.

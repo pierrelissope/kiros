@@ -2,6 +2,7 @@ import { esc } from "./ui.js";
 
 export function projectRulesView(rules) {
 	let content = '<p role="status">Loading project rules…</p>';
+	let privatePractices = "";
 	if (rules?.error) {
 		content = `<p role="alert">${esc(rules.error)}</p>`;
 	} else if (rules) {
@@ -15,10 +16,19 @@ export function projectRulesView(rules) {
 				: "<p>No Markdown guides yet.</p>"
 		}
 		<button class="btn" type="button" data-action="project-guide-new">New guide</button>`;
+		privatePractices = `<section class="project-rules" aria-labelledby="private-practices-heading">
+			<h2 id="private-practices-heading">Private practices</h2>
+			<p>Applies to future objectives in this clone.</p>
+			${
+				rules.privateGuidance.length
+					? `<ul class="private-practices">${rules.privateGuidance.map((rule) => `<li>${esc(rule)}</li>`).join("")}</ul>`
+					: "<p>No private practices adopted yet.</p>"
+			}
+		</section>`;
 	}
 	return `<section class="project-rules" aria-labelledby="project-rules-heading">
 		<h2 id="project-rules-heading">Project rules</h2>${content}
-	</section>`;
+	</section>${privatePractices}`;
 }
 
 export async function projectRulesAction(

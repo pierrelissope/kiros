@@ -1,6 +1,10 @@
 import { inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
-import { downloadPatch, objectiveView } from "./objective.js";
+import {
+	bindObjectiveIntent,
+	downloadPatch,
+	objectiveView,
+} from "./objective.js";
 import { projectRulesAction, projectRulesView } from "./project-rules.js";
 import {
 	loadSoundPreference,
@@ -302,6 +306,7 @@ function render() {
 			view.innerHTML = html;
 			for (const details of view.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
+			bindObjectiveIntent(view);
 			lastContent = html;
 		}
 	}

@@ -255,6 +255,8 @@ test("web accepts a system-selected port or an explicit local port", () => {
 
 test("the project web client edits rules and Markdown within project memory", async () => {
 	const root = mkdtempSync(join(tmpdir(), "kiros-web-memory-"));
+	const previousCatalog = process.env.KIROS_HOME;
+	process.env.KIROS_HOME = join(root, "catalog");
 	git(root, "init", "-q");
 	const core = new Kiros(root);
 	const { server, address } = serveWeb(core);
@@ -285,6 +287,31 @@ test("the project web client edits rules and Markdown within project memory", as
 			storage: "local",
 			instructions: practices.instructions,
 			guides: ["README.md"],
+			privateGuidance: [],
+		});
+		const id = "practices";
+		core.call({
+			method: "objective.add",
+			params: { id, intent: "Review practices" },
+		});
+		const privatePractice = "Check <empty> inputs.";
+		for (const [text, answer] of [
+			[privatePractice, "private"],
+			["Reuse fixtures.", "project"],
+			["Use another runner.", "decline"],
+			["Investigate CI.", null],
+		] as const) {
+			const { ref, revision } = core.call({
+				method: "improvement.propose",
+				params: { id, text },
+			}) as { ref: string; revision: number };
+			if (answer) await api("inbox.resolve", { ref, revision, answer });
+		}
+		expect(await api("web.projectRules")).toEqual({
+			storage: "local",
+			instructions: practices.instructions,
+			guides: ["README.md"],
+			privateGuidance: [privatePractice],
 		});
 		const revised = "Use Conventional Commits.";
 		await api("web.saveProjectInstructions", {
@@ -293,7 +320,12 @@ test("the project web client edits rules and Markdown within project memory", as
 		});
 		expect(core.call({ method: "project.inspect" })).toMatchObject({
 			storage: "local",
-			practices: { ...practices, instructions: revised },
+			practices: {
+				...practices,
+				instructions: revised,
+				guidance: [...practices.guidance, "Reuse fixtures."],
+			},
+			privateGuidance: [privatePractice],
 		});
 		await expect(
 			api("web.saveProjectInstructions", {
@@ -342,6 +374,8 @@ test("the project web client edits rules and Markdown within project memory", as
 	} finally {
 		await server.stop(true);
 		core.close();
+		if (previousCatalog === undefined) delete process.env.KIROS_HOME;
+		else process.env.KIROS_HOME = previousCatalog;
 		rmSync(root, { force: true, recursive: true });
 	}
 });
