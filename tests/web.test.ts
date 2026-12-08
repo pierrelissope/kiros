@@ -302,7 +302,7 @@ test("the project web client edits rules and Markdown within project memory", as
 			}),
 		).rejects.toThrow("changed");
 
-		const path = "guides/testing.md";
+		const path = `guides/${"a".repeat(240)}.md`;
 		const body = "\n# Testing\n\n    bun test\n";
 		await api("web.saveProjectGuide", { path, body, revision: null });
 		const guide = await api("web.readProjectGuide", { path });
@@ -315,10 +315,7 @@ test("the project web client edits rules and Markdown within project memory", as
 		await expect(
 			api("web.saveProjectGuide", { path, body, revision: guide.revision }),
 		).rejects.toThrow("changed");
-		expect((await api("web.projectRules")).guides).toEqual([
-			"guides/testing.md",
-			"README.md",
-		]);
+		expect((await api("web.projectRules")).guides).toEqual([path, "README.md"]);
 
 		const outside = join(root, "outside.md");
 		writeFileSync(outside, "Outside memory");

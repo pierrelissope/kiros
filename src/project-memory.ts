@@ -9,7 +9,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const maxBytes = 128 * 1024;
 const markdown = /\.md$/i;
@@ -102,7 +102,7 @@ export function saveGuide(
 			"This guide changed since you opened it. Reopen it before saving.",
 		);
 	if (current?.body === body) return;
-	const temp = `${path}.${randomUUID()}`;
+	const temp = join(dirname(path), `.kiros-${randomUUID()}.tmp`);
 	writeFileSync(temp, body, { flag: "wx", mode: current?.mode ?? 0o666 });
 	try {
 		if (current) renameSync(temp, path);
