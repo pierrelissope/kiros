@@ -4,7 +4,7 @@ Take one of your projects from a question to a saved report. This guide covers t
 
 ## Install Kiros
 
-Install the CLI from the project's GitHub repository. The second command registers the Kiros skill for Codex and Claude Code.
+Install the CLI from the project's GitHub repository. The second command registers the Kiros and feature review skills for Codex and Claude Code.
 
 ```sh title="Terminal"
 bun add --global github:pierrelissope/kiros
@@ -17,7 +17,7 @@ Run `kiros --version` to confirm your shell can find it. If needed, add the dire
 
 ## Update Kiros
 
-Run `kiros update` (or `kiros upgrade`) from any directory to install the latest commit on the official `main` branch and refresh the Claude Code and Codex skill.
+Run `kiros update` (or `kiros upgrade`) from any directory to install the latest commit on the official `main` branch and refresh the Claude Code and Codex skills.
 
 Opt in with `kiros update --auto`. Using the CLI then triggers a background check at most once every 24 hours. Subsequent commands use the updated installation. Automatic updates start disabled. Turn them off with `kiros update --no-auto`.
 

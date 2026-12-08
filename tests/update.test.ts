@@ -64,6 +64,12 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		const initial = commit("Initial CLI");
 		run(upstream, "sh", "./install.sh");
 		expect(readFileSync(marker, "utf8").trim()).toBe(initial);
+		for (const runtime of [".agents", ".claude"]) {
+			const review = "skills/kiros-feature-review/SKILL.md";
+			expect(readFileSync(join(temp, runtime, review), "utf8")).toBe(
+				readFileSync(join(upstream, review), "utf8"),
+			);
+		}
 		run(temp, exe, "--version");
 		expect(existsSync(state)).toBe(false);
 
