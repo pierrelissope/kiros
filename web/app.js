@@ -245,6 +245,8 @@ function focusSelector(element) {
 function render() {
 	const { screen, id } = route();
 	const view = $("#view");
+	const rowsBefore = $("#rows");
+	const queueOffset = lastContent && rowsBefore?.scrollTop;
 	const active = document.activeElement;
 	const focus = lastContent && view.contains(active) && focusSelector(active);
 	const occurrence = focus
@@ -309,7 +311,11 @@ function render() {
 		}
 	}
 	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
-	if ($("#rows")) updateRows();
+	const rows = $("#rows");
+	if (rows) {
+		updateRows();
+		if (rows !== rowsBefore && queueOffset) rows.scrollTop = queueOffset;
+	}
 	if (focus && !active.isConnected) {
 		const replacement = view.querySelectorAll(focus)[occurrence];
 		if (!replacement) return;

@@ -150,6 +150,114 @@ try {
 	await focusSidebar();
 	assert.equal(await owners.getAttribute("aria-expanded"), "false");
 
+	for (let index = 1; index <= 24; index++) {
+		core.call({
+			method: "objective.add",
+			params: { id: `scroll-${index}`, intent: `Scroll objective ${index}` },
+		});
+	}
+	const rows = page.locator("#rows");
+	const last = rows.getByRole("link", { name: /Scroll objective 24\b/ });
+	const scrollOffset = () => rows.evaluate((el) => el.scrollTop);
+	for (const { route, heading, width, height, count } of [
+		{
+			route: "#queued",
+			heading: "Queued",
+			width: 1100,
+			height: 360,
+			count: 24,
+		},
+		{
+			route: "#all",
+			heading: "All objectives",
+			width: 390,
+			height: 320,
+			count: 25,
+		},
+	]) {
+		await page.setViewportSize({ width, height });
+		await page.goto(new URL(route, address).href);
+		await page.getByRole("heading", { name: heading }).waitFor();
+		await page.locator("#view").focus();
+		const first = rows.getByRole("link").first();
+		await first.waitFor();
+		assert.equal(await rows.getByRole("link").count(), count);
+
+		await first.hover();
+		await page.mouse.wheel(0, 3000);
+		await page.waitForFunction(() => {
+			const last = document.querySelector(
+				'#rows a[href="#objective/scroll-24"]',
+			);
+			return last && last.getBoundingClientRect().bottom <= window.innerHeight;
+		});
+		const pageOffset = await page.evaluate(() => window.scrollY);
+		console.log(
+			`${route} ${width}×${height}: page scrollY=${pageOffset} after wheel to last row.`,
+		);
+		assert.equal(
+			pageOffset,
+			0,
+			"The last objective is reachable without scrolling the page",
+		);
+		assert.ok((await scrollOffset()) > 0);
+
+		await press("g");
+		await press("g");
+		assert.ok(await first.evaluate((el) => el.matches(":focus")));
+		assert.ok(
+			await first.evaluate((el) => {
+				const row = el.getBoundingClientRect();
+				const list = el.closest("#rows")?.getBoundingClientRect();
+				return list && row.top >= list.top && row.bottom <= list.bottom;
+			}),
+		);
+		const firstOffset = await scrollOffset();
+		await press("Control+d");
+		const downOffset = await scrollOffset();
+		assert.ok(downOffset > firstOffset);
+		await press("Control+u");
+		assert.ok((await scrollOffset()) < downOffset);
+		await press("j");
+		assert.ok(
+			await rows
+				.getByRole("link")
+				.nth(1)
+				.evaluate((el) => el.matches(":focus")),
+		);
+		await press("k");
+		assert.ok(await first.evaluate((el) => el.matches(":focus")));
+		await press("G");
+		assert.ok(await last.evaluate((el) => el.matches(":focus")));
+		assert.equal(await page.evaluate(() => window.scrollY), 0);
+	}
+	const offsetAtLast = await scrollOffset();
+	await page.route("**/api", async (route) => {
+		if (route.request().postDataJSON().method !== "web.overview")
+			return route.continue();
+		const response = await route.fetch();
+		const json: { objectives: { id: string; ownerRuntime: string | null }[] } =
+			await response.json();
+		const owned = json.objectives.find(({ id }) => id === "scroll-24");
+		assert.ok(owned);
+		owned.ownerRuntime = "codex";
+		await route.fulfill({ response, json });
+	});
+	const codex = page.getByRole("option", {
+		name: "Codex",
+		includeHidden: true,
+	});
+	await codex.waitFor({ state: "attached" });
+	assert.equal(await scrollOffset(), offsetAtLast);
+	assert.ok(await last.evaluate((el) => el.matches(":focus")));
+	await filter.fill("Scroll objective 2");
+	assert.equal(await rows.getByRole("link").count(), 6);
+	await owners.click();
+	await page.getByRole("option", { name: "Codex" }).click();
+	assert.equal(await rows.getByRole("link").count(), 1);
+	await last.click();
+	await page.getByRole("heading", { name: "Scroll objective 24" }).waitFor();
+
 	await page.setViewportSize({ width: 390, height: 700 });
 	await press("?");
 	await page.getByRole("checkbox").uncheck();
@@ -189,7 +297,7 @@ try {
 	await page.setViewportSize({ width: 1280, height: 720 });
 	await showMore.waitFor({ state: "hidden" });
 	console.log(
-		"Passed prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
+		"Passed objective list scrolling, prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
 	);
 } finally {
 	await browser.close();

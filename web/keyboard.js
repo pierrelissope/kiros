@@ -29,7 +29,9 @@ function moveFocus(motion) {
 }
 
 function scrollHalfPage(direction) {
-	const pane = document.activeElement.closest(readingPane);
+	const pane =
+		document.activeElement.closest(readingPane) ??
+		document.getElementById("rows");
 	if (pane && pane.scrollHeight > pane.clientHeight) {
 		pane.scrollBy(0, (direction * pane.clientHeight) / 2);
 	} else {
