@@ -1,6 +1,6 @@
 ---
 name: poteto-help
-description: Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question.
+description: Guides users through pstack setup, poteto-mode, and picking the skill, playbook, or principle for a task.
 disable-model-invocation: true
 ---
 
@@ -9,12 +9,15 @@ disable-model-invocation: true
 Use the adapter for the current host when the workflow calls agents, names
 models, or uses host tools. In Claude Code, read the
 [Claude Code adapter](../../docs/harness/claude-code.md). In Codex, read the
-[Codex adapter](../../docs/harness/codex.md). Resolve the real path of this
+[Codex adapter](../../docs/harness/codex.md). In other hosts, read the
+[portable adapter](../../docs/harness/portable.md). Resolve the real path of this
 `SKILL.md` before following relative links from a symlinked skill folder.
 The runtime adapters take precedence over Cursor-specific steps and examples
 in the shared playbooks.
 
 Answer the user's question about pstack, hand them a prompt they can send, and link the file the answer came from. For a help question, don't start the work. The user asked how, and a pstack run spends real tokens, so let them send the prompt.
+
+With the Kiros catalog, translate the `/name` shorthand in this guide and its recipes into “Read the file printed by `kiros skill name` and follow it.” Use `kiros playbook name` for playbooks. Give a native invocation only when the user has registered that skill in their runtime.
 
 A message that asks for work, such as "use pstack to fix this bug", is not a help question. Read [`poteto-mode`](../poteto-mode/SKILL.md), do the work under it, and mention once that a Custom Mode keeps it on.
 
@@ -38,16 +41,16 @@ Check the state that changes the answer, and mention it only when it does:
 
 In Claude Code, when the model rule is missing and it matters, ask whether the user wants to pick a model for each role and a reasoning budget now. It matters when the user is new, the question is about setup or cost, or the answer depends on which models run. Ask at most once per chat. If the need is also unclear, ask both questions together. Offer two choices:
 
-- Now: give them `/setup-pstack` to type, and answer their question too.
-- Later: answer their question, and add one line saying every role keeps its default model until they run `/setup-pstack`.
+- Now: ask them to follow the file printed by `kiros skill setup-pstack`, and answer their question too.
+- Later: answer their question, and add one line saying every role keeps its default model until they configure it.
 
 ## Get set up
 
-1. This shared installation is already set up. Use `/poteto-mode` in Claude Code or `$poteto-mode` in Codex.
-2. In Claude Code, run [`/setup-pstack`](../setup-pstack/SKILL.md) if you want to configure models per role. The rule applies to new chats. Then it offers once each to generate a verification skill and a formal verification skill for the project, unless the project already has one.
-3. Start a real task with `/poteto-mode`, a goal, and a check that can pass or fail.
+1. Run `kiros skill poteto-mode` to locate the router. Any runtime with shell and file access can read the returned path.
+2. In Claude Code, follow the file printed by `kiros skill setup-pstack` if you want to configure models per role. The rule applies to new chats.
+3. Give the agent a goal and a check it can run. For example, “Read the file printed by `kiros skill poteto-mode`, then fix the export crash. An empty list should export with headers.”
 
-Installing changes nothing until the user invokes a skill. Only `/setup-pstack` loads from the user's words. The [README](../../README.md) and [guide page 1](../../docs/guide/01-setup.md) have the details. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+The [README](../../README.md) and [guide page 1](../../docs/guide/01-setup.md) cover the standalone plugin. Offer to word the user's first prompt with them, per [`references/prompting.md`](references/prompting.md).
 
 If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Rerun `/setup-pstack` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the chat's model, which saves tokens when the chat runs on Auto or a cheaper model. A shorter panel list runs fewer subagents, one for each entry. Save `/poteto-mode` for work that needs rigor.
 
@@ -147,7 +150,7 @@ Principles are one-rule skills that `/poteto-mode` reads and cites in its replie
 | A question got treated as the next step of the last task | Say "new task", or say the turn doesn't need the mode. |
 | A new model choice had no effect | The rule from `/setup-pstack` applies to new chats. Start one. |
 | Runs cost more than expected | See the cost paragraph under Get set up. |
-| A skill didn't load on its own | Only `/setup-pstack` loads from the user's words. The others load when the user types them or when `/poteto-mode` runs them, and it doesn't run every skill. |
+| A skill didn't load on its own | Ask the agent to read the file printed by `kiros skill NAME` and follow it. |
 | Parallel agents overwrote each other | Give each agent its own worktree, or run them as cloud agents, which each get their own machine. |
 | An overnight run moved but finished nothing | `/loop` needs a check that can pass or fail, not a duration. See [guide page 7](../../docs/guide/07-overnight.md). |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the prove-it-works principle. |
