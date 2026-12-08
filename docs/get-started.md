@@ -54,6 +54,8 @@ To end work on an objective, open it and choose **Stop objective**. Confirm to e
 
 **Inbox** collects decisions, notices and proposed practices for this project. When a decision offers choices, use **Choose an option** to select one or **Write an answer** to give your own. **Add context** saves an objective note and leaves the decision open. Kiros records your answer with its revision and the client displays the notification outcome. Return to the objective for its updated plan. For delivered work, open a review version to read its report, expand a check, download its patch or request a follow-up. When you accept the latest passing review, choose **Mark as done** in the objective header. The objective moves to **Done** and its deliverables remain accessible. Acceptance records your decision in Kiros independently of merging a pull request.
 
+To hear when an agent requests a decision, open **Settings** and select **Play a sound for new escalations**. Choose **Test sound** to hear the chime. Keep the tab open. When you reopen it, click the page once to allow playback. Your browser remembers the setting at the same address and port.
+
 **Workers** lists the owner, registered workers and their live Herdr child terminals. Choose **View terminal** for a read-only preview that refreshes every four seconds while visible. Choose **Open in Herdr** to interact with the same terminal. A worker registered with the `web` provider has an **Open session** link.
 
 Status icons use the same cues in the queue and objective view. Amber marks decisions and blocks, blue marks active work, violet marks reviews, green marks completion or passing checks, and red marks failures.
