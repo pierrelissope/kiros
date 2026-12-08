@@ -56,6 +56,8 @@ L’**Inbox** rassemble les décisions, notifications et propositions de pratiqu
 
 Pour entendre une alerte quand un agent demande une décision, ouvre **Settings** et coche **Play a sound for new escalations**. Clique sur **Test sound** pour écouter le son. Garde l’onglet ouvert. Si tu le rouvres, clique une fois dans la page pour autoriser la lecture audio. Ton navigateur garde ce réglage pour la même adresse et le même port.
 
+Dans **Settings**, **Private practices** affiche les règles que tu as adoptées dans l’**Inbox** avec **Adopt for me in this clone**. Ces règles s’appliquent aux prochains objectifs dans ce clone. Tu peux les consulter à côté de **Project rules**.
+
 Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et leurs terminaux enfants actifs dans Herdr. **View terminal** affiche la sortie en lecture seule, actualisée toutes les quatre secondes tant que la fenêtre est visible. **Open in Herdr** ouvre le même terminal pour interagir avec l’agent. Un worker rattaché avec le fournisseur `web` possède un lien **Open session**.
 
 Les icônes de la file et de la fiche utilisent les mêmes repères. L’ambre indique une décision ou un blocage, le bleu une activité en cours, le violet une revue à lire, le vert une étape terminée ou un contrôle réussi et le rouge un échec.

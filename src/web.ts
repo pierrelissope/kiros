@@ -169,12 +169,15 @@ export function serveWeb(core: Kiros, port = 0) {
 				}
 				switch (method) {
 					case "web.projectRules": {
-						const { practices, storage } = settings(core.root);
+						const { practices, storage, privateGuidance } = core.call({
+							method: "project.inspect",
+						}) as ReturnType<typeof settings> & { privateGuidance: string[] };
 						return Response.json(
 							{
 								instructions: practices.instructions,
 								storage,
 								guides: listGuides(core.root),
+								privateGuidance,
 							},
 							{ headers },
 						);
