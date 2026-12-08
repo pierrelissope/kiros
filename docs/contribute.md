@@ -15,6 +15,8 @@ bun test
 bun run build
 ```
 
+For web keyboard changes, install Chromium with `bunx playwright install chromium` and run `bun run test:keyboard`. The check opens a temporary local factory and exercises navigation, text entry, and focus during a live refresh.
+
 ## Find the right file
 
 | Change | Start in |

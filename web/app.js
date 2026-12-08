@@ -1,4 +1,5 @@
 import { inboxAction, inboxView } from "./inbox.js";
+import { installKeyboard } from "./keyboard.js";
 import { downloadPatch, objectiveView } from "./objective.js";
 import {
 	loadSoundPreference,
@@ -53,6 +54,7 @@ let requestVersion = 0;
 let reading = false;
 let submitForm;
 let busy = false;
+let sidebarAfterSubmit = false;
 let toastTimer;
 const modal = $("dialog");
 loadSoundPreference();
@@ -225,8 +227,31 @@ function updateRows() {
 		lastRows = html;
 	}
 }
+function focusSelector(element) {
+	if (element.id) return `#${CSS.escape(element.id)}`;
+	const scope = element.parentElement.closest("[id]");
+	const attributes = ["data-action", "data-id", "data-retry", "href"]
+		.filter((name) => element.hasAttribute(name))
+		.map((name) => `[${name}="${CSS.escape(element.getAttribute(name))}"]`)
+		.join("");
+	return `#${CSS.escape(scope.id)} ${element.localName}${attributes}`;
+}
 function render() {
 	const { screen, id } = route();
+	const view = $("#view");
+	const active = document.activeElement;
+	const focus = lastContent && view.contains(active) && focusSelector(active);
+	const occurrence = focus
+		? [...view.querySelectorAll(focus)].indexOf(active)
+		: -1;
+	const scroll = new Map();
+	if (focus) {
+		for (const selector of [".review-text", "pre"]) {
+			const pane = active.closest(selector);
+			if (pane && (pane.scrollLeft || pane.scrollTop))
+				scroll.set(selector, [pane.scrollLeft, pane.scrollTop]);
+		}
+	}
 	updateNav();
 	$("#path").textContent =
 		(overview.project || "Factory") +
@@ -258,6 +283,7 @@ function render() {
 	if (html !== lastContent) {
 		// Keep an active queue filter editable when only the data changes.
 		if (
+			!lastContent ||
 			screen === "objective" ||
 			Object.hasOwn(pages, screen) ||
 			!$("#query") ||
@@ -265,21 +291,27 @@ function render() {
 				!document.querySelector('.toolbar [aria-expanded="true"]'))
 		) {
 			const expanded = new Set(
-				Array.from(
-					document.querySelectorAll("main details[open]"),
-					(el) => el.querySelector("summary")?.textContent,
-				),
+				lastContent
+					? Array.from(view.querySelectorAll("details[open]"), (el) => el.id)
+					: [],
 			);
-			$("#view").innerHTML = html;
-			for (const details of document.querySelectorAll("main details")) {
-				if (expanded.has(details.querySelector("summary")?.textContent))
-					details.open = true;
-			}
+			view.innerHTML = html;
+			for (const details of view.querySelectorAll("details"))
+				if (expanded.has(details.id)) details.open = true;
 			lastContent = html;
 		}
 	}
 	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
 	if ($("#rows")) updateRows();
+	if (focus && !active.isConnected) {
+		const replacement = view.querySelectorAll(focus)[occurrence];
+		if (!replacement) return;
+		if (active.matches(".review-text[tabindex], pre[tabindex]"))
+			replacement.tabIndex = active.tabIndex;
+		replacement.focus({ preventScroll: true });
+		for (const [selector, [left, top]] of scroll)
+			replacement.closest(selector)?.scrollTo(left, top);
+	}
 }
 // A navigation or a more recent read supersedes every older response.
 async function refresh(soundsOnly = false) {
@@ -649,11 +681,16 @@ $("#form").onsubmit = async (event) => {
 	} catch (error) {
 		$("#formError").textContent = error.message;
 		$("#formError").hidden = false;
+		if (sidebarAfterSubmit) tell(error.message);
 	} finally {
 		busy = false;
 		$("#ok").removeAttribute("aria-busy");
 		$("#ok").disabled = false;
 		$("#cancel").disabled = false;
+		if (sidebarAfterSubmit) {
+			sidebarAfterSubmit = false;
+			focusSidebar();
+		}
 	}
 };
 modal.addEventListener("cancel", (e) => {
@@ -673,6 +710,16 @@ function toggleMenu(show) {
 	document.body.classList.toggle("menu", show);
 	$("#menu").setAttribute("aria-expanded", String(show));
 }
+function focusSidebar() {
+	if (busy && modal.open) {
+		sidebarAfterSubmit = true;
+		return;
+	}
+	$('.select > [aria-expanded="true"]')?.closest(".select").close(false);
+	if (modal.open) modal.close();
+	if ($("#menu").checkVisibility()) toggleMenu(true);
+	($('#nav [aria-current="page"]') || $("#nav a") || $("#rail a")).focus();
+}
 $("#menu").onclick = () =>
 	toggleMenu(!document.body.classList.contains("menu"));
 $("#search").innerHTML =
@@ -680,11 +727,25 @@ $("#search").innerHTML =
 $("#search").onclick = search;
 document.addEventListener("keydown", (e) => {
 	if (soundsEnabled && e.isTrusted) unlockSound();
-	if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-		e.preventDefault();
-		if (!modal.open) search();
-	}
-	if (e.key === "Escape") toggleMenu(false);
+});
+installKeyboard({
+	search,
+	newObjective,
+	focusSidebar,
+	toggleMenu,
+	openHelp() {
+		submitForm = null;
+		$("#fields").hidden = false;
+		$("#fields").replaceChildren(
+			$("#shortcutReference").content.cloneNode(true),
+		);
+		openDialog("Keyboard shortcuts", "shortcuts");
+		$("#form footer").hidden = true;
+		const close = $("#fields [data-close]");
+		close.onclick = () => modal.close();
+		close.focus();
+		return $("#singleKeys");
+	},
 });
 document.addEventListener("input", (e) => {
 	if (e.target.id === "query") {
@@ -715,7 +776,10 @@ document.addEventListener("click", (event) => {
 		return;
 	}
 	if (event.target.closest(".hit")) modal.close();
-	if (event.target.closest("#rail a")) toggleMenu(false);
+	if (event.target.closest("#rail a")) {
+		toggleMenu(false);
+		if (event.detail === 0) $("#view").focus();
+	}
 	const button = event.target.closest("[data-action]");
 	if (!button) return;
 	const { action, id } = button.dataset;

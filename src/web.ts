@@ -9,6 +9,7 @@ import inboxCss from "../web/inbox.css" with { type: "text" };
 import inbox from "../web/inbox.js" with { type: "text" };
 import html from "../web/index.html" with { type: "text" };
 import interFont from "../web/inter.woff2" with { type: "file" };
+import keyboard from "../web/keyboard.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
 import sounds from "../web/sounds.js" with { type: "text" };
@@ -35,6 +36,7 @@ const assets = new Map<string, [string, string | Blob]>([
 	],
 	["/basecoat.js", ["text/javascript", basecoat]],
 	["/app.js", ["text/javascript", app]],
+	["/keyboard.js", ["text/javascript", keyboard]],
 	["/sounds.js", ["text/javascript", sounds]],
 	["/ui.js", ["text/javascript", ui]],
 	["/workers.js", ["text/javascript", workers]],

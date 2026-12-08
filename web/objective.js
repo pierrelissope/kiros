@@ -126,12 +126,12 @@ function stepInspector(objective, steps, filter, selected) {
 	</section>`;
 }
 
-function checkResults(checks) {
+function checkResults({ checks, number }) {
 	if (!checks.length)
 		return '<p class="fine">No checks were configured for this review.</p>';
 	return `<div class="review-checks">${checks
 		.map(
-			(check) => `<details>
+			(check, index) => `<details id="check-${number}-${index}">
 		<summary>${statusIcon(check.passed ? "done" : "failed")} ${check.passed ? "Passed" : "Failed"} · <code>${esc(check.command)}</code></summary>
 		<pre>${esc(check.output || "No output.")}</pre>
 	</details>`,
@@ -147,7 +147,7 @@ function patchView(review) {
 	const preview = binary
 		? '<p class="fine">This patch contains binary data.</p>'
 		: `<pre>${esc(review.patch.slice(0, limit))}</pre>${review.patch.length > limit ? '<p class="fine">Preview limited to the first 16,000 characters.</p>' : ""}`;
-	return `<details><summary>Read patch</summary>${preview}</details>
+	return `<details id="patch-${review.number}"><summary>Read patch</summary>${preview}</details>
 		<button class="btn" data-action="patch">${icon("file-text")}Download patch</button>`;
 }
 
@@ -175,7 +175,7 @@ function savedReview(objective, review) {
 			? objective.results
 					.map(
 						(result) =>
-							`<button class="filter" data-action="review" data-id="${result.number}" aria-pressed="${result.number === review.number}">Review ${result.number}</button>`,
+							`<button class="filter" id="version-${result.number}" data-action="review" data-id="${result.number}" aria-pressed="${result.number === review.number}">Review ${result.number}</button>`,
 					)
 					.join("")
 			: "";
@@ -199,18 +199,18 @@ function savedReview(objective, review) {
 		review.url && /^https?:\/\//i.test(review.url)
 			? `<a href="${esc(review.url)}" target="_blank" rel="noopener noreferrer">Open pull request</a>`
 			: "";
-	const artifacts = review.deliverables.map((item) =>
+	const artifacts = review.deliverables.map((item, index) =>
 		item.body
-			? `<details><summary>${esc(item.title ?? kinds[item.kind] ?? item.kind)}</summary><div class="review-text">${item.bodyHtml ?? esc(item.body)}</div></details>`
+			? `<details id="artifact-${review.number}-${index}"><summary>${esc(item.title ?? kinds[item.kind] ?? item.kind)}</summary><div class="review-text" id="artifact-body-${review.number}-${index}">${item.bodyHtml ?? esc(item.body)}</div></details>`
 			: "",
 	);
-	return `<section class="saved-review"><div class="asideTitle"><h2>Review ${review.number}</h2><small>Commit <code>${esc(review.head.slice(0, 9))}</code></small></div>
+	return `<section class="saved-review" id="review-${review.number}"><div class="asideTitle"><h2>Review ${review.number}</h2><small>Commit <code>${esc(review.head.slice(0, 9))}</code></small></div>
 		${versions ? `<div class="filters" aria-label="Review versions">${versions}</div>` : ""}
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
-		<div class="review-text">${review.reviewHtml ?? esc(review.review)}</div>${artifacts.join("")}
-		${checkResults(review.checks)}${patchView(review)}${url}${next}
+		<div class="review-text" id="review-body-${review.number}">${review.reviewHtml ?? esc(review.review)}</div>${artifacts.join("")}
+		${checkResults(review)}${patchView(review)}${url}${next}
 	</section>`;
 }
 
@@ -239,8 +239,8 @@ function executionFeed(objective, review) {
 		${notes.join("")}
 		${!notes.length && !pending.length && !review && !signals.length && !decisions.length ? '<p class="fine">No notes yet.</p>' : ""}
 		${objective.status === "stopped" ? "" : `<button class="btn note" data-action="context">${icon("plus")}Add context</button>`}
-		${decisions.length ? `<details class="feed-details"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${esc(d.answer)}</p></div>`).join("")}</details>` : ""}
-		${signals.length ? `<details class="feed-details"><summary>Signals · ${signals.length}</summary>${signals.join("")}</details>` : ""}
+		${decisions.length ? `<details class="feed-details" id="recorded-decisions"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${esc(d.answer)}</p></div>`).join("")}</details>` : ""}
+		${signals.length ? `<details class="feed-details" id="signals"><summary>Signals · ${signals.length}</summary>${signals.join("")}</details>` : ""}
 	</section>`;
 }
 

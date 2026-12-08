@@ -60,6 +60,8 @@ Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et le
 
 Les icônes de la file et de la fiche utilisent les mêmes repères. L’ambre indique une décision ou un blocage, le bleu une activité en cours, le violet une revue à lire, le vert une étape terminée ou un contrôle réussi et le rouge un échec.
 
+Parcours la file avec `j` et `k`. Appuie sur `gg` pour atteindre le premier objectif ou sur `G` pour atteindre le dernier. Appuie sur Entrée pour ouvrir l’objectif sélectionné. Sur sa fiche, utilise `j` et `k` pour passer d’une commande à l’autre. Appuie sur `g` puis `i` pour ouvrir l’inbox, ou sur `g` puis `q` pour revenir à la file. Appuie sur `Ctrl+H` où que tu sois dans le client pour rejoindre la barre latérale. Si un formulaire est ouvert, il se ferme sans envoyer ton brouillon. Appuie sur `?` pour afficher les raccourcis.
+
 Appuie sur **⌘K** sur macOS ou **Ctrl+K** pour rechercher un objectif. Utilise les flèches et Entrée pour ouvrir un résultat ou choisir une option dans un menu. Dans **Recently opened**, un objectif déjà consulté garde sa place quand tu y retournes. Dans **Current activity**, l’indicateur bleu tourne dès la sélection du playbook et pendant l’exécution de l’objectif. Tu retrouves ce repère sur la fiche. Il respecte le réglage de réduction des animations de ton appareil.
 
 ## Obtenir un premier résultat
