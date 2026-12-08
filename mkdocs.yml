@@ -59,6 +59,7 @@ plugins:
             Overview: Présentation
             Using Kiros: Utiliser Kiros
             Get started: Démarrer
+            Factory CLI: CLI de la factory
             How it works: Fonctionnement
             Coordinate objectives: Piloter les objectifs
             Examples: Exemples
@@ -80,6 +81,7 @@ nav:
   - Overview: index.md
   - Using Kiros:
       - Get started: get-started.md
+      - Factory CLI: cli.md
       - How it works: how-it-works.md
       - Coordinate objectives: coordination.md
       - Examples: examples.md

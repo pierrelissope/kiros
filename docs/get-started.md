@@ -38,7 +38,7 @@ Choose where to keep `.kiros/`:
 
 If Git already tracks the directory, run `git rm -r --cached -- .kiros` and commit the removal before enabling local mode. This keeps the files on disk. Earlier commits still contain their previous versions. To share the directory again, run `kiros setup --versioned`, review the files and commit the ones you want to share.
 
-Use `kiros --help` to see the available terminal commands.
+Use `kiros --help` for the full command list. [Review, acceptance and follow-up commands](cli.md)
 
 ## Open the factory
 

@@ -1,0 +1,43 @@
+# Factory CLI
+
+Run Kiros in the project repository, or use `kiros -C PATH COMMAND` from another directory. `ID` below is the objective ID from `kiros list`. `REVIEW` is the number printed under **Verification** by `kiros review ID`. Use `kiros --help` for the full command list.
+
+## Take an objective from review to Done
+
+| When | Command | What to look for |
+| --- | --- | --- |
+| An agent finishes one step | `kiros done ID STEP "evidence"` | The step is done and the plan shows its evidence. Other steps can still be running or blocked. |
+| The work is ready to verify | `kiros finish ID review.md` | Kiros checks the committed work in a clean checkout and prints a saved result number. Passing checks put the objective in `ready`; a failed check leaves it in `needs_attention` and the command exits unsuccessfully. |
+| You want to inspect a delivery | `kiros review ID` or `kiros review ID REVIEW` | Read the report, deliverables, candidate commit and check results. Omitting the number opens the latest review. |
+| You accept the version you inspected | `kiros complete ID REVIEW` | The objective moves to `done`. `kiros show ID` lists the accepted review in its notes. The report and patch remain available. |
+| You want the agent to change something | `kiros follow-up ID REVIEW "Cover the empty file case"` | A request on the latest review reopens the objective, including after acceptance. The agent selects its workflow and the next delivery records which review it answers. |
+
+**In the browser**, open the objective in **In review**, read the latest passing review and choose **Mark as done** in the objective header. Confirm the review number. The objective moves to **Done** in the sidebar. **Request follow-up** is next to the saved review. [Open the factory](get-started.md#open-the-factory)
+
+If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer version if someone delivered another review. Resolve open decisions and finish outstanding steps. If checks failed or the verified checkout moved, fix the issue and save a fresh review with `kiros finish`. Repeating a successful acceptance of the same review leaves one acceptance note.
+
+## Operate the queue
+
+| Task | Command |
+| --- | --- |
+| Create an objective with the requested deliverables | `kiros add "Fix empty exports" patch report` |
+| Read queue progress, then inspect running and blocked steps | `kiros list`, then `kiros show ID` |
+| Launch the owner, or prepare the checkout for your current session | `kiros run ID codex` or `kiros start ID` |
+| Read pending decisions across local projects and reply in the owning project | `kiros inbox`, then `kiros -C PATH answer REF "choice" REVISION` |
+| Append information to an objective | `kiros context ID "The input can be empty"` |
+| Export the latest verified patch | `kiros patch ID > change.patch` |
+| Publish or update the draft PR for a requested PR delivery | `kiros publish ID` |
+
+Acceptance records the human review decision. Publishing a PR and merging its commit are separate actions. An accepted result satisfies a verified-result prerequisite. An integrated prerequisite also needs the verified commit in the dependent objective’s starting Git history. [Coordinate objectives](coordination.md)
+
+## Serve and update the client
+
+| Command | Effect |
+| --- | --- |
+| `kiros web` | Serve this project's factory on the loopback address printed in the terminal. Keep it running while using the client. |
+| `kiros web --port 8080` | Serve the same client on a chosen local port. An omitted port or port 0 lets Kiros choose an available port. |
+| `kiros update` or `kiros upgrade` | Update the installed CLI, bundled web client and skills from the official main branch. |
+| `kiros update --auto` / `kiros update --no-auto` | Enable or disable the daily background update check triggered by CLI use. Automatic checks start disabled. |
+| `kiros api` / `kiros serve` | Read one JSON request from stdin, or serve the project API on a local Unix socket for a separate client. |
+
+Run the update from the same installation that started the web server. A successful upgrade drains active requests, then serves the new build on the same address. An open tab refreshes after its dialog closes, so a draft survives the upgrade. If the server was started with a version predating live updates, restart `kiros web` once after upgrading. For a development checkout, update the source with Git and restart your development build. [API reference](api.md) · [Build a client](build.md)

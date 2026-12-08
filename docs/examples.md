@@ -18,6 +18,15 @@ kiros finish ID "$report"
 kiros review ID
 ```
 
+Read the report and its checks. If you accept the result, replace `REVIEW` with the number under **Verification** in the preceding output.
+
+```sh
+kiros complete ID REVIEW
+kiros show ID
+```
+
+The first line now says `done` and the notes record the accepted review number. Open **Done** in `kiros web` to find the same report. If you need a change later, **Request follow-up** on that review reopens the objective. [Review commands](cli.md)
+
 ## Deliver a PR and a benchmark
 
 Ask “Speed up exports, open a PR and give me a before-and-after benchmark.” The agent plans `["pr","report"]`. Once it has committed the change and measured the benchmark, it records both in one review.
