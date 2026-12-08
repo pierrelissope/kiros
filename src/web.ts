@@ -58,9 +58,14 @@ const parameters = new Map<string, string[]>([
 	["objective.run", ["id", "runtime"]],
 	["objective.context", ["id", "text"]],
 	["objective.complete", ["id", "review"]],
+	["objective.stop", ["id"]],
+	["objective.delete", ["id"]],
 	["objective.followUp", ["id", "review", "text"]],
 	["result.get", ["id", "number"]],
-	["inbox.resolve", ["ref", "revision", "answer", "outcome", "commit"]],
+	[
+		"inbox.resolve",
+		["ref", "revision", "answer", "custom", "outcome", "commit"],
+	],
 	["decision.renew", ["ref", "revision", "expiresAt"]],
 ]);
 
@@ -167,6 +172,8 @@ export function serveWeb(core: Kiros, port = 0) {
 				}
 				if (
 					method === "objective.run" ||
+					method === "objective.stop" ||
+					method === "objective.delete" ||
 					method === "objective.followUp" ||
 					method === "inbox.resolve"
 				) {

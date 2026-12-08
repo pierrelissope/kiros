@@ -27,11 +27,21 @@ const statusSymbols = {
 	running: "circle-notch",
 	review: "file-text",
 	done: "check-circle",
+	stopped: "x",
 	failed: "x",
 	queued: "circle-dashed",
 	ready: "circle-dashed",
 	waiting: "clock-counter-clockwise",
 };
+
+export function objectiveGroup(job, pendingDecision) {
+	if (job.status === "done" || job.status === "stopped") return job.status;
+	if (pendingDecision) return "decision";
+	if (job.phase === "waiting") return "waiting";
+	if (job.phase === "queued") return "queued";
+	if (job.phase === "ready" || job.phase === "needs_attention") return "review";
+	return "running";
+}
 
 export function statusIcon(state, extraClass = "") {
 	const motion = state === "running" ? " spin" : "";

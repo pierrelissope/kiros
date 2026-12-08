@@ -1,7 +1,7 @@
 import { inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
 import { downloadPatch, objectiveView } from "./objective.js";
-import { esc, icon, selectControl, statusIcon } from "./ui.js";
+import { esc, icon, objectiveGroup, selectControl, statusIcon } from "./ui.js";
 
 import { previewWorker } from "./workers.js";
 
@@ -13,6 +13,7 @@ const groups = {
 	waiting: "Waiting",
 	queued: "Queued",
 	done: "Done",
+	stopped: "Stopped",
 };
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
@@ -84,15 +85,11 @@ function question(job) {
 	);
 }
 function group(job) {
-	if (job.status === "done") return "done";
-	if (question(job)) return "decision";
-	if (job.phase === "waiting") return "waiting";
-	if (job.phase === "queued") return "queued";
-	if (job.phase === "ready" || job.phase === "needs_attention") return "review";
-	return "running";
+	return objectiveGroup(job, question(job));
 }
 function signal(job) {
 	if (job.status === "done") return "Review accepted";
+	if (job.status === "stopped") return "Objective stopped";
 	const decision = question(job);
 	if (decision) return decision.text;
 	if (job.phase === "waiting")
@@ -118,7 +115,9 @@ function updateNav() {
 	for (const job of overview.objectives) counts[group(job)]++;
 	const sections = Object.entries(groups).filter(
 		([key]) =>
-			key !== "waiting" || counts.waiting || route().screen === "waiting",
+			!["waiting", "stopped"].includes(key) ||
+			counts[key] ||
+			route().screen === key,
 	);
 	const recentJobs = [...recent.keys()]
 		.reverse()
@@ -169,8 +168,7 @@ function toolbar(screen) {
 			...runtimes.map((value) => ({ value, label: names[value] || value })),
 		],
 	});
-	return `<div class="head"><h1>${groups[screen] || "All objectives"}</h1><span class="total" id="count"></span>
- <button class="btn primary" data-action="new">${icon("plus")}New objective</button></div>
+	return `<div class="head"><h1>${groups[screen] || "All objectives"}</h1><span class="total" id="count"></span></div>
  <div class="toolbar"><label class="lookup">${icon("magnifying-glass")}
  <input type="search" id="query" aria-label="Filter objectives" placeholder="Filter by title or ID" value="${esc(query)}"></label>
  ${ownerSelect}</div>
@@ -338,6 +336,12 @@ async function refresh() {
 		render();
 	} catch (error) {
 		if (version !== requestVersion) return;
+		if (screen === "objective" && error.message === "Unknown objective.") {
+			recent.delete(id);
+			location.hash = "#all";
+			tell("This objective is no longer available.");
+			return;
+		}
 		$("#network").textContent = `Couldn’t refresh · ${error.message}`;
 		$("#network").hidden = false;
 		if (screen === "objective" && !objective)
@@ -447,7 +451,28 @@ function newObjective() {
 function objectiveAction(action, retry) {
 	const id = objective.id,
 		number = review?.number;
-	if (action === "complete") {
+	if (action === "stop" || action === "delete") {
+		const deleting = action === "delete";
+		form(
+			{
+				title: deleting ? "Delete objective?" : "Stop objective?",
+				description: deleting
+					? `Remove "${objective.title}" and its history from Kiros. This cannot be undone. Kiros ends any remaining owner session and keeps the checkout on disk.`
+					: `Stop "${objective.title}" and end its Kiros owner session. You can still read its history and reviews. A stopped objective cannot resume.`,
+				fields: [],
+				submit: deleting ? "Delete objective" : "Stop objective",
+			},
+			async () => {
+				await api(deleting ? "objective.delete" : "objective.stop", { id });
+				if (deleting) {
+					recent.delete(id);
+					location.hash = "#all";
+					return "Objective deleted.";
+				}
+				return "Objective stopped.";
+			},
+		);
+	} else if (action === "complete") {
 		form(
 			{
 				title: "Mark objective as done?",
@@ -464,6 +489,8 @@ function objectiveAction(action, retry) {
 		form(
 			{
 				title: "Add context",
+				description:
+					"Add background for the agents. Any pending decisions stay open.",
 				fields: [
 					{
 						name: "text",
@@ -472,11 +499,15 @@ function objectiveAction(action, retry) {
 						required: true,
 					},
 				],
-				submit: "Add",
+				submit: "Save context",
 			},
 			async ({ text }) => {
-				await api("objective.context", { id, text });
-				return "Context saved.";
+				const updated = await api("objective.context", { id, text });
+				return updated.inbox.some(
+					(entry) => entry.kind === "decision" && entry.status === "pending",
+				)
+					? "Context saved. Open decisions still need an answer."
+					: "Context saved.";
 			},
 		);
 	} else if (action === "follow") {

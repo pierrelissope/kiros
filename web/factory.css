@@ -341,9 +341,6 @@ h1 {
 	font-weight: 550;
 	line-height: 1.4;
 }
-:where(.head) .btn {
-	margin-left: auto;
-}
 .btn:where(:hover:not(:disabled)),
 .select > button[role="combobox"]:where(:hover) {
 	background: var(--muted);
@@ -621,6 +618,7 @@ button:disabled {
 	color: var(--green);
 }
 .tone-ready,
+.tone-stopped,
 .tone-queued,
 .tone-waiting {
 	color: var(--soft);
@@ -1147,7 +1145,7 @@ pre {
 	.shell > aside {
 		display: none;
 	}
-	body.menu aside {
+	body.menu .shell > aside {
 		display: flex;
 		position: fixed;
 		top: 43px;

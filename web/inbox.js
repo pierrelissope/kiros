@@ -29,8 +29,12 @@ function itemActions(entry) {
 	if (entry.status === "expired" || entry.status === "rejected") {
 		return actionButton(entry, "renew", "Reopen decision", true);
 	}
+	const hasOptions = Boolean(entry.options?.length);
 	return (
-		actionButton(entry, "answer", "Respond", true) +
+		(hasOptions
+			? actionButton(entry, "choose", "Choose an option", true)
+			: "") +
+		actionButton(entry, "answer", "Write an answer", !hasOptions) +
 		actionButton(entry, "reject", "Reject")
 	);
 }
@@ -89,7 +93,7 @@ export function inboxItem(entry, objective, showLink = true) {
 		${entry.recommendation ? `<p class="inbox-copy"><b>Recommendation</b> · ${esc(entry.recommendation)}</p>` : ""}
 		${entry.reason ? `<p class="inbox-copy"><b>Reason</b> · ${esc(entry.reason)}</p>` : ""}
 		${entry.answer != null ? `<p class="inbox-copy"><b>Answer</b> · ${esc(entry.answer)}</p>` : ""}
-		<div class="respond">${itemActions(entry)}</div>
+		${objective?.status === "stopped" ? "" : `<div class="respond">${itemActions(entry)}</div>`}
 		<details id="request-${esc(entry.ref)}"><summary>Request details</summary><dl class="inbox-facts">
 			${facts
 				.filter(([, value]) => value)
@@ -116,7 +120,7 @@ export function inboxView(items, objectives) {
 function decisionReceipt(result) {
 	const outcome =
 		{
-			answered: "Answer saved.",
+			answered: "Answer saved. Decision closed.",
 			rejected: "Request rejected. The decision still blocks work.",
 			expired: "Decision expired. You can reopen it from the inbox.",
 		}[result.status] ?? "Decision saved.";
@@ -144,9 +148,10 @@ export function inboxAction(action, entry, ui) {
 		);
 	const resolve = (params) => ui.api("inbox.resolve", { ...base, ...params });
 	switch (action) {
+		case "inbox-choose":
 		case "inbox-answer": {
-			const choices = entry.options ?? [];
-			const field = choices.length
+			const choosing = action === "inbox-choose";
+			const field = choosing
 				? {
 						name: "answer",
 						label: "Answer",
@@ -154,7 +159,7 @@ export function inboxAction(action, entry, ui) {
 						required: true,
 						options: [
 							{ value: "", label: "Choose an answer" },
-							...choices.map((value) => ({ value, label: value })),
+							...entry.options.map((value) => ({ value, label: value })),
 						],
 					}
 				: {
@@ -164,10 +169,14 @@ export function inboxAction(action, entry, ui) {
 						required: true,
 					};
 			return form(
-				"Respond to decision",
+				choosing ? "Choose an option" : "Write an answer",
 				[field],
-				"Send answer",
-				async ({ answer }) => decisionReceipt(await resolve({ answer })),
+				"Resolve decision",
+				async ({ answer }) =>
+					decisionReceipt(
+						await resolve(choosing ? { answer } : { answer, custom: true }),
+					),
+				"Resolving this decision releases its block and notifies the owner if available. To keep the work blocked and give a reason, use Reject.",
 			);
 		}
 		case "inbox-reject":

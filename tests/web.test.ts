@@ -133,14 +133,28 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 			],
 		});
 		expect(overview.items[0].ref).toBe(decision.ref);
+		const context = await api("objective.context", {
+			id,
+			text: "Older clients import CSV.",
+		});
+		expect(context.inbox[0]).toMatchObject({
+			ref: decision.ref,
+			answer: null,
+			status: "pending",
+		});
+		expect(context.plan.steps[0].state).toBe("blocked");
+		const answer = "Keep the header for older clients only.";
 		const receipt = await api("inbox.resolve", {
 			ref: decision.ref,
-			answer: "Yes",
+			answer,
+			custom: true,
 			revision: 0,
 		});
+		expect(receipt.status).toBe("answered");
 		expect(receipt.notification.state).toBe("no_owner");
 		expect((await api("web.overview")).items).toEqual([]);
 		const updated = await api("objective.get", { id });
+		expect(updated.inbox[0]).toMatchObject({ ref: decision.ref, answer });
 		expect(updated.plan.steps.map((s: { state: string }) => s.state)).toEqual([
 			"ready",
 			"running",
@@ -181,6 +195,35 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 			(await api("objective.complete", { id, review: review.number })).status,
 		).toBe("done");
 		expect((await api("web.overview")).objectives[0].phase).toBe("done");
+
+		const stoppedId = "stop-exports";
+		await api("objective.add", { id: stoppedId, intent: "Export preview" });
+		core.call({ method: "objective.start", params: { id: stoppedId } });
+		expect(
+			(await post({ method: "objective.delete", params: { id: stoppedId } }))
+				.status,
+		).toBe(400);
+		expect(
+			(
+				await post(
+					{ method: "objective.stop", params: { id: stoppedId } },
+					{ Origin: "https://example.org" },
+				)
+			).status,
+		).toBe(403);
+		await api("objective.stop", { id: stoppedId });
+		expect((await api("objective.get", { id: stoppedId })).phase).toBe(
+			"stopped",
+		);
+		expect((await api("web.overview")).objectives).toContainEqual(
+			expect.objectContaining({ id: stoppedId, status: "stopped" }),
+		);
+		await api("objective.delete", { id: stoppedId });
+		expect(
+			(await api("web.overview")).objectives.map(
+				(row: { id: string }) => row.id,
+			),
+		).toEqual([id]);
 	} finally {
 		await server.stop(true);
 		core.close();

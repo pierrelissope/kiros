@@ -1,5 +1,5 @@
 import { inboxItem } from "./inbox.js";
-import { esc, icon, statusIcon } from "./ui.js";
+import { esc, icon, objectiveGroup, statusIcon } from "./ui.js";
 import { workersPanel } from "./workers.js";
 
 const stepStates = {
@@ -22,6 +22,7 @@ const phases = {
 	waiting: "Waiting",
 	ready: "Ready for review",
 	done: "Done",
+	stopped: "Stopped",
 	needs_attention: "Verification failed",
 };
 
@@ -41,26 +42,15 @@ function detailHeader(objective, review) {
 	const pendingDecision = objective.inbox.some(
 		(entry) => entry.kind === "decision" && entry.answer === null,
 	);
+	const group = objectiveGroup(objective, pendingDecision);
 	const phase =
-		objective.status === "done"
-			? "Done"
-			: pendingDecision
-				? "Needs decision"
-				: (phases[objective.phase] ?? objective.phase);
+		group === "decision"
+			? "Needs decision"
+			: (phases[objective.phase] ?? objective.phase);
 	const phaseState =
-		objective.status === "done"
-			? "done"
-			: pendingDecision
-				? "decision"
-				: objective.phase === "needs_attention"
-					? "failed"
-					: objective.phase === "ready"
-						? "review"
-						: objective.phase === "waiting"
-							? "waiting"
-							: objective.status === "queued" || objective.phase === "queued"
-								? "queued"
-								: "running";
+		group === "review" && objective.phase === "needs_attention"
+			? "failed"
+			: group;
 	const owner = objective.owner;
 	const runtime = { codex: "Codex", claude: "Claude" }[owner?.runtime];
 	const canComplete =
@@ -83,6 +73,8 @@ function detailHeader(objective, review) {
 			${objective.deliverables.length ? `<i></i>${icon("file-text")}${objective.deliverables.map((kind) => esc(kinds[kind] ?? kind)).join(" · ")}` : ""}
 			${canComplete ? '<button class="btn primary" data-action="complete">Mark as done</button>' : ""}
 			${canLaunch ? '<button class="btn" data-action="run">Launch agent</button>' : ""}
+			${["queued", "active", "ready", "needs_attention"].includes(objective.status) ? '<button class="btn" data-action="stop">Stop objective</button>' : ""}
+			${["queued", "stopped", "done"].includes(objective.status) ? '<button class="btn" data-action="delete">Delete objective</button>' : ""}
 		</div>
 	</div>`;
 }
@@ -97,7 +89,7 @@ function pipeline(steps, selected) {
 	});
 	return `<section class="pipeline"><div class="asideTitle"><h2>Pipeline</h2>
 		${steps.length ? `<small>${done} of ${steps.length} ${steps.length === 1 ? "step" : "steps"} complete</small>` : ""}</div>
-		<div class="stageGrid">${buttons.join("") || '<p class="fine">Waiting for a plan.</p>'}</div>
+		<div class="stageGrid">${buttons.join("") || '<p class="fine">No plan recorded.</p>'}</div>
 	</section>`;
 }
 
@@ -129,7 +121,7 @@ function stepInspector(objective, steps, filter, selected) {
 			<span class="status tone-${s.state}">${label}</span>
 		</div>`;
 	});
-	return `<section><div class="asideTitle"><h2>Steps</h2><small>${steps.length} total</small></div>
+	return `<section><div class="asideTitle"><h2>${objective.status === "stopped" ? "Steps at stop" : "Steps"}</h2><small>${steps.length} total</small></div>
 		<div class="filters">${counts.join("")}</div>${rows.join("") || '<p class="fine">No steps to display.</p>'}
 	</section>`;
 }
@@ -196,10 +188,10 @@ function savedReview(objective, review) {
 			unconfirmed: "Delivery unconfirmed",
 		}[followUp.dispatch];
 		next = `<div class="review-follow"><b>Follow-up requested</b><p>${esc(followUp.text)}</p><p class="fine">${esc(delivery)}</p>
-			${followUp.dispatch === "pending" && !followUp.answer && !followUp.playbook ? '<button class="btn" data-action="follow" data-retry="true">Retry delivery</button>' : ""}
+			${objective.status !== "stopped" && followUp.dispatch === "pending" && !followUp.answer && !followUp.playbook ? '<button class="btn" data-action="follow" data-retry="true">Retry delivery</button>' : ""}
 			${followUp.answer ? `<button class="btn" data-action="review" data-id="${followUp.answer}">Read review ${followUp.answer}</button>` : ""}
 		</div>`;
-	} else if (latest === review.number) {
+	} else if (objective.status !== "stopped" && latest === review.number) {
 		next =
 			'<button class="btn" data-action="follow">Request follow-up</button>';
 	}
@@ -242,11 +234,11 @@ function executionFeed(objective, review) {
 	);
 	return `<section class="feed"><div class="asideTitle"><h2>Execution log</h2></div>
 		${pending.map((entry) => inboxItem(entry, objective, false)).join("")}
-		${reasons.length ? `<section class="proof"><strong>Objective prerequisites</strong>${reasons.map((reason) => `<p>${esc(reason)}</p>`).join("")}</section>` : ""}
+		${objective.status !== "stopped" && reasons.length ? `<section class="proof"><strong>Objective prerequisites</strong>${reasons.map((reason) => `<p>${esc(reason)}</p>`).join("")}</section>` : ""}
 		${savedReview(objective, review)}
 		${notes.join("")}
 		${!notes.length && !pending.length && !review && !signals.length && !decisions.length ? '<p class="fine">No notes yet.</p>' : ""}
-		<button class="btn note" data-action="context">${icon("plus")}Add context</button>
+		${objective.status === "stopped" ? "" : `<button class="btn note" data-action="context">${icon("plus")}Add context</button>`}
 		${decisions.length ? `<details class="feed-details" id="recorded-decisions"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${esc(d.answer)}</p></div>`).join("")}</details>` : ""}
 		${signals.length ? `<details class="feed-details" id="signals"><summary>Signals · ${signals.length}</summary>${signals.join("")}</details>` : ""}
 	</section>`;
