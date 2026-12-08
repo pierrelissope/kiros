@@ -9,14 +9,14 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { packSkills } from "./pack-skills" with { type: "macro" };
 
 const bundle = packSkills();
 
 function workflowRoot() {
-	const base = join(
+	const base = resolve(
 		process.env.KIROS_SKILL_HOME ?? homedir(),
 		".local/share/kiros/workflows",
 	);
