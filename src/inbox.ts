@@ -312,6 +312,8 @@ export function resolveEntry(
 		)
 		.get(ref);
 	if (!entry) throw Error("Unknown inbox item in this repository.");
+	if (p.custom !== undefined && typeof p.custom !== "boolean")
+		throw Error("Expected a boolean for custom.");
 	if (entry.kind === "decision") {
 		const current = inboxItem(entry);
 		if ((p.revision ?? 0) !== current.revision)
@@ -359,10 +361,18 @@ export function resolveEntry(
 			throw Error(
 				"Decision is rejected or expired. Renew it before answering.",
 			);
-		if (current.options.length && !current.options.includes(answer))
-			throw Error("Choose one of the recorded options.");
+		if (
+			!p.custom &&
+			current.options.length &&
+			!current.options.includes(answer)
+		)
+			throw Error(
+				"Choose one of the recorded options or submit a custom answer.",
+			);
 	} else if (p.outcome !== undefined)
 		throw Error("Only decisions accept an outcome.");
+	else if (p.custom !== undefined)
+		throw Error("Only decisions accept custom answers.");
 	if (entry.answer !== null && entry.answer !== answer)
 		throw Error("Item was already answered differently.");
 	if (entry.answer !== null) {

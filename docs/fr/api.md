@@ -94,7 +94,7 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `objective.complete` | `id`, `review` |
 | `objective.followUp` | `id`, `review`, `text` |
 | `result.get` | `id`, [`number`] |
-| `inbox.resolve` | `ref`, `answer`, [`revision`], [`outcome`], [`commit`] |
+| `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides. Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` aux champs de la revue enregistrée.
@@ -124,7 +124,9 @@ Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le cor
 | `inbox.list` | [scope] | Liste les éléments ouverts et les dépôts inaccessibles. all agrège les dépôts locaux. |
 | `decision.renew` | ref, revision, [expiresAt] | Rouvre une question refusée ou expirée sur décision humaine. |
 | `improvement.metrics` | — | Propositions, objectifs concernés et taux avant/après adoption par cause et playbook. |
-| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Enregistre la réponse. Pour une décision humaine, `notification.state` indique `sent`, `no_owner`, `unavailable` (réessaie la même réponse) ou `unconfirmed` (vérifie le terminal). |
+| `inbox.resolve` | ref, answer, [custom], [outcome], [revision], [commit] | Enregistre la réponse. Pour une décision humaine, `notification.state` indique `sent`, `no_owner`, `unavailable` (réessaie la même réponse) ou `unconfirmed` (vérifie le terminal). |
+
+Pour répondre à une décision avec tes propres mots, envoie `inbox.resolve` avec `custom: true`, le texte dans `answer` et la révision courante. Sans ce paramètre, une décision avec des options attend l’une des réponses proposées. Pour maintenir le blocage, envoie `outcome: "rejected"` avec le motif dans `answer`. `objective.context` ajoute une note et laisse la décision ouverte.
 
 Dans `waitsFor`, utilise un ID pour attendre un résultat vérifié, ou un objet `{"id":"api","when":"integrated"}`. Un jalon utilise `"when":"signal:contrat"`. Les priorités sont `routine`, `normal` et `critical`. Réutilise la même `key` pour réessayer un envoi dans l’inbox. Les clients du socket sont de confiance et peuvent consulter l’inbox locale multi-dépôts. [Piloter un objectif](coordination.md)
 
