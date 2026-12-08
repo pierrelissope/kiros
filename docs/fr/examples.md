@@ -43,7 +43,7 @@ La revue conserve le contenu de `benchmark.md`. La dernière commande ouvre la d
 
 > Utilise Kiros pour corriger l’export vide. Livre un patch et explique le cas limite.
 
-Une fois le résultat prêt, `kiros patch ID > export.patch` écrit le patch. Pour obtenir une draft PR, demande-la à la création de l’objectif. Il faut partir d’une branche nommée, avec une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Lis la revue dans la description de la PR avant d’ouvrir le diff.
+Une fois le résultat prêt, `kiros patch ID > export.patch` écrit le patch. Pour obtenir une PR en brouillon, déclare un livrable PR et lance `kiros publish ID` après la vérification. Il faut partir d’une branche nommée, avec une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Lis la revue dans la description de la PR avant d’ouvrir le diff.
 
 ## Améliorer un playbook
 

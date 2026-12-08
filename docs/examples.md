@@ -43,7 +43,7 @@ The saved review includes the contents of `benchmark.md`. The last command opens
 
 > Use Kiros to fix the empty export. Deliver a patch and explain the edge case.
 
-After the agent finishes, `kiros patch ID > export.patch` writes a Git patch. To request a draft PR instead, say so when creating the objective. Start from a named branch with a GitHub origin, Git push access and an authenticated `gh`. Read the review in the PR description before opening the diff.
+After the agent finishes, `kiros patch ID > export.patch` writes a Git patch. For a draft PR, declare a PR deliverable and run `kiros publish ID` after verification. Start from a named branch with a GitHub origin, Git push access and an authenticated `gh`. Read the review in the PR description before opening the diff.
 
 ## Improve a playbook
 

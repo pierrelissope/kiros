@@ -34,6 +34,8 @@ Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si un
 | Exporter le dernier patch vérifié | `kiros patch ID > changement.patch` |
 | Publier ou actualiser la PR en brouillon si une PR a été demandée | `kiros publish ID` |
 
+`kiros add PROMPT pr` enregistre un livrable PR obligatoire. La création de l’objectif, le lancement de l’agent et l’enregistrement de la revue restent locaux. Lance `kiros publish ID` pour pousser le commit vérifié et ouvrir ou actualiser la PR. [Choix du titre de PR](api.md)
+
 L’acceptation enregistre ta décision de revue. La publication d’une PR et sa fusion dans Git sont deux actions distinctes. Un résultat accepté satisfait un prérequis de résultat vérifié. Un prérequis d’intégration exige aussi que le commit vérifié figure dans l’historique Git de départ de l’objectif dépendant. [Piloter les objectifs](coordination.md)
 
 ## Lancer et mettre à jour le client

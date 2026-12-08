@@ -34,6 +34,8 @@ If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer v
 | Export the latest verified patch | `kiros patch ID > change.patch` |
 | Publish or update the draft PR for a requested PR delivery | `kiros publish ID` |
 
+`kiros add PROMPT pr` records a required PR deliverable. Creating the objective, launching its agent, and saving its review keep the work local. Run `kiros publish ID` to push the verified commit and open or update the draft. [PR title selection](api.md#results-and-retries)
+
 Acceptance records the human review decision. Publishing a PR and merging its commit are separate actions. An accepted result satisfies a verified-result prerequisite. An integrated prerequisite also needs the verified commit in the dependent objective’s starting Git history. [Coordinate objectives](coordination.md)
 
 ## Serve and update the client

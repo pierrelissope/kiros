@@ -100,7 +100,12 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 			if (format === "pr") {
 				writeFileSync(join(started.workspace, "out"), "fixed");
 				git(started.workspace, "add", "out");
-				git(started.workspace, "commit", "-qm", "fix");
+				git(
+					started.workspace,
+					"commit",
+					"-qm",
+					"fix(export): handle empty exports",
+				);
 			}
 			const body =
 				"## Why\n\nEmpty exports should work.\n\n## How\n\nReturn an empty result.";
@@ -188,7 +193,13 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 				).number,
 			).toBe(result.number);
 			writeFileSync(join(started.workspace, "out"), "amended");
-			git(started.workspace, "commit", "-qam", "amended", "--amend");
+			git(
+				started.workspace,
+				"commit",
+				"-qam",
+				"Investigate exports",
+				"--amend",
+			);
 			await api("objective.finish", { id: row.id, body: "Updated review" });
 			writeFileSync(
 				join(temp, "gh"),
@@ -217,6 +228,7 @@ test("the CLI keeps PR delivery local and publishes a titled draft only on reque
 		const remote = join(temp, "remote.git");
 		const origin = "https://github.com/example/kiros-test.git";
 		const ghCalls = join(temp, "gh-calls");
+		const pushes = join(temp, "pushes");
 		const ownerPrompt = join(temp, "owner-prompt");
 		const url = "https://github.com/example/kiros-test/pull/1";
 		const entry = resolve(import.meta.dir, "../src/cli.ts");
@@ -229,7 +241,14 @@ test("the CLI keeps PR delivery local and publishes a titled draft only on reque
 		git(root, "remote", "add", "origin", origin);
 		writeFileSync(
 			join(temp, "git"),
-			'#!/bin/sh\nif [ "$1" = push ]; then shift 2; exec "$TEST_GIT" push "$TEST_REMOTE" "$@"; fi\nexec "$TEST_GIT" "$@"\n',
+			`#!/bin/sh
+if [ "$1" = push ]; then
+	printf '%s\\n' "$*" >> "$TEST_PUSHES"
+	shift 2
+	exec "$TEST_GIT" push "$TEST_REMOTE" "$@"
+fi
+exec "$TEST_GIT" "$@"
+`,
 			{ mode: 0o755 },
 		);
 		writeFileSync(
@@ -250,7 +269,7 @@ console.log(JSON.stringify({ address: "t1", state: "live" }));
 		writeFileSync(
 			join(temp, "gh"),
 			`#!${process.execPath}
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const calls = process.env.TEST_GH_CALLS;
 const head = args[args.indexOf("--head") + 1];
@@ -260,7 +279,7 @@ const created = existsSync(calls) && readFileSync(calls, "utf8").trim().split("\
 appendFileSync(calls, JSON.stringify(args) + "\\n");
 if (args[1] === "list") console.log(JSON.stringify(created ? [{ url: "${url}", isCrossRepository: false }] : []));
 else if (args[1] === "create" || args[1] === "edit") {
-	await Bun.stdin.text();
+	writeFileSync(calls + ".body", await Bun.stdin.text());
 	if (args[1] === "create") console.log("${url}");
 } else process.exit(2);
 `,
@@ -278,6 +297,7 @@ else if (args[1] === "create" || args[1] === "edit") {
 					TEST_REMOTE: remote,
 					TEST_OWNER_PROMPT: ownerPrompt,
 					TEST_GH_CALLS: ghCalls,
+					TEST_PUSHES: pushes,
 				},
 				stdin:
 					input === undefined ? undefined : Buffer.from(JSON.stringify(input)),
@@ -293,26 +313,31 @@ else if (args[1] === "create" || args[1] === "edit") {
 		const expectNoRemoteWrites = () => {
 			expect(git(remote, "for-each-ref")).toBe("");
 			expect(Bun.file(ghCalls).size).toBe(0);
+			expect(Bun.file(pushes).size).toBe(0);
 		};
 		cli(["setup", "--local"]);
 		const intent = "Handle empty exports and include a PR for review.";
 		const ids = [
 			cli(["add", intent, "pr"]).split(" ")[0],
 			cli(["add", intent]).split(" ")[0],
+			cli(["add", "Fix missing CSV headers", "pr"]).split(" ")[0],
 		];
 		expectNoRemoteWrites();
 		const prTitle = "fix(export): handle empty exports";
+		const planTitle = "Handle empty CSV exports";
 		for (const [index, id] of ids.entries()) {
 			expect(api("objective.get", { id }).requestedDeliverables).toEqual(
-				index === 0 ? ["pr"] : [],
+				index === 1 ? [] : ["pr"],
 			);
 			cli(["run", id, "codex"]);
 			expectNoRemoteWrites();
-			expect(readFileSync(ownerPrompt, "utf8")).toContain("authorized");
-			if (index === 0) {
+			expect(readFileSync(ownerPrompt, "utf8")).toContain(
+				"Publish it through result.publish only with explicit authorization to publish.",
+			);
+			if (index !== 1) {
 				api("objective.plan", {
 					id,
-					title: "Handle empty CSV exports",
+					title: planTitle,
 					playbook: "bug-fix",
 					steps: [{ id: "change", title: "Handle empty results" }],
 				});
@@ -326,7 +351,7 @@ else if (args[1] === "create" || args[1] === "edit") {
 				workspace,
 				"commit",
 				"-qm",
-				index === 0 ? "fix(export): write empty export" : intent,
+				index === 1 ? intent : "fix(export): write empty export",
 			);
 			const body = "Empty exports return an empty result.";
 			const review = join(temp, "review.md");
@@ -336,11 +361,13 @@ else if (args[1] === "create" || args[1] === "edit") {
 			api("objective.finish", {
 				id,
 				body,
-				deliverables: [{ kind: "pr", title: index === 0 ? prTitle : intent }],
+				deliverables: [
+					{ kind: "pr", title: [prTitle, intent, "Unusable\nPR title"][index] },
+				],
 			});
 			expectNoRemoteWrites();
 		}
-		const [id, legacy] = ids;
+		const [id, legacy, planned] = ids;
 		expect(cli(["publish", id]).trim()).toBe(url);
 		const calls = () =>
 			readFileSync(ghCalls, "utf8")
@@ -348,8 +375,11 @@ else if (args[1] === "create" || args[1] === "edit") {
 				.split("\n")
 				.map((line) => JSON.parse(line) as string[]);
 		const create = calls().find((args) => args[1] === "create") ?? [];
+		expect(create).toContain("--draft");
 		expect(create[create.indexOf("--title") + 1]).toBe(prTitle);
+		const publishedBody = readFileSync(`${ghCalls}.body`, "utf8");
 		expect(cli(["publish", id]).trim()).toBe(url);
+		expect(readFileSync(`${ghCalls}.body`, "utf8")).toBe(publishedBody);
 		expect(calls().map((args) => args[1])).toEqual([
 			"list",
 			"create",
@@ -357,9 +387,11 @@ else if (args[1] === "create" || args[1] === "edit") {
 			"edit",
 		]);
 		expect(calls()[3]).not.toContain("--title");
+		const previousPushes = readFileSync(pushes, "utf8");
 		const rejected = run(["publish", legacy]);
 		expect(rejected.stderr.toString()).toContain("PR title");
 		expect(rejected.exitCode).toBe(1);
+		expect(readFileSync(pushes, "utf8")).toBe(previousPushes);
 		expect(git(remote, "for-each-ref", "--format=%(refname)")).toBe(
 			`refs/heads/kiros/${id}\n`,
 		);
@@ -377,7 +409,11 @@ else if (args[1] === "create" || args[1] === "edit") {
 		const legacyCreate = calls().at(-1) ?? [];
 		expect(legacyCreate[1]).toBe("create");
 		expect(legacyCreate[legacyCreate.indexOf("--title") + 1]).toBe(subject);
+		expect(cli(["publish", planned]).trim()).toBe(url);
+		const plannedCreate = calls().at(-1) ?? [];
+		expect(plannedCreate[1]).toBe("create");
+		expect(plannedCreate[plannedCreate.indexOf("--title") + 1]).toBe(planTitle);
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}
-});
+}, 15_000);

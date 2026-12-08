@@ -2,7 +2,9 @@
 
 Invoked at the end of every other playbook.
 
-Check the delivery instructions for the artifact and run `git remote -v` in its repository before using a forge tool.
+For a Kiros objective, follow the Kiros skill's delivery instructions. Save the verified result with `objective.finish`. A `pr` deliverable records the expected result. If the operator explicitly requests or authorizes publication, call `result.publish`. End this playbook here for Kiros objectives.
+
+For other work, check the delivery instructions for the artifact and run `git remote -v` in its repository before using a forge tool.
 
 - If the instructions specify local Git delivery, follow them after verification. For a documented fast-forward, verify the target ref contains the delivered commit. Record the commit and target ref as evidence.
 - If the instructions specify installation as a local skill or other local artifact, verify the active path and record it as evidence. Follow the scope and authorization rules for that path.
