@@ -23,6 +23,8 @@ const help = `Kiros · a local software factory
   kiros follow-up ID REVIEW "request"   Route a new turn on a saved review
   kiros handoff ID RUNTIME "checkpoint"
   kiros start ID                Get the objective checkout and practices
+  kiros stop ID                 Stop work and keep the objective for inspection
+  kiros delete ID               Remove a queued, stopped or done objective from Kiros
   kiros show ID                 Read state, notes and result versions
   kiros plan ID FILE            Publish a playbook or revise its steps from JSON
   kiros step ID STEP            Mark a step in progress
@@ -398,6 +400,11 @@ async function main() {
 			case "run":
 				request = { method: "objective.run", params: { id, runtime: args[1] } };
 				break;
+			case "stop":
+			case "delete":
+				if (args.length !== 1) throw Error(`Usage: kiros ${cmd} ID`);
+				request = { method: `objective.${cmd}`, params: { id } };
+				break;
 			case "complete":
 				if (args.length !== 2) throw Error("Usage: kiros complete ID REVIEW");
 				request = {
@@ -544,6 +551,8 @@ async function main() {
 					)
 					.join("\n") || "No objectives yet.",
 			);
+		} else if (cmd === "delete") {
+			console.log(`Deleted objective ${id}.`);
 		} else if (cmd === "finish") {
 			const review = result as Review;
 			console.log(
@@ -684,7 +693,9 @@ Checkpoint: ${row.owner.checkpoint || "initial session"}`);
 			if (row.practices)
 				console.log(`Practices: ${row.practices.instructions}
 Checks: ${row.practices.checks.join(", ") || "none"}`);
-			for (const reason of row.gate.reasons) console.log(`Waiting: ${reason}`);
+			if (row.status !== "stopped")
+				for (const reason of row.gate.reasons)
+					console.log(`Waiting: ${reason}`);
 			for (const w of row.workers)
 				console.log(`Worker: ${w.name} · ${w.provider} · ${w.address}`);
 			for (const signal of row.signals)

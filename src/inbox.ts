@@ -140,7 +140,7 @@ export function objectiveEntries(db: Database, id: string) {
 export function openEntries(db: Database) {
 	return db
 		.query<Entry, []>(
-			"SELECT * FROM inbox WHERE answer IS NULL ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, rowid",
+			"SELECT * FROM inbox WHERE answer IS NULL AND objective IN (SELECT id FROM objectives WHERE status NOT IN ('stopped','deleted')) ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, rowid",
 		)
 		.all()
 		.map(inboxItem);
@@ -307,7 +307,9 @@ export function resolveEntry(
 	p: Params = {},
 ) {
 	const entry = db
-		.query<Entry, [string]>("SELECT * FROM inbox WHERE ref=?")
+		.query<Entry, [string]>(
+			"SELECT * FROM inbox WHERE ref=? AND objective IN (SELECT id FROM objectives WHERE status NOT IN ('stopped','deleted'))",
+		)
 		.get(ref);
 	if (!entry) throw Error("Unknown inbox item in this repository.");
 	if (entry.kind === "decision") {
@@ -410,7 +412,7 @@ export function renewDecision(db: Database, p: Params) {
 	const ref = required(p.ref, "reference");
 	const entry = db
 		.query<Entry, [string]>(
-			"SELECT * FROM inbox WHERE ref=? AND kind='decision'",
+			"SELECT * FROM inbox WHERE ref=? AND kind='decision' AND objective IN (SELECT id FROM objectives WHERE status NOT IN ('stopped','deleted'))",
 		)
 		.get(ref);
 	if (!entry) throw Error("Unknown decision.");

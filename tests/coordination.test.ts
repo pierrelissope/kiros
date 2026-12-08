@@ -1179,3 +1179,238 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		f.close();
 	}
 }, 30000);
+
+test("stopping an objective closes execution and keeps its checkout and reviews until deletion", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("project");
+		const p = { id: "export" };
+		api("objective.add", { ...p, intent: "Export a patch" });
+		const { workspace } = api("objective.start", p) as { workspace: string };
+		const { number } = api("objective.finish", {
+			...p,
+			body: "Reviewed",
+			deliverables: ["report"],
+		}) as {
+			number: number;
+		};
+		const { ref } = api("decision.ask", {
+			...p,
+			text: "Continue?",
+			category: "authorization",
+		}) as { ref: string };
+		expect(() => api("objective.delete", p)).toThrow("Stop the objective");
+		writeFileSync(join(workspace, "draft"), "unfinished edits");
+
+		const second = f.connect(root);
+		expect(second("objective.stop", p)).toMatchObject({
+			status: "stopped",
+			phase: "stopped",
+			deliverables: ["report"],
+			gate: { open: false },
+		});
+		expect(api("objective.stop", p)).toEqual(second("objective.get", p));
+		expect(api("objective.list")).toMatchObject([{ ...p, phase: "stopped" }]);
+		expect(api("result.get", p)).toMatchObject({ number, review: "Reviewed" });
+		expect(api("inbox.list", { scope: "all" })).toMatchObject({ items: [] });
+		expect(() => api("inbox.resolve", { ref, answer: "Yes" })).toThrow(
+			"Unknown inbox item",
+		);
+		for (const method of [
+			"objective.start",
+			"objective.run",
+			"objective.handoff",
+			"objective.finish",
+			"objective.plan",
+			"objective.signal",
+			"objective.followUp",
+			"objective.note",
+			"objective.context",
+			"step.start",
+			"worker.attach",
+			"result.publish",
+			"decision.ask",
+			"objective.gate",
+		]) {
+			expect(() => api(method, p)).toThrow("stopped");
+		}
+
+		const receipt = { ...p, status: "deleted" };
+		expect(second("objective.delete", p)).toEqual(receipt);
+		expect(api("objective.delete", p)).toEqual(receipt);
+		expect(api("objective.list")).toEqual([]);
+		expect(readFileSync(join(workspace, "draft"), "utf8")).toBe(
+			"unfinished edits",
+		);
+		for (const method of [
+			"objective.get",
+			"result.get",
+			"objective.start",
+			"objective.stop",
+		]) {
+			expect(() => api(method, p)).toThrow("Unknown objective");
+		}
+		expect(() =>
+			api("objective.add", { ...p, intent: "Export a patch" }),
+		).toThrow();
+	} finally {
+		f.close();
+	}
+});
+
+test("deletion preserves visible prerequisite and source links and reserves deleted IDs", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("project");
+		const parent = { id: "parent" },
+			child = { id: "child" },
+			related = { id: "related" };
+		api("objective.add", { ...parent, intent: "Parent" });
+		api("objective.add", { ...child, intent: "Child", waitsFor: [parent.id] });
+		expect(() => api("objective.delete", parent)).toThrow(
+			"referenced by child",
+		);
+		api("objective.signal", { ...parent, name: "built", evidence: "Compiled" });
+		api("objective.stop", parent);
+		expect(api("objective.gate", child)).toMatchObject({
+			open: false,
+			reasons: ["parent: prerequisite is stopped"],
+		});
+		api("objective.dependencies", {
+			...child,
+			waitsFor: [{ ...parent, when: "signal:built" }],
+		});
+		expect(api("objective.gate", child)).toMatchObject({
+			open: true,
+			proofs: [{ proof: "Compiled" }],
+		});
+		api("objective.dependencies", { ...child, waitsFor: [] });
+		api("objective.add", {
+			...related,
+			intent: "Based on parent",
+			source: parent.id,
+		});
+		expect(() => api("objective.delete", parent)).toThrow(
+			"referenced by related",
+		);
+		api("objective.delete", related);
+		expect(api("objective.stop", parent)).toMatchObject({ phase: "stopped" });
+		api("objective.delete", parent);
+		expect(() =>
+			api("objective.dependencies", { ...child, waitsFor: [parent.id] }),
+		).toThrow("Unknown prerequisite");
+		expect(() =>
+			api("objective.add", {
+				id: "next",
+				intent: "Based on parent",
+				source: parent.id,
+			}),
+		).toThrow("Unknown objective");
+	} finally {
+		f.close();
+	}
+});
+
+test("stop and delete retire verified owners, recover uncertain launches, and leave linked workers running", () => {
+	const f = fixture();
+	try {
+		const { root } = f.repo("project");
+		const { api, registry } = fakeOwners(f.temp, root);
+		const p = { id: "active" };
+		api("objective.add", { ...p, intent: "Fix export" });
+		expect(() => api("objective.run", { ...p, runtime: "codex" })).toThrow();
+		const sessions = JSON.parse(readFileSync(registry, "utf8"));
+		const original = { ...sessions[0].labels };
+		sessions.push({
+			...sessions[0],
+			address: "t2",
+			name: "worker",
+			labels: {},
+		});
+		sessions[0].labels = {};
+		writeFileSync(registry, JSON.stringify(sessions));
+		api("worker.attach", {
+			...p,
+			name: "worker",
+			provider: "herdr",
+			address: "t2",
+		});
+		expect(() => api("objective.stop", p)).toThrow("ownership changed");
+		expect(api("objective.get", p).status).toBe("active");
+		sessions[0].labels = original;
+		const address = sessions[0].address;
+		sessions[0].state = "unknown";
+		writeFileSync(registry, JSON.stringify(sessions));
+		expect(() => api("objective.stop", p)).toThrow("address and state");
+		sessions[0].state = "live";
+		sessions[0].address = "worker";
+		writeFileSync(registry, JSON.stringify(sessions));
+		expect(() => api("objective.stop", p)).toThrow("address and state");
+		sessions[0].address = address;
+		writeFileSync(registry, JSON.stringify(sessions));
+		expect(api("objective.stop", p)).toMatchObject({
+			status: "stopped",
+			owner: null,
+		});
+		expect(
+			JSON.parse(readFileSync(registry, "utf8")).map(
+				(s: { state: string }) => s.state,
+			),
+		).toEqual(["finished", "live"]);
+
+		const done = { id: "completed" };
+		api("objective.add", { ...done, intent: "Review export" });
+		api("objective.run", { ...done, runtime: "codex" });
+		const review = api("objective.finish", {
+			...done,
+			body: "Accepted change",
+		}).number;
+		api("objective.complete", { ...done, review });
+		expect(api("objective.delete", done)).toMatchObject({ status: "deleted" });
+		expect(
+			JSON.parse(readFileSync(registry, "utf8")).map(
+				(s: { state: string }) => s.state,
+			),
+		).toEqual(["finished", "live", "finished"]);
+	} finally {
+		f.close();
+	}
+});
+
+test("recurring friction can propose a practice again after its objective is deleted", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("factory");
+		function reportFriction(id: string) {
+			api("objective.add", { id, intent: id });
+			api("objective.start", { id });
+			api("objective.plan", { id, playbook: "feature" });
+			api("objective.note", {
+				id,
+				kind: "friction",
+				category: "setup",
+				notify: false,
+				cause: "missing-fixture",
+				text: "Missing fixture",
+				practice: "Seed the fixture",
+			});
+		}
+		reportFriction("first");
+		reportFriction("second");
+		expect(api("inbox.list")).toMatchObject({
+			items: [{ objective: "second", kind: "improvement" }],
+		});
+		api("objective.stop", { id: "second" });
+		api("objective.delete", { id: "second" });
+		reportFriction("third");
+		const { items } = api("inbox.list") as {
+			items: { ref: string; objective: string }[];
+		};
+		expect(items.map((i) => i.objective)).toEqual(["third"]);
+		api("inbox.resolve", { ref: items[0].ref, answer: "private" });
+		api("objective.stop", { id: "third" });
+		expect(api("improvement.metrics")).toMatchObject([{ adoption: "private" }]);
+	} finally {
+		f.close();
+	}
+});
