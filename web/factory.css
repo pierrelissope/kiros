@@ -1328,6 +1328,7 @@ aside {
 }
 
 .nav[data-empty] :where(svg) {
+	animation: none;
 	color: #71747d;
 }
 .workers-panel {
