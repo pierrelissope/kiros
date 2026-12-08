@@ -94,7 +94,7 @@ export function blockers(
 			>(`SELECT o.workspace,o.status,r.number,json_extract(r.data,'$.head') AS head
       FROM objectives o JOIN results r ON r.objective=o.id WHERE o.id=? ORDER BY r.number DESC LIMIT 1`)
 			.get(edge.id);
-		if (result?.status !== "ready") {
+		if (!result || (result.status !== "ready" && result.status !== "done")) {
 			blocked.push(`${edge.id}: no passing result`);
 			continue;
 		}

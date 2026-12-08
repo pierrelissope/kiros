@@ -8,6 +8,7 @@ Un objectif décrit le résultat que tu attends et la forme sous laquelle tu veu
 | Démarrage | Kiros mémorise le commit de départ et les pratiques du projet. L’agent travaille dans une copie Git séparée et utilise les playbooks ou sous-agents de son choix. |
 | Vérification | L’agent committe ses changements et rédige sa revue. Kiros exécute les contrôles dans une copie propre, puis enregistre patch, revue et sorties des vérifications. Un échec donne le statut `needs_attention`. |
 | Livraison | Tu lis une version précise du résultat. Pour une PR, sa description contient la revue et le commit vérifié. Après une modification, l’agent vérifie le nouveau commit avant de mettre à jour la PR. |
+| Acceptation | Après avoir lu la dernière revue réussie, exécute `kiros complete ID REVUE` pour passer l’objectif à `done`. Une demande de suivi sur cette revue rouvre l’objectif. |
 
 ## Changer une pratique
 

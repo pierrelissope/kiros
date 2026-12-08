@@ -18,6 +18,7 @@ For a frontend, run `kiros serve`. Have your backend send the same JSON via `POS
 | `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
 | `objective.start` | id | Get a separate checkout and its practices |
 | `objective.finish` | id, body, [deliverables], [checks] | Check the committed work and save the Markdown review or report |
+| `objective.complete` | id, review | Accept the latest verified review and return the objective with status and phase `done` |
 | `result.get` | id, [number] | Read a saved result, check output and patch |
 | `result.publish` | id | Open or update the draft PR for the verified commit |
 | `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Record feedback. Use `friction` for problems worth tracking. |
@@ -34,6 +35,12 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 `result.get` returns the review, baseline and candidate hashes, check outcomes and output, plus the patch and its `patchEncoding` (`utf8` or `base64`). Its `stale` field is true when the objective checkout moved and null when its current head is unavailable. Pass a result number to read an older version.
 
 [Run a client against the socket](build.md) · [Follow an objective](how-it-works.md)
+
+## Accept a review
+
+Read `kiros review ID REVIEW`. To accept that version, run `kiros complete ID REVIEW` or call `objective.complete` with the same objective ID and numeric review number. Kiros requires the latest passing review, its verified checkout commit and resolved decisions. A retry with the same review returns the completed objective.
+
+Acceptance records the review number in the objective notes. An accepted review still satisfies a `ready` dependency. An `integrated` dependency also checks that the verified commit belongs to the starting history. To resume work, request a follow-up on the accepted review.
 
 ## Track a review follow-up
 
