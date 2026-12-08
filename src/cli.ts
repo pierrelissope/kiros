@@ -36,7 +36,7 @@ const help = `Kiros · a local software factory
   kiros detach ID NAME
   kiros open ID [NAME]            Connect to a linked Herdr terminal or web UI
   kiros inbox                   Show pending items across local repositories
-  kiros [-C REPO] answer REF "answer" [REVISION]
+  kiros [-C REPO] answer REF "answer" [REVISION] [--custom]   Use --custom to answer in your own words
   kiros reject REF "reason" [REVISION]
   kiros renew REF REVISION [EXPIRY]
   kiros applied REF COMMIT      Record the integrated fix for a measured cause
@@ -378,17 +378,31 @@ async function main() {
 				};
 				break;
 			case "reject":
-			case "answer":
+			case "answer": {
+				const tail = args.slice(2);
+				const custom = cmd === "answer" && tail.at(-1) === "--custom";
+				if (custom) tail.pop();
+				if (
+					!args[1] ||
+					(cmd === "answer" && args[1] === "--custom" && !custom) ||
+					tail.length > 1 ||
+					(tail.length && !/^\d+$/.test(tail[0]))
+				)
+					throw Error(
+						`Usage: kiros ${cmd} REF "text" [REVISION]${cmd === "answer" ? " [--custom]" : ""}`,
+					);
 				request = {
 					method: "inbox.resolve",
 					params: {
 						ref: id,
 						answer: args[1],
 						outcome: cmd === "reject" ? "rejected" : undefined,
-						revision: args[2] === undefined ? undefined : Number(args[2]),
+						revision: tail.length ? Number(tail[0]) : undefined,
+						custom: custom || undefined,
 					},
 				};
 				break;
+			}
 			case "attach":
 				request = {
 					method: "worker.attach",
@@ -582,7 +596,10 @@ Connect with kiros open ${id}`);
 			console.log(
 				`${item.status} · revision ${item.revision}${item.answer ? ` · ${item.answer}` : ""}`,
 			);
-			if (
+			if (item.notification?.state === "sent") console.log("Owner notified.");
+			else if (item.notification?.state === "no_owner")
+				console.log("No owner session to notify.");
+			else if (
 				item.notification &&
 				["unavailable", "unconfirmed"].includes(item.notification.state)
 			)
@@ -652,6 +669,13 @@ Connect with kiros open ${id}`);
 				} | null;
 				results: { number: number }[];
 			};
+			if (
+				cmd === "context" &&
+				row.inbox.some(
+					(item) => item.kind === "decision" && item.status === "pending",
+				)
+			)
+				console.log("Context saved. Open decisions still need an answer.");
 			console.log(`${row.id}  ${row.phase}  ${row.title}
 Deliverables: ${row.deliverables.join(", ") || "open"}`);
 			if (row.title !== row.intent) console.log(`Request: ${row.intent}`);
