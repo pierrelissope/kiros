@@ -7,14 +7,14 @@ echo '{"method":"objective.add","params":{"intent":"Explain how tests run","deli
 echo '{"method":"objective.list"}' | kiros api
 ```
 
-For a frontend, run `kiros serve`. Have your backend send the same JSON via `POST /api` over the Unix socket it prints. Socket clients have full access. Checks execute project code with your filesystem and network permissions.
+For a custom backend, run `kiros serve`. Have your backend send the same JSON via `POST /api` over the Unix socket it prints. Socket clients have full access. Checks execute project code with your filesystem and network permissions.
 
 | Method | Parameters (optional in brackets) | What it does |
 | --- | --- | --- |
 | `project.inspect` | — | Read current or suggested practices and the storage mode (`git` or `local`) |
 | `project.configure` | practices, [previous], [storage] | Select `git` or `local`. Omitting `storage` preserves the current mode. Save practices and initialize a missing memory index. Returns its path in `memory`. Pass the previous practices when updating. |
 | `objective.add` | intent, [deliverables], [id], [source], [waitsFor] | Queue work. Reuse an ID for retries. |
-| `objective.list` | — | Read the queue |
+| `objective.list` | [includeSteps] | Read the queue |
 | `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
 | `objective.start` | id | Get a separate checkout and its practices |
 | `objective.finish` | id, body, [deliverables], [checks] | Check the committed work and save the Markdown review or report |
@@ -36,11 +36,34 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 
 [Run a client against the socket](build.md) · [Follow an objective](how-it-works.md)
 
+## Read the queue and its steps
+
+`objective.list` returns an array in creation order. Each row has `id`, `title`, `intent`, `source`, `requestedDeliverables`, `deliverables`, `delivery`, `status`, `phase`, `blockedBy` and `progress`. With a plan, `progress` is `{done, total}`, counting steps. Before planning it is `null`.
+
+Send the JSON boolean `true` to include two additional fields. Omitting `includeSteps` or passing `false` omits both fields.
+
+```json
+{"method":"objective.list","params":{"includeSteps":true}}
+```
+
+| Field | Values |
+| --- | --- |
+| `steps` | Array of `{title, state}` in plan order, or `[]` without steps. States are `ready`, `running`, `waiting` for a prerequisite, `blocked` by a decision, and `done`. Use `objective.get` for step IDs, prerequisites and evidence. |
+| `ownerRuntime` | `"codex"`, `"claude"` or `null` when no owner is recorded. |
+
+An objective's `status` is `queued`, `active`, `ready`, `needs_attention` or `done`. A successful delivery sets `ready` (**In review** in the web client). `phase` gives the current stage. It can also be `waiting` for a gate, `routing` for follow-up selection, or `framing` or `executing` for active work.
+
 ## Accept a review
 
-Read `kiros review ID REVIEW`. To accept that version, run `kiros complete ID REVIEW` or call `objective.complete` with the same objective ID and numeric review number. Kiros requires the latest passing review, its verified checkout commit and resolved decisions. A retry with the same review returns the completed objective.
+Read the saved review with `result.get`, using its `number`. When the operator accepts that version, send the same number as `review`. For example, if you just read review 12 of `exports`, send this request.
 
-Acceptance records the review number in the objective notes. An accepted review still satisfies a `ready` dependency. An `integrated` dependency also checks that the verified commit belongs to the starting history. To resume work, request a follow-up on the accepted review.
+```json
+{"method":"objective.complete","params":{"id":"exports","review":12}}
+```
+
+The CLI equivalent is `kiros complete exports 12`. The number must be a positive JSON integer for the latest saved review of that objective. The first acceptance requires status `ready`, the verified commit at the checkout's HEAD, a completed plan if one exists, and resolved decisions. If another review supersedes it, read that version and ask the operator to accept it explicitly.
+
+Success returns the objective with `status` and `phase` set to `done`. Retrying the same acceptance while the objective is done returns the same state and records a single completion note. The saved review and patch remain readable. Acceptance is independent of PR publication and merge. A `ready` dependency still checks the verified checkout. An `integrated` dependency also checks its Git ancestry.
 
 ## Track a review follow-up
 
@@ -48,9 +71,31 @@ Send `{"method":"objective.followUp","params":{"id":"exports","review":12,"text"
 
 Read the `followUp` object returned by `objective.get` to track progress.
 
-- `dispatch` reports delivery to the runtime. After `sent`, playbook selection may still be pending.
+- A new follow-up changes `status` to `active`. The objective enters `routing` while it awaits a playbook and its gate is open. The old acceptance cannot close the reopened work.
+- `dispatch` reports delivery to the owner. For `pending`, retry the same request and text once the owner is available. For `unconfirmed`, inspect the terminal before taking further action. For `sent`, read the objective to follow progress. A different request on a review that already has a follow-up is rejected.
 - `previousPlaybook` records the earlier choice. The owner submits `playbook` and `followUpOf: 12` via `objective.plan`. The chosen name appears in `followUp.playbook`, even when the router selects the same playbook again.
 - `answer` holds the number of the first review delivered in response. Pass this number to `result.get` to read it. Its `followUpOf` points back to review 12.
+
+## Browser HTTP API
+
+`kiros web` serves the factory on the loopback address it prints. Its `POST /api` handler accepts the methods and parameter keys below. For the full core API, use `kiros api` or the Unix socket from `kiros serve`.
+
+| Method | Parameters (optional in brackets) |
+| --- | --- |
+| `web.overview` | None |
+| `objective.get` | `id` |
+| `objective.add` | `intent`, [`id`], [`deliverables`] |
+| `objective.run` | `id`, [`runtime`] |
+| `objective.context` | `id`, `text` |
+| `objective.complete` | `id`, `review` |
+| `objective.followUp` | `id`, `review`, `text` |
+| `result.get` | `id`, [`number`] |
+| `inbox.resolve` | `ref`, `answer`, [`revision`], [`outcome`], [`commit`] |
+| `decision.renew` | `ref`, `revision`, [`expiresAt`] |
+
+`web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists. Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` to the stored review fields.
+
+Send one JSON object with `method` and an optional `params` object. The request body limit is 1 MiB. The server requires its own host and origin and accepts `Sec-Fetch-Site` only when absent or `same-origin`. It returns 403 for a host or origin mismatch, 405 for a different HTTP method on `/api`, and 415 for a content type other than `application/json`. Unsupported API methods, extra parameter keys and application errors return 400 with a JSON `error` string. [Call the browser API](build.md#read-the-built-in-web-client)
 
 ## Coordination
 

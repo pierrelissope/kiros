@@ -11,7 +11,7 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `project.inspect` | — | Pratiques existantes ou suggérées et mode de stockage (`git` ou `local`) |
 | `project.configure` | practices, [previous], [storage] | Choisis `git` ou `local`. Omettre `storage` conserve le mode actuel. Enregistre les pratiques et initialise l’index manquant. Renvoie son chemin dans `memory`. Pour une mise à jour, fournis les pratiques lues précédemment. |
 | `objective.add` | intent, [deliverables], [id], [source], [waitsFor] | Ajoute la demande à la file. Réutilise le même ID pour réessayer la même demande. |
-| `objective.list` | — | File dans l’ordre d’ajout |
+| `objective.list` | [includeSteps] | File dans l’ordre d’ajout |
 | `objective.get` | id | Objectif, notes, versions des résultats et `memory` (chemin de l’index dans le checkout, ou null si absent du commit de départ ou de la copie locale initiale) |
 | `objective.start` | id | Copie de travail et pratiques retenues |
 | `objective.finish` | id, body, [deliverables], [checks] | Vérifie le commit et enregistre la revue ou le rapport Markdown |
@@ -27,11 +27,34 @@ Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résulta
 
 La publication exige des vérifications réussies, une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Après une modification, termine à nouveau l’objectif pour vérifier le nouveau commit. [Construire un client](build.md)
 
+## Lire la file et ses étapes
+
+`objective.list` renvoie un tableau dans l’ordre de création. Chaque ligne contient `id`, `title`, `intent`, `source`, `requestedDeliverables`, `deliverables`, `delivery`, `status`, `phase`, `blockedBy` et `progress`. Avec un plan, `progress` compte les étapes terminées et le total dans `{done, total}`. Avant la planification, il vaut `null`.
+
+Passe le booléen JSON `true` pour obtenir deux champs supplémentaires. Si tu omets `includeSteps` ou passes `false`, la réponse omet ces deux champs.
+
+```json
+{"method":"objective.list","params":{"includeSteps":true}}
+```
+
+| Champ | Valeurs |
+| --- | --- |
+| `steps` | Tableau de `{title, state}` dans l’ordre du plan, ou `[]` sans étapes. Les états sont `ready` (disponible), `running` (en cours), `waiting` (prérequis en attente), `blocked` (décision en attente) et `done` (terminée). Utilise `objective.get` pour lire les identifiants, les prérequis et les preuves. |
+| `ownerRuntime` | `"codex"`, `"claude"` ou `null` si aucun propriétaire n’est enregistré. |
+
+Le champ `status` d’un objectif vaut `queued`, `active`, `ready`, `needs_attention` ou `done`. Une livraison réussie donne le statut `ready` (**In review** dans le client web). Le champ `phase` précise l’avancement. Il peut aussi valoir `waiting` si l’objectif est bloqué, `routing` si un suivi attend son playbook, ou `framing` ou `executing` pendant le travail.
+
 ## Accepter une revue
 
-Lis `kiros review ID REVUE`. Pour accepter cette version, exécute `kiros complete ID REVUE` ou appelle `objective.complete` avec le même identifiant et le numéro de revue. Kiros exige la dernière revue réussie, son commit vérifié dans la copie de travail et la résolution des décisions en attente. Répéter la commande pour la même revue renvoie l’objectif terminé.
+Lis la revue enregistrée avec `result.get`, en passant son `number`. Quand l’opérateur accepte cette version, envoie le même numéro dans `review`. Si tu viens de lire la revue 12 de l’objectif `exports`, la requête est la suivante.
 
-Kiros conserve le numéro accepté dans les notes de l’objectif. Une revue acceptée satisfait toujours une dépendance `ready`. Une dépendance `integrated` exige aussi que le commit vérifié figure dans l’historique de départ. Pour reprendre le travail, demande un suivi sur la revue acceptée.
+```json
+{"method":"objective.complete","params":{"id":"exports","review":12}}
+```
+
+La commande équivalente est `kiros complete exports 12`. Le numéro doit être un entier JSON positif qui désigne la dernière revue enregistrée de cet objectif. La première acceptation exige le statut `ready`, le commit vérifié à HEAD dans la copie de travail, un plan terminé s’il existe et des décisions résolues. Si une revue plus récente existe, lis-la et demande à l’opérateur d’accepter explicitement cette version.
+
+En cas de succès, `status` et `phase` valent `done`. Répéter la même acceptation tant que l’objectif est terminé renvoie le même état. Kiros inscrit une seule note d’acceptation. La revue et le patch restent consultables. L’acceptation est indépendante de la publication d’une PR et du merge. Une dépendance `ready` vérifie toujours la copie de travail. Une dépendance `integrated` vérifie aussi la présence du commit dans l’historique Git.
 
 ## Suivre une réponse à une revue
 
@@ -39,9 +62,31 @@ Pour demander une suite, envoie `{"method":"objective.followUp","params":{"id":"
 
 Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le travail.
 
-- `dispatch` indique si la demande a été transmise au runtime. Avec `sent`, le playbook peut encore être en attente de sélection.
+- Une nouvelle demande de suivi repasse `status` à `active`. La phase devient `routing` tant que le suivi attend son playbook et qu’aucun blocage ne s’applique. L’ancienne acceptation ne peut plus clore le travail rouvert.
+- `dispatch` indique si le propriétaire a reçu la demande. Pour `pending`, renvoie le même texte quand le propriétaire est disponible. Pour `unconfirmed`, consulte le terminal avant toute autre action. Pour `sent`, suis l’avancement avec `objective.get`. Une autre demande sur une revue déjà suivie est refusée.
 - `previousPlaybook` rappelle le choix précédent. Le worker publie son nouveau choix avec `objective.plan`, en passant `playbook` et `followUpOf: 12`. Le champ `followUp.playbook` contient alors le nom retenu, même si le routeur a choisi le même.
 - `answer` contient le numéro de la première revue livrée en réponse. Passe ce numéro à `result.get` pour la lire. Son champ `followUpOf` renvoie à la revue 12.
+
+## API HTTP du navigateur
+
+`kiros web` sert la factory à l’adresse de boucle locale affichée au démarrage. Son point d’entrée `POST /api` accepte les méthodes et les paramètres ci-dessous. Pour accéder à toutes les méthodes du moteur, utilise `kiros api` ou le socket Unix de `kiros serve`.
+
+| Méthode | Paramètres (optionnels entre crochets) |
+| --- | --- |
+| `web.overview` | Aucun |
+| `objective.get` | `id` |
+| `objective.add` | `intent`, [`id`], [`deliverables`] |
+| `objective.run` | `id`, [`runtime`] |
+| `objective.context` | `id`, `text` |
+| `objective.complete` | `id`, `review` |
+| `objective.followUp` | `id`, `review`, `text` |
+| `result.get` | `id`, [`number`] |
+| `inbox.resolve` | `ref`, `answer`, [`revision`], [`outcome`], [`commit`] |
+| `decision.renew` | `ref`, `revision`, [`expiresAt`] |
+
+`web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides. Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` aux champs de la revue enregistrée.
+
+Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le corps est limité à 1 Mio. Le serveur exige son propre hôte et sa propre origine. Il accepte `Sec-Fetch-Site` si l’en-tête est absent ou vaut `same-origin`. Il renvoie 403 si l’hôte ou l’origine diffère, 405 pour une autre méthode HTTP sur `/api` et 415 pour un type de contenu autre que `application/json`. Une méthode API inconnue, un paramètre supplémentaire ou une erreur du moteur donnent un statut 400 avec le message dans le champ JSON `error`. [Interroger le client web intégré](build.md#interroger-le-client-web-integre)
 
 ## Coordination
 
