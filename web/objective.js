@@ -76,7 +76,7 @@ function detailHeader(objective, review) {
 		["active", "queued"].includes(objective.status);
 	return `<div class="detailHead">
 		<button class="back" data-action="queue">${icon("arrow-left")}Work queue</button>
-		<div class="topline"><span class="id">${esc(objective.id)}</span><span class="signal">${statusIcon(phaseState, phaseState === "running" ? "spin" : "")}${esc(phase)}</span></div>
+		<div class="topline"><span class="id">${esc(objective.id)}</span><span class="signal">${statusIcon(phaseState)}${esc(phase)}</span></div>
 		<h1>${esc(objective.title)}</h1>
 		${objective.intent !== objective.title ? `<p class="objective-intent">${esc(objective.intent)}</p>` : ""}
 		<div class="facts">${icon("terminal")}${esc(runtime ?? "No agent assigned")}
@@ -120,7 +120,7 @@ function stepInspector(objective, steps, filter, selected) {
 			.map((id) => esc(names.get(id) ?? id))
 			.join(", ");
 		return `<div class="step ${s.id === selected ? "sel" : ""}" id="step-${esc(s.id)}" tabindex="-1">
-			${statusIcon(s.state, s.state === "running" ? "spin" : "")}
+			${statusIcon(s.state)}
 			<div class="step-body">${esc(s.title)}
 				${s.evidence ? `<p>${esc(s.evidence)}</p>` : ""}
 				${prerequisites ? `<p>Waiting for · ${prerequisites}</p>` : ""}

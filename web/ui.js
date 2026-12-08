@@ -34,7 +34,11 @@ const statusSymbols = {
 };
 
 export function statusIcon(state, extraClass = "") {
-	return icon(statusSymbols[state], `tone-${state} ${extraClass}`.trim());
+	const motion = state === "running" ? " spin" : "";
+	return icon(
+		statusSymbols[state],
+		`tone-${state}${motion} ${extraClass}`.trim(),
+	);
 }
 
 export function selectControl({

@@ -132,7 +132,7 @@ function updateNav() {
    ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
    ${navLink("inbox", "Inbox", icon("tray"), overview.items.length)}
    <div class="label">Work queue</div>
-   ${sections.map(([key, label]) => navLink(key, label, statusIcon(key, key === "running" && overview.objectives.some(hasRunningStep) ? "spin" : ""), counts[key])).join("")}
+   ${sections.map(([key, label]) => navLink(key, label, statusIcon(key), counts[key])).join("")}
    ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}`;
 	if (lastNav !== html) {
 		const focusHref =
@@ -174,12 +174,7 @@ function toolbar(screen) {
  ${ownerSelect}</div>
  <div class="columns"><span>Objective</span><span>Current activity</span><span>Agent</span><span>Steps</span></div><div id="rows"></div>`;
 }
-function hasRunningStep(job) {
-	return (
-		job.phase === "executing" &&
-		job.steps.some((step) => step.state === "running")
-	);
-}
+
 function activityState(job) {
 	const category = group(job);
 	return category === "review" && job.phase === "needs_attention"
@@ -193,7 +188,7 @@ function queueRow(job) {
 		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
 		: "—";
 	return `<a class="queueRow" href="${href(job.id)}"><span class="queueTitle"><span class="id">${esc(job.id)}</span>
- <b>${esc(job.title)}</b></span><span class="signal" title="${text}">${statusIcon(state, hasRunningStep(job) && state === "running" ? "activity-icon spin" : "activity-icon")}${text}</span>
+ <b>${esc(job.title)}</b></span><span class="signal" title="${text}">${statusIcon(state, "activity-icon")}${text}</span>
  <span class="agent">${runtime}</span><span class="mini">${miniProgress(job)}</span></a>`;
 }
 function updateRows() {
@@ -209,7 +204,7 @@ function updateRows() {
 	const sections = Object.entries(groups).map(([key, label]) => {
 		const jobs = visible.filter((j) => group(j) === key);
 		if (!jobs.length) return "";
-		return `<div class="group ${key}">${statusIcon(key, key === "running" && jobs.some(hasRunningStep) ? "spin" : "")}${label}<small>${jobs.length}</small></div>${jobs.map(queueRow).join("")}`;
+		return `<div class="group ${key}">${statusIcon(key)}${label}<small>${jobs.length}</small></div>${jobs.map(queueRow).join("")}`;
 	});
 	const html =
 		sections.join("") ||
