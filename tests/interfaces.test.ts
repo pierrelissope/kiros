@@ -221,7 +221,7 @@ case "$2" in list) echo '[{"url":"https://github.com/example/kiros-test/pull/1",
 	}
 });
 
-test("the CLI keeps PR delivery local and publishes a titled draft only on request", () => {
+test("requested PRs stay local through verification and publish via a separate call", () => {
 	const temp = mkdtempSync(join(tmpdir(), "kiros-publish-"));
 	try {
 		const root = join(temp, "project");
@@ -316,34 +316,47 @@ else if (args[1] === "create" || args[1] === "edit") {
 			expect(Bun.file(pushes).size).toBe(0);
 		};
 		cli(["setup", "--local"]);
-		const intent = "Handle empty exports and include a PR for review.";
+		const intent = "Handle empty exports and open a PR for review.";
 		const ids = [
-			cli(["add", intent, "pr"]).split(" ")[0],
+			cli(["add", "Handle empty exports", "pr"]).split(" ")[0],
 			cli(["add", intent]).split(" ")[0],
 			cli(["add", "Fix missing CSV headers", "pr"]).split(" ")[0],
+			cli(["add", "Investigate the empty export mentioned in a PR."]).split(
+				" ",
+			)[0],
 		];
 		expectNoRemoteWrites();
 		const prTitle = "fix(export): handle empty exports";
 		const planTitle = "Handle empty CSV exports";
 		for (const [index, id] of ids.entries()) {
 			expect(api("objective.get", { id }).requestedDeliverables).toEqual(
-				index === 1 ? [] : ["pr"],
+				index === 0 || index === 2 ? ["pr"] : [],
 			);
 			cli(["run", id, "codex"]);
+			expect(() => api("result.publish", { id })).toThrow("No saved result");
 			expectNoRemoteWrites();
-			expect(readFileSync(ownerPrompt, "utf8")).toContain(
-				"Publish it through result.publish only with explicit authorization to publish.",
+			const prompt = readFileSync(ownerPrompt, "utf8");
+			expect(prompt).toContain(
+				"An operator request for a PR, as a deliverable at creation or explicitly in prose, authorizes you to publish it.",
 			);
-			if (index !== 1) {
-				api("objective.plan", {
-					id,
-					title: planTitle,
-					playbook: "bug-fix",
-					steps: [{ id: "change", title: "Handle empty results" }],
-				});
-				api("step.start", { id, step: "change" });
-				api("step.done", { id, step: "change", evidence: "Fixture commit" });
-			}
+			expect(prompt).toContain(
+				"After objective.finish saves a passing review, call result.publish without asking again.",
+			);
+			expect(prompt).toContain(
+				"A passing review with an agent-suggested PR or a mere mention of a PR stays local unless the operator authorizes publication.",
+			);
+			api("objective.plan", {
+				id,
+				...(index === 0 || index === 2 ? { title: planTitle } : {}),
+				requestedDeliverables: index === 3 ? [] : ["pr"],
+				deliverables: ["pr"],
+				playbook: "bug-fix",
+				steps: [{ id: "change", title: "Handle empty results" }],
+			});
+			const view = api("objective.get", { id });
+			expect(view.deliverables).toEqual(["pr"]);
+			expect(view.requestedDeliverables).toEqual(index === 3 ? [] : ["pr"]);
+			api("step.start", { id, step: "change" });
 			const { workspace } = api("objective.get", { id });
 			writeFileSync(join(workspace, "export.txt"), "empty export");
 			git(workspace, "add", "export.txt");
@@ -353,6 +366,7 @@ else if (args[1] === "create" || args[1] === "edit") {
 				"-qm",
 				index === 1 ? intent : "fix(export): write empty export",
 			);
+			api("step.done", { id, step: "change", evidence: "Fixture commit" });
 			const body = "Empty exports return an empty result.";
 			const review = join(temp, "review.md");
 			writeFileSync(review, body);
@@ -362,13 +376,16 @@ else if (args[1] === "create" || args[1] === "edit") {
 				id,
 				body,
 				deliverables: [
-					{ kind: "pr", title: [prTitle, intent, "Unusable\nPR title"][index] },
+					{
+						kind: "pr",
+						title: [prTitle, intent, "Unusable\nPR title", prTitle][index],
+					},
 				],
 			});
 			expectNoRemoteWrites();
 		}
-		const [id, legacy, planned] = ids;
-		expect(cli(["publish", id]).trim()).toBe(url);
+		const [id, prose, planned, suggested] = ids;
+		expect(api("result.publish", { id }).url).toBe(url);
 		const calls = () =>
 			readFileSync(ghCalls, "utf8")
 				.trim()
@@ -388,7 +405,7 @@ else if (args[1] === "create" || args[1] === "edit") {
 		]);
 		expect(calls()[3]).not.toContain("--title");
 		const previousPushes = readFileSync(pushes, "utf8");
-		const rejected = run(["publish", legacy]);
+		const rejected = run(["publish", prose]);
 		expect(rejected.stderr.toString()).toContain("PR title");
 		expect(rejected.exitCode).toBe(1);
 		expect(readFileSync(pushes, "utf8")).toBe(previousPushes);
@@ -401,11 +418,11 @@ else if (args[1] === "create" || args[1] === "edit") {
 				.every((args) => args[1] === "list"),
 		).toBe(true);
 
-		const { workspace } = api("objective.get", { id: legacy });
+		const { workspace } = api("objective.get", { id: prose });
 		const subject = "fix(export): return an empty result";
 		git(workspace, "commit", "--amend", "-qm", subject);
-		cli(["finish", legacy, join(temp, "review.md"), "--as", "pr"]);
-		expect(cli(["publish", legacy]).trim()).toBe(url);
+		cli(["finish", prose, join(temp, "review.md"), "--as", "pr"]);
+		expect(api("result.publish", { id: prose }).url).toBe(url);
 		const legacyCreate = calls().at(-1) ?? [];
 		expect(legacyCreate[1]).toBe("create");
 		expect(legacyCreate[legacyCreate.indexOf("--title") + 1]).toBe(subject);
@@ -413,6 +430,9 @@ else if (args[1] === "create" || args[1] === "edit") {
 		const plannedCreate = calls().at(-1) ?? [];
 		expect(plannedCreate[1]).toBe("create");
 		expect(plannedCreate[plannedCreate.indexOf("--title") + 1]).toBe(planTitle);
+		expect(git(remote, "for-each-ref", "--format=%(refname)")).not.toContain(
+			`refs/heads/kiros/${suggested}`,
+		);
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}
