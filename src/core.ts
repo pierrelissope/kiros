@@ -649,6 +649,12 @@ export class Kiros {
 							progress: plan
 								? { done: plan.done, total: plan.steps.length }
 								: null,
+							...(p.includeSteps === true && {
+								steps:
+									plan?.steps.map(({ title, state }) => ({ title, state })) ??
+									[],
+								ownerRuntime: owner(this.db, row.id)?.runtime ?? null,
+							}),
 						};
 					});
 			case "objective.get":

@@ -40,6 +40,14 @@ Si Git suit déjà le dossier, lance `git rm -r --cached -- .kiros` et committe 
 
 La commande `kiros --help` liste les commandes disponibles.
 
+## Ouvrir la factory
+
+Depuis le dépôt, lance `kiros web` et ouvre l’adresse affichée sur la même machine. Pour conserver un favori, choisis un port avec `kiros web --port 8080`. Garde le terminal ouvert. Ctrl+C arrête le serveur web. Les objectifs et leurs revues restent enregistrés dans le projet.
+
+**New objective** permet de décrire le résultat attendu et de choisir les livrables demandés. Ouvre l’objectif en file et choisis **Launch agent** pour démarrer Codex ou Claude via Herdr. Le pipeline affiche le plan publié par l’agent. Clique sur un état pour retrouver les étapes en parallèle, les décisions bloquantes ou les prérequis.
+
+L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Les vues ouvertes s’actualisent quand le CLI ou un agent fait avancer le travail.
+
 ## Obtenir un premier résultat
 
 > Utilise Kiros pour trouver comment ce projet lance ses tests. Fais-moi un rapport avec la commande et le fichier où elle est définie.

@@ -1,0 +1,60 @@
+.inbox-entry {
+	padding: 14px 0;
+	border-bottom: 1px solid var(--edge);
+	overflow-wrap: anywhere;
+}
+.inbox-entry h3 {
+	margin: 5px 0;
+	font-size: 15px;
+	font-weight: 600;
+}
+.inbox-entry .inbox-byline {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	font-size: 12px;
+	color: var(--soft);
+}
+.inbox-byline svg {
+	width: 14px;
+	height: 14px;
+}
+.inbox-byline a {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: inherit;
+	text-underline-offset: 3px;
+}
+.inbox-copy {
+	margin-top: 6px;
+	white-space: pre-wrap;
+}
+.inbox-copy b {
+	font-weight: 550;
+}
+.inbox-entry details {
+	margin-top: 9px;
+	color: var(--soft);
+}
+.inbox-facts {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 2px 12px;
+	width: fit-content;
+	max-width: 100%;
+	margin: 6px 0;
+	font-size: 12px;
+}
+.inbox-facts dd {
+	margin: 0;
+	color: var(--ink);
+}
+.feed .inbox-entry:has(.tone-decision) {
+	background: #faf7ef;
+	border: 1px solid #e8dfcb;
+	border-radius: 7px;
+	padding: 13px 15px;
+	margin-bottom: 12px;
+}

@@ -10,7 +10,7 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check src tests",
+    "lint": "biome check src tests web",
     "build": "bun build --compile src/cli.ts --outfile dist/kiros"
   },
   "devDependencies": { "@biomejs/biome": "^2", "@types/bun": "^1", "typescript": "^5.9" }

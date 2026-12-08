@@ -1,0 +1,110 @@
+.detailHead h1,
+.objective-intent,
+.step-body,
+.feed,
+.inspector,
+.evt p,
+.review-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.objective-intent {
+	max-width: 80ch;
+	margin-top: 6px;
+	color: var(--soft);
+	white-space: pre-line;
+}
+.facts .btn {
+	margin-left: auto;
+}
+.stage[aria-pressed="true"] {
+	color: var(--ink);
+	font-weight: 600;
+}
+.evt p,
+.step-body p {
+	white-space: pre-wrap;
+}
+.feed-details,
+.saved-review {
+	margin-top: 16px;
+}
+.saved-review {
+	padding-bottom: 20px;
+	border-bottom: 1px solid var(--edge);
+	margin-bottom: 20px;
+}
+.saved-review .review-text {
+	max-height: 32rem;
+	overflow: auto;
+	margin: 10px 0;
+	line-height: 1.65;
+}
+.saved-review pre {
+	max-height: 18rem;
+	overflow: auto;
+	background: var(--chrome);
+	padding: 10px;
+	border-radius: 6px;
+}
+.saved-review .btn,
+.saved-review > a {
+	margin: 8px 8px 0 0;
+}
+.saved-review summary svg {
+	vertical-align: middle;
+}
+.review-checks,
+.review-follow {
+	margin: 12px 0 8px;
+}
+.feed-details summary {
+	font-weight: 500;
+}
+@media (min-width: 781px) {
+	.stageGrid {
+		overflow-x: auto;
+	}
+	.stageGrid .stage {
+		min-width: 64px;
+	}
+}
+
+.review-text :is(p, ul, ol, blockquote, pre, table) {
+	margin: 0 0 0.75em;
+}
+.review-text :is(h3, h4, h5, h6) {
+	margin: 1em 0 0.3em;
+	font-weight: 600;
+}
+.review-text h3 {
+	font-size: 15px;
+}
+.review-text :is(h4, h5, h6) {
+	font-size: 14px;
+}
+.review-text :first-child {
+	margin-top: 0;
+}
+.review-text :is(ul, ol) {
+	padding-left: 1.5em;
+}
+.review-text table {
+	border-collapse: collapse;
+}
+.review-text :is(td, th) {
+	padding: 0.3em 0.6em;
+	border: 1px solid var(--edge);
+	text-align: left;
+}
+.review-text blockquote {
+	border-inline-start: 2px solid var(--edge);
+	padding-inline-start: 1em;
+}
+.review-text a {
+	margin: 0;
+	text-decoration: underline;
+}
+.review-text code {
+	font-size: 0.92em;
+}
