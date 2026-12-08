@@ -43,6 +43,7 @@ let requestVersion = 0;
 let reading = false;
 let submitForm;
 let busy = false;
+let sidebarAfterSubmit = false;
 let toastTimer;
 const modal = $("dialog");
 
@@ -627,11 +628,16 @@ $("#form").onsubmit = async (event) => {
 	} catch (error) {
 		$("#formError").textContent = error.message;
 		$("#formError").hidden = false;
+		if (sidebarAfterSubmit) tell(error.message);
 	} finally {
 		busy = false;
 		$("#ok").removeAttribute("aria-busy");
 		$("#ok").disabled = false;
 		$("#cancel").disabled = false;
+		if (sidebarAfterSubmit) {
+			sidebarAfterSubmit = false;
+			focusSidebar();
+		}
 	}
 };
 modal.addEventListener("cancel", (e) => {
@@ -651,6 +657,16 @@ function toggleMenu(show) {
 	document.body.classList.toggle("menu", show);
 	$("#menu").setAttribute("aria-expanded", String(show));
 }
+function focusSidebar() {
+	if (busy && modal.open) {
+		sidebarAfterSubmit = true;
+		return;
+	}
+	$('.select > [aria-expanded="true"]')?.closest(".select").close(false);
+	if (modal.open) modal.close();
+	if ($("#menu").checkVisibility()) toggleMenu(true);
+	($('#nav [aria-current="page"]') || $("#nav a") || $("#rail a")).focus();
+}
 $("#menu").onclick = () =>
 	toggleMenu(!document.body.classList.contains("menu"));
 $("#search").innerHTML =
@@ -659,6 +675,7 @@ $("#search").onclick = search;
 installKeyboard({
 	search,
 	newObjective,
+	focusSidebar,
 	toggleMenu,
 	openHelp() {
 		submitForm = null;
