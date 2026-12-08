@@ -7,6 +7,7 @@ export type Review = ReturnType<typeof snapshot> & {
 	url?: string;
 	stale: boolean | null;
 	number: number;
+	followUpOf?: number;
 };
 export function markdown(result: Review) {
 	const tests = result.checks.map(
@@ -22,7 +23,7 @@ export function markdown(result: Review) {
 				: `- ${item.title ?? item.kind}`;
 		}),
 		"## Verification",
-		`Commit \`${result.head}\` · base \`${result.base}\``,
+		`Review #${result.number}${result.followUpOf ? ` · follows #${result.followUpOf}` : ""} · commit \`${result.head}\` · base \`${result.base}\``,
 		tests.join("\n") || "No project checks were configured.",
 		result.stale ? "The objective checkout has changed since this review." : "",
 	]

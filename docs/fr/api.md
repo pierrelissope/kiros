@@ -32,7 +32,8 @@ La publication exige des vérifications réussies, une origine GitHub, le droit 
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Lance ou retrouve le terminal principal. Runtime vaut codex ou claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Passe le token du propriétaire actuel dans from. Enregistre la synthèse et change de session. |
-| `objective.plan` | id, [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Envoie le titre court avec les premières étapes. Omettre le titre lors des révisions conserve sa valeur. |
+| `objective.followUp` | id, review, text | Rouvre la dernière version, transmet la demande au routeur et renvoie le statut d’envoi. |
+| `objective.plan` | id, [followUpOf], [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Envoie le titre court avec les premières étapes. Omettre le titre lors des révisions conserve sa valeur. |
 | `step.start` | id, step | Démarre une étape disponible. Plusieurs étapes indépendantes peuvent avancer ensemble. |
 | `step.done` | id, step, evidence | Termine une étape en cours avec sa preuve. |
 | `objective.dependencies` | id, waitsFor | Remplace les prérequis avant le démarrage. |

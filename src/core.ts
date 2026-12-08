@@ -16,6 +16,7 @@ import {
 	setDependencies,
 	waitsFor,
 } from "./dependencies";
+import { currentFollowUp, requestFollowUp, requireRoute } from "./follow-up";
 import { publish } from "./github";
 import {
 	objectiveEntries,
@@ -28,7 +29,7 @@ import {
 } from "./inbox";
 import { metrics, observeCause, suggestPractices } from "./learning";
 import { captureConfig, localConfig } from "./local-config";
-import { launch, notifyDecision, owner } from "./owner";
+import { dispatchFollowUp, launch, notifyDecision, owner } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import {
 	git,
@@ -76,6 +77,7 @@ export class Kiros {
       PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS objectives(id TEXT PRIMARY KEY, intent TEXT NOT NULL, delivery TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', base TEXT, branch TEXT, workspace TEXT, practices TEXT, source TEXT REFERENCES objectives(id));
       CREATE TABLE IF NOT EXISTS results(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS follow_ups(review INTEGER PRIMARY KEY REFERENCES results(number),objective TEXT NOT NULL REFERENCES objectives(id),text TEXT NOT NULL,previousPlaybook TEXT,playbook TEXT,dispatch TEXT NOT NULL DEFAULT 'pending',answer INTEGER REFERENCES results(number));
       CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
@@ -184,16 +186,19 @@ export class Kiros {
 		const open = decisions(this.db, row.id);
 		const plan = planView(this.db, row.id, open);
 		const gate = this.gate(row, undefined, open, plan);
+		const followUp = currentFollowUp(this.db, row.id);
 		let phase = row.status;
 		if (!gate.open) phase = "waiting";
+		else if (followUp && !followUp.playbook) phase = "routing";
 		else if (row.status === "active")
 			phase = plan?.steps.length ? "executing" : "framing";
 		const title =
 			plan?.title ?? row.intent.split(/[\r\n\u2028\u2029]/u, 1)[0].trimEnd();
-		return { gate, phase, plan, title };
+		return { gate, phase, plan, title, followUp };
 	}
 	private checkDelivery(row: Objective) {
-		const { gate, plan } = this.progress(row);
+		const { gate, plan, followUp } = this.progress(row);
+		requireRoute(followUp);
 		if (!gate.open)
 			throw Error(`Objective blocked: ${gate.reasons.join("; ")}`);
 		if (plan && (!plan.steps.length || plan.done !== plan.steps.length))
@@ -375,6 +380,7 @@ export class Kiros {
 		if (!row.workspace || !row.base || !row.practices)
 			throw Error("Start this objective first.");
 		this.checkDelivery(row);
+		const followUp = currentFollowUp(this.db, row.id);
 		const review = required(body, "review or report Markdown");
 		const expected = () => {
 			const plan = readPlan(this.db, row.id);
@@ -407,11 +413,14 @@ export class Kiros {
 				localConfig(this.state, row.id),
 			),
 			review,
+			...(followUp && { followUpOf: followUp.review }),
 			deliverables,
 		};
 		return this.db
 			.transaction(() => {
 				this.checkDelivery(row);
+				if (currentFollowUp(this.db, row.id)?.review !== followUp?.review)
+					throw Error("Follow-up changed during verification.");
 				enforce();
 				if (
 					git(row.workspace as string, "rev-parse", "HEAD").trim() !==
@@ -439,6 +448,10 @@ export class Kiros {
 						result.checks.some((c) => !c.passed) ? "needs_attention" : "ready",
 						row.id,
 					);
+				if (followUp && !followUp.answer)
+					this.db
+						.query("UPDATE follow_ups SET answer=? WHERE review=?")
+						.run(saved.lastInsertRowid, followUp.review);
 				return { number: Number(saved.lastInsertRowid), ...result };
 			})
 			.immediate();
@@ -539,6 +552,13 @@ export class Kiros {
 						return { id: row.id, name, evidence };
 					})
 					.immediate();
+			case "objective.followUp": {
+				const row = this.objective(p.id);
+				if (!row.workspace || !existsSync(row.workspace))
+					throw Error("Objective checkout is missing.");
+				const f = requestFollowUp(this.db, row.id, p.review, p.text);
+				return dispatchFollowUp(this.db, f, row.workspace);
+			}
 			case "objective.plan":
 			case "step.start":
 			case "step.done":
@@ -546,7 +566,20 @@ export class Kiros {
 					.transaction(() => {
 						const row = this.objective(p.id);
 						if (!row.workspace) throw Error("Start this objective first.");
+						const f = currentFollowUp(this.db, row.id);
 						if (method === "objective.plan") {
+							if (p.followUpOf !== undefined && p.followUpOf !== f?.review)
+								throw Error("This plan refers to a different follow-up.");
+							if (f && !f.playbook) {
+								if (p.followUpOf !== f.review || !p.playbook) requireRoute(f);
+								if (f.dispatch === "pending")
+									throw Error(
+										"Retry the follow-up to dispatch poteto-mode first.",
+									);
+								this.db
+									.query("UPDATE follow_ups SET playbook=? WHERE review=?")
+									.run(required(p.playbook, "routed playbook"), f.review);
+							}
 							revisePlan(
 								this.db,
 								row.id,
@@ -560,7 +593,8 @@ export class Kiros {
 								)
 								.run(readPlan(this.db, row.id)?.playbook ?? null, row.id);
 							this.suggest(row.id);
-						} else
+						} else {
+							requireRoute(f);
 							updateStep(
 								this.db,
 								row.id,
@@ -569,17 +603,28 @@ export class Kiros {
 									? required(p.evidence, "completion evidence")
 									: null,
 							);
+						}
 						return this.view(row);
 					})
 					.immediate();
 			case "objective.gate": {
 				const row = this.objective(p.id);
-				if (p.step === undefined) return this.gate(row);
-				const { gate, plan } = this.progress(row);
+				const { gate, plan, followUp } = this.progress(row);
+				const routing =
+					followUp && !followUp.playbook
+						? [`Awaiting poteto-mode for review ${followUp.review}`]
+						: [];
+				if (p.step === undefined)
+					return {
+						...gate,
+						open: gate.open && !routing.length,
+						reasons: [...gate.reasons, ...routing],
+					};
 				const step = plan?.steps.find((s) => s.id === p.step);
 				if (!step) throw Error("Unknown step.");
 				const reasons = [
 					...new Set([
+						...routing,
 						...step.decisions.map((ref) => `Decision pending: ${ref}`),
 						...step.waitingFor.map((key) => `Waiting for step: ${key}`),
 					]),
@@ -656,6 +701,9 @@ export class Kiros {
 			}
 			case "result.publish": {
 				const row = this.objective(p.id);
+				const follow = currentFollowUp(this.db, row.id);
+				if (follow && !follow.answer)
+					throw Error("Finish the follow-up before publishing.");
 				this.checkDelivery(row);
 				const result = this.call({
 					method: "result.get",

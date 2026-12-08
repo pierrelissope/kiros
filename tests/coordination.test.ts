@@ -276,19 +276,15 @@ test("two API clients racing to add opposite dependencies cannot deadlock the qu
 	}
 });
 
-test("owner launch and handoff requests survive retries and uncertain responses", () => {
-	const f = fixture(),
-		originalPath = process.env.PATH;
-	try {
-		const { root } = f.repo("project");
-		for (const runtime of ["codex", "claude"])
-			writeFileSync(join(f.temp, runtime), "#!/bin/sh\nexit 0", {
-				mode: 0o755,
-			});
-		const registry = join(f.temp, "terminals.json");
-		writeFileSync(
-			join(f.temp, "hc"),
-			`#!${process.execPath}
+function fakeOwners(temp: string, root: string) {
+	for (const runtime of ["codex", "claude"])
+		writeFileSync(join(temp, runtime), "#!/bin/sh\nexit 0", {
+			mode: 0o755,
+		});
+	const registry = join(temp, "terminals.json");
+	writeFileSync(
+		join(temp, "hc"),
+		`#!${process.execPath}
 import {readFileSync,writeFileSync,existsSync} from "node:fs";
 const store=${JSON.stringify(registry)},rows=existsSync(store)?JSON.parse(readFileSync(store)):[];
 const [cmd,...args]=process.argv.slice(2);
@@ -306,20 +302,28 @@ if(cmd==="run"){item={address:"t"+(rows.length+1),state:"live",labels:{"kiros-ow
 writeFileSync(store,JSON.stringify(rows));if(cmd==="run" && rows.length===1) process.exit(1);
 console.log(JSON.stringify(item));
 `,
-			{ mode: 0o755 },
+		{ mode: 0o755 },
+	);
+	const api = (method: string, params = {}) => {
+		const proc = Bun.spawnSync(
+			[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
+			{
+				cwd: root,
+				env: { ...process.env, PATH: `${temp}:${process.env.PATH}` },
+				stdin: Buffer.from(JSON.stringify({ method, params })),
+			},
 		);
-		const api = (method: string, params = {}) => {
-			const proc = Bun.spawnSync(
-				[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
-				{
-					cwd: root,
-					env: { ...process.env, PATH: `${f.temp}:${originalPath}` },
-					stdin: Buffer.from(JSON.stringify({ method, params })),
-				},
-			);
-			if (proc.exitCode) throw Error(proc.stderr.toString());
-			return JSON.parse(proc.stdout.toString());
-		};
+		if (proc.exitCode) throw Error(proc.stderr.toString());
+		return JSON.parse(proc.stdout.toString());
+	};
+	return { api, registry };
+}
+
+test("owner launch and handoff requests survive retries and uncertain responses", () => {
+	const f = fixture();
+	try {
+		const { root } = f.repo("project");
+		const { api, registry } = fakeOwners(f.temp, root);
 		const id = "export";
 		api("objective.add", { id, intent: "Report on CSV exports" });
 		expect(() => api("objective.run", { id, runtime: "claude" })).toThrow();
@@ -953,3 +957,115 @@ test("an integrated code fix counts only subsequent baseline commits containing 
 		f.close();
 	}
 }, 15000);
+
+test("each review follow-up explicitly reroutes before work, including same-playbook replies", () => {
+	const f = fixture();
+	try {
+		const { root } = f.repo("follow");
+		const { api, registry } = fakeOwners(f.temp, root);
+		const id = "isolation";
+		api("objective.add", { id, intent: "Isolate worktrees" });
+		expect(() => api("objective.run", { id, runtime: "claude" })).toThrow();
+		api("objective.run", { id });
+		const steps = [{ id: "test", title: "Test isolation" }];
+		api("objective.plan", { id, playbook: "Feature", steps });
+		api("step.start", { id, step: "test" });
+		api("step.done", { id, step: "test", evidence: "checked A" });
+		const first = api("objective.finish", { id, body: "V1" });
+		const follow = {
+			id,
+			review: first.number,
+			text: "Show isolation after deleting A",
+		};
+		const terminals = () => JSON.parse(readFileSync(registry, "utf8"));
+		expect(() =>
+			api("objective.followUp", { ...follow, review: first.number + 1 }),
+		).toThrow("latest");
+		expect(api("objective.followUp", follow).dispatch).toBe("sent");
+		api("objective.followUp", follow);
+		expect(terminals()[0].messages).toHaveLength(1);
+		expect(terminals()[0].messages[0]).toStartWith("/poteto-mode ");
+		expect(terminals()[0].messages[0]).toContain(follow.text);
+		expect(api("objective.get", { id })).toMatchObject({
+			phase: "routing",
+			followUp: { previousPlaybook: "Feature", playbook: null },
+		});
+		expect(() => api("step.start", { id, step: "test" })).toThrow(
+			"poteto-mode",
+		);
+		expect(() => api("objective.finish", { id, body: "Too early" })).toThrow(
+			"poteto-mode",
+		);
+		expect(() => api("objective.plan", { id, playbook: "Feature" })).toThrow(
+			"poteto-mode",
+		);
+		api("objective.plan", {
+			id,
+			playbook: "Feature",
+			followUpOf: first.number,
+			revision: 1,
+			steps: [...steps, { id: "cleanup", title: "Remove A" }],
+		});
+		api("step.start", { id, step: "cleanup" });
+		api("step.done", { id, step: "cleanup", evidence: "B survived" });
+		const second = api("objective.finish", { id, body: "V2" });
+		expect(second.followUpOf).toBe(first.number);
+		expect(api("result.get", { id, number: first.number }).review).toBe("V1");
+		const current = api("objective.get", { id }).owner;
+		api("objective.handoff", {
+			id,
+			from: current.token,
+			runtime: "codex",
+			checkpoint: "Read V2",
+		});
+		const rows = terminals();
+		rows[1].state = "finished";
+		writeFileSync(registry, JSON.stringify(rows));
+		const next = { id, review: second.number, text: "Explain the backend" };
+		expect(api("objective.followUp", next).dispatch).toBe("sent");
+		expect(terminals()[2].argv.at(-1)).toStartWith("$poteto-mode ");
+		expect(terminals()[2].argv.at(-1)).toContain(next.text);
+		expect(terminals()[2].argv.at(-1)).not.toContain(
+			"Resume the recorded playbook",
+		);
+		expect(() =>
+			api("objective.plan", {
+				id,
+				playbook: "Feature",
+				followUpOf: first.number,
+			}),
+		).toThrow("different follow-up");
+		api("objective.followUp", follow);
+		expect(terminals()).toHaveLength(3);
+		expect(terminals()[2].messages).toBeUndefined();
+		expect(api("objective.gate", { id }).open).toBe(false);
+		api("objective.plan", {
+			id,
+			revision: 2,
+			playbook: "Investigation",
+			followUpOf: second.number,
+		});
+		expect(api("objective.gate", { id }).open).toBe(true);
+		const third = api("objective.finish", { id, body: "V3" });
+		const again = { id, review: third.number, text: "Show the command output" };
+		const held = terminals();
+		held[2].status = { state: "blocked" };
+		writeFileSync(registry, JSON.stringify(held));
+		expect(api("objective.followUp", again).dispatch).toBe("pending");
+		expect(() =>
+			api("objective.plan", {
+				id,
+				playbook: "Investigation",
+				followUpOf: third.number,
+			}),
+		).toThrow("dispatch");
+		held[2].status = { state: "done" };
+		held[2].loseReceipt = true;
+		writeFileSync(registry, JSON.stringify(held));
+		expect(api("objective.followUp", again).dispatch).toBe("unconfirmed");
+		expect(api("objective.followUp", again).dispatch).toBe("unconfirmed");
+		expect(terminals()[2].messages).toHaveLength(1);
+	} finally {
+		f.close();
+	}
+}, 30000);

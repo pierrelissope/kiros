@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
+import { currentFollowUp, type FollowUp, routingPrompt } from "./follow-up";
 import { readPlan } from "./plan";
 
 type Owner = {
@@ -74,6 +75,20 @@ export function notifyDecision(
 			.get(...key);
 		return previous ?? { state: "unavailable" };
 	}
+	const message = `Kiros decision ${item.ref} changed. Read kiros show ${item.objective}, apply the recorded outcome and continue available work. Respect remaining blockers.`;
+	const receipt = sendTurn(db, item.objective, session, message);
+	if (receipt.state === "sent")
+		db.query(
+			"UPDATE decision_wakes SET state='sent' WHERE ref=? AND revision=? AND outcome=?",
+		).run(...key);
+	if (receipt.state === "unavailable")
+		db.query(
+			"DELETE FROM decision_wakes WHERE ref=? AND revision=? AND outcome=?",
+		).run(...key);
+	return receipt;
+}
+
+function sendTurn(db: Database, id: string, session: Owner, message: string) {
 	let sending = false;
 	try {
 		const term = lookup(session);
@@ -84,9 +99,8 @@ export function notifyDecision(
 			throw Error("The owner terminal is unavailable.");
 		if (term.status?.state === "blocked")
 			throw Error("The owner terminal requires input.");
-		if (owner(db, item.objective)?.token !== session.token)
+		if (owner(db, id)?.token !== session.token)
 			throw Error("The owner changed during notification.");
-		const message = `Kiros decision ${item.ref} changed. Read kiros show ${item.objective}, apply the recorded outcome and continue available work. Respect remaining blockers.`;
 		sending = true;
 		const sent = Bun.spawnSync(
 			["hc", "send", "--json", term.address, message],
@@ -113,21 +127,68 @@ export function notifyDecision(
 			throw Error(
 				"Herdr did not confirm delivery. Inspect the owner terminal.",
 			);
-		db.query(
-			"UPDATE decision_wakes SET state='sent' WHERE ref=? AND revision=? AND outcome=?",
-		).run(...key);
 		return { state: "sent" };
 	} catch (error) {
-		// After an ambiguous send, replaying the answer must not submit another turn.
-		if (!sending)
-			db.query(
-				"DELETE FROM decision_wakes WHERE ref=? AND revision=? AND outcome=?",
-			).run(...key);
 		return {
 			state: sending ? "unconfirmed" : "unavailable",
 			reason: error instanceof Error ? error.message : String(error),
 		};
 	}
+}
+
+// Claim before sending: on an ambiguous receipt a retry must not start a second turn.
+export function dispatchFollowUp(db: Database, f: FollowUp, workspace: string) {
+	const claimed = db
+		.query(
+			"UPDATE follow_ups SET dispatch='unconfirmed' WHERE review=? AND dispatch='pending' AND answer IS NULL AND playbook IS NULL",
+		)
+		.run(f.review);
+	if (!claimed.changes) return f;
+	const session = owner(db, f.objective);
+	let state: FollowUp["dispatch"] = "pending";
+	let reason: string | undefined;
+	try {
+		const terminal = session && lookup(session);
+		if (session && terminal?.state === "live") {
+			const sent = sendTurn(
+				db,
+				f.objective,
+				session,
+				routingPrompt(session.runtime, f),
+			);
+			state =
+				sent.state === "unavailable"
+					? "pending"
+					: sent.state === "sent"
+						? "sent"
+						: "unconfirmed";
+			reason = sent.reason;
+		} else {
+			if (session?.attempted && !session.address && !terminal)
+				throw Error(
+					"Previous session launch is unconfirmed. Inspect Herdr before handoff.",
+				);
+			const transfer = session && {
+				from: session.token,
+				checkpoint: `Follow-up to review ${f.review}`,
+			};
+			launch(
+				db,
+				f.objective,
+				workspace,
+				session?.runtime,
+				transfer ?? undefined,
+			);
+			state = "sent";
+		}
+	} catch (error) {
+		reason = error instanceof Error ? error.message : String(error);
+		if (owner(db, f.objective)?.token !== session?.token) state = "unconfirmed";
+	}
+	db.query(
+		"UPDATE follow_ups SET dispatch=? WHERE review=? AND dispatch='unconfirmed'",
+	).run(state, f.review);
+	return { ...f, dispatch: state, reason };
 }
 
 export function launch(
@@ -228,10 +289,17 @@ export function launch(
 					);
 				}
 			}
-			const framing = readPlan(db, id)
-				? "Resume the recorded playbook and plan from objective.get."
-				: `To select the playbook, use ${reserved.runtime === "codex" ? "$poteto-mode" : "/poteto-mode"} unless the operator prescribed another workflow. Open its SKILL.md, runtime adapter and the selected playbook before recording its name with objective.plan. If the skill is missing from the catalog, check the installed skill paths in the Kiros skill.`;
-			const prompt = `You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. Call result.publish only when PR publication is authorized. Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. For a feature, use the kiros-feature-review skill before delivery. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
+			const follow = currentFollowUp(db, id);
+			const reroute =
+				follow && !follow.playbook
+					? routingPrompt(reserved.runtime, follow)
+					: "";
+			const framing = reroute
+				? ""
+				: readPlan(db, id)
+					? "Resume the recorded playbook and plan from objective.get."
+					: `To select the playbook, use ${reserved.runtime === "codex" ? "$poteto-mode" : "/poteto-mode"} unless the operator prescribed another workflow. Open its SKILL.md, runtime adapter and the selected playbook before recording its name with objective.plan. If the skill is missing from the catalog, check the installed skill paths in the Kiros skill.`;
+			const prompt = `${reroute ? `${reroute}\n` : ""}You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. Call result.publish only when PR publication is authorized. Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. For a feature, use the kiros-feature-review skill before delivery. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
 			const term = hc([
 				"run",
 				"--json",
@@ -260,6 +328,10 @@ export function launch(
 				term.address,
 				reserved.token,
 			);
+			if (reroute && follow)
+				db.query("UPDATE follow_ups SET dispatch='sent' WHERE review=?").run(
+					follow.review,
+				);
 			return owner(db, id);
 		})
 		.immediate();
