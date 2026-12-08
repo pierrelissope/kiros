@@ -103,7 +103,7 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `objective.complete` | `id`, `review` |
 | `objective.followUp` | `id`, `review`, `text` |
 | `result.get` | `id`, [`number`] |
-| `inbox.resolve` | `ref`, `answer`, [`revision`], [`outcome`], [`commit`] |
+| `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists. Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` to the stored review fields.
@@ -133,7 +133,9 @@ Send one JSON object with `method` and an optional `params` object. The request 
 | `inbox.list` | [scope] | Return pending items and unavailable repositories. Use all to span local repositories. |
 | `decision.renew` | ref, revision, [expiresAt] | Reopen a rejected or expired decision on human instruction. |
 | `improvement.metrics` | — | Proposals, affected objective IDs and before/after recurrence by cause and playbook. |
-| `inbox.resolve` | ref, answer, [outcome], [revision], [commit] | Save the human reply. For a human decision, `notification.state` reports `sent`, `no_owner`, `unavailable` (retry the same reply), or `unconfirmed` (inspect the terminal). |
+| `inbox.resolve` | ref, answer, [custom], [outcome], [revision], [commit] | Save the human reply. For a human decision, `notification.state` reports `sent`, `no_owner`, `unavailable` (retry the same reply), or `unconfirmed` (inspect the terminal). |
+
+To answer a decision in your own words, send `inbox.resolve` with `custom: true`, your text in `answer` and the current revision. If you omit `custom` and the decision lists options, choose one of them. To keep the work blocked, send `outcome: "rejected"` with the reason in `answer`. `objective.context` adds a note and leaves the decision open.
 
 In `waitsFor`, use an ID for a verified result, or an object such as `{"id":"api","when":"integrated"}`. For a milestone use `"when":"signal:contract"`. Priorities are `routine`, `normal` and `critical`. Reuse the same `key` to retry an inbox submission. Socket clients are trusted and can read the local cross-repository inbox. [Coordinate an objective](coordination.md)
 

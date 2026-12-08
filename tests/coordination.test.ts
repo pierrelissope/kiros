@@ -466,20 +466,28 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 			category: "authorization",
 			text: "May I continue?",
 			key: "permission",
+			options: ["Yes", "No"],
 		});
 		const refuse = {
 			ref: question.ref,
-			answer: "Not yet",
-			outcome: "rejected",
+			answer: "No",
+			custom: true,
 		};
 		expect(api("inbox.resolve", refuse)).toMatchObject({
 			status: "rejected",
+			answer: null,
+			reason: "No",
 			notification: { state: "sent" },
 		});
 		expect(api("objective.gate", { id }).open).toBe(false);
 		api("inbox.resolve", refuse);
 		api("decision.renew", { ref: question.ref, revision: 0 });
-		const reply = { ref: question.ref, answer: "Use the fixture", revision: 1 };
+		const reply = {
+			ref: question.ref,
+			answer: "Use the fixture",
+			revision: 1,
+			custom: true,
+		};
 		const offline = JSON.parse(readFileSync(registry, "utf8"));
 		offline[1].status = { state: "blocked" };
 		writeFileSync(registry, JSON.stringify(offline));
@@ -873,6 +881,21 @@ test("worker questions replay across clients and stale or rejected decisions nev
 		expect(() => api("inbox.resolve", { ref, answer: "XML" })).toThrow(
 			"recorded options",
 		);
+		const answer = "Use XML for the partner feed.";
+		const missing = cli("answer", ref, "--custom");
+		expect(missing.exitCode).toBe(1);
+		expect(missing.stderr.toString()).toContain("Usage: kiros answer");
+		const context = cli("context", id, answer);
+		expect(context.exitCode).toBe(0);
+		expect(context.stdout.toString()).toContain(
+			"Open decisions still need an answer",
+		);
+		expect(worker("objective.gate", { id, step: "export" })).toMatchObject({
+			open: false,
+		});
+		expect(() => api("inbox.resolve", { ref, answer, custom: "true" })).toThrow(
+			"boolean",
+		);
 		expect(
 			api("inbox.resolve", {
 				ref,
@@ -883,27 +906,63 @@ test("worker questions replay across clients and stale or rejected decisions nev
 		expect(worker("objective.gate", { id, step: "export" })).toMatchObject({
 			open: false,
 		});
-		expect(() => api("inbox.resolve", { ref, answer: "CSV" })).toThrow("Renew");
+		expect(() => api("inbox.resolve", { ref, answer, custom: true })).toThrow(
+			"Renew",
+		);
 		expect(api("decision.renew", { ref, revision: 0 })).toMatchObject({
 			revision: 1,
 			status: "pending",
 		});
-		expect(() => api("inbox.resolve", { ref, answer: "CSV" })).toThrow(
+		expect(cli("answer", ref, answer, "--custom").stderr.toString()).toContain(
 			"revision",
 		);
-		api("inbox.resolve", { ref, answer: "CSV", revision: 1 });
+		const receipt = cli("answer", ref, answer, "1", "--custom");
+		expect(receipt.exitCode).toBe(0);
+		expect(receipt.stdout.toString()).toContain(
+			`answered · revision 1 · ${answer}`,
+		);
+		expect(receipt.stdout.toString()).toContain("No owner session to notify.");
+		expect(
+			api("inbox.resolve", { ref, answer, revision: 1, custom: true }),
+		).toMatchObject({
+			resolution: "human",
+			notification: { state: "no_owner" },
+		});
+		expect(() =>
+			api("inbox.resolve", {
+				ref,
+				answer: "Use YAML",
+				revision: 1,
+				custom: true,
+			}),
+		).toThrow("differently");
 		expect(worker("decision.ask", ask)).toMatchObject({
 			ref,
 			status: "answered",
-			answer: "CSV",
+			answer,
 		});
+		expect(worker("objective.gate", { id, step: "export" })).toMatchObject({
+			open: true,
+		});
+		expect(api("inbox.list", {})).toMatchObject({ items: [] });
+		const practice = worker("improvement.propose", {
+			id,
+			text: "Check partner feeds",
+		}) as { ref: string };
+		expect(() =>
+			api("inbox.resolve", {
+				ref: practice.ref,
+				answer: "project",
+				custom: true,
+			}),
+		).toThrow("Only decisions");
 		const expired = worker("decision.ask", {
 			...ask,
 			key: "timed",
 			expiresAt: "2000-01-01T00:00:00Z",
 		}) as { ref: string };
 		expect(() =>
-			api("inbox.resolve", { ref: expired.ref, answer: "CSV" }),
+			api("inbox.resolve", { ref: expired.ref, answer, custom: true }),
 		).toThrow("expired");
 		expect(cli("show", id).stdout.toString()).toContain("expired");
 		expect(() => worker("step.start", { id, step: "export" })).toThrow(

@@ -60,7 +60,10 @@ const parameters = new Map<string, string[]>([
 	["objective.delete", ["id"]],
 	["objective.followUp", ["id", "review", "text"]],
 	["result.get", ["id", "number"]],
-	["inbox.resolve", ["ref", "revision", "answer", "outcome", "commit"]],
+	[
+		"inbox.resolve",
+		["ref", "revision", "answer", "custom", "outcome", "commit"],
+	],
 	["decision.renew", ["ref", "revision", "expiresAt"]],
 ]);
 
