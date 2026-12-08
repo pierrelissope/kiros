@@ -17,7 +17,29 @@
 .facts .btn {
 	margin-left: auto;
 }
+.back {
+	min-height: 32px;
+	padding-inline: 8px;
+	margin-inline-start: -8px;
+	border-radius: 6px;
+}
+.stage {
+	min-height: 36px;
+	padding: 6px;
+	border: 1px solid transparent;
+	border-radius: 6px;
+}
+.back:hover,
+.stage:hover {
+	color: var(--ink);
+	background: var(--muted);
+}
+.stage:focus-visible {
+	outline-offset: -2px;
+}
 .stage[aria-pressed="true"] {
+	border-color: var(--control-border);
+	background: var(--muted);
 	color: var(--ink);
 	font-weight: 600;
 }
@@ -52,6 +74,18 @@
 	margin: 8px 8px 0 0;
 	vertical-align: middle;
 }
+.saved-review > a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 32px;
+	color: var(--ink);
+	text-decoration: underline;
+	text-decoration-color: var(--control-border);
+	text-underline-offset: 3px;
+}
+.saved-review > a:where(:hover) {
+	text-decoration-color: currentColor;
+}
 .saved-review summary svg {
 	vertical-align: middle;
 }
@@ -59,8 +93,27 @@
 .review-follow {
 	margin: 12px 0 8px;
 }
-.feed-details summary {
-	font-weight: 500;
+.review-checks {
+	border-block: 1px solid var(--edge);
+}
+.review-checks details + details {
+	border-top: 1px solid var(--edge);
+}
+.review-checks summary {
+	margin-block: 0;
+}
+.review-checks pre {
+	margin: 0 0 8px;
+}
+.review-follow {
+	border-inline-start: 2px solid var(--control-border);
+	padding-inline-start: 12px;
+}
+.review-follow p {
+	margin-top: 4px;
+}
+.feed-details + .feed-details {
+	margin-top: 0;
 }
 @media (min-width: 781px) {
 	.stageGrid {
@@ -68,6 +121,12 @@
 	}
 	.stageGrid .stage {
 		min-width: 64px;
+	}
+}
+@media (max-width: 780px) {
+	.stage,
+	.back {
+		min-height: 40px;
 	}
 }
 

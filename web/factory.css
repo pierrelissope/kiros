@@ -5,6 +5,11 @@
 	--edge: #e5e6e9;
 	--chrome: #f2f2f5;
 	--paper: #fff;
+	--control-border: #d7d8dd;
+	--muted: #f4f4f5;
+	--ring: #526787;
+	--danger: #a73232;
+	--control-shadow: 0 1px 2px rgb(22 24 30 / 6%);
 	--amber: #88580c;
 	--blue: #356496;
 	--green: #417157;
@@ -37,27 +42,24 @@ button {
 	background: transparent;
 	cursor: pointer;
 }
-dialog textarea,
-dialog input {
-	width: 100%;
-	padding: 8px 10px;
-	border: 1px solid var(--edge);
-	border-radius: 6px;
-}
-dialog textarea {
-	min-height: 85px;
-}
+
 details summary {
-	cursor: pointer;
+	width: fit-content;
+	max-width: 100%;
+	padding: 4px 6px;
+	margin: 4px 0;
+	border-radius: 5px;
+	color: var(--soft);
 	font-size: 12px;
-	margin: 7px 0;
+	cursor: pointer;
 }
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-summary:focus-visible,
-select:focus-visible {
-	outline: 2px solid #728cb5;
+details summary:hover,
+details[open] > summary {
+	background: var(--muted);
+	color: var(--ink);
+}
+:where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+	outline: 2px solid var(--ring);
 	outline-offset: 2px;
 }
 svg {
@@ -66,19 +68,14 @@ svg {
 	fill: currentColor;
 	flex: none;
 }
-button:hover {
-	background: #00000006;
-}
+
 h1,
 h2,
 h3,
 p {
 	margin: 0;
 }
-dialog h2 {
-	font-size: 18px;
-	margin-bottom: 12px;
-}
+
 .queueTitle b,
 .signal,
 :where(.detailHead) h1,
@@ -141,10 +138,17 @@ aside {
 	color: var(--soft);
 	font-variant-numeric: tabular-nums;
 }
-.nav.active {
+.nav:hover {
+	background: #e8e8ec;
+}
+.nav.active,
+.nav[aria-current="page"] {
 	background: #fff;
 	box-shadow: 0 0 0 1px #dedfe4;
 	font-weight: 550;
+}
+.nav:focus-visible {
+	outline-offset: -2px;
 }
 .nav svg {
 	color: #71747d;
@@ -190,12 +194,24 @@ aside {
 	font-size: 12px;
 }
 .work header #search {
+	min-height: 32px;
+	border: 1px solid var(--control-border);
+	border-radius: 6px;
+	padding: 3px 8px;
+	background: var(--paper);
 	margin-left: auto;
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	color: var(--soft);
 	font-size: 11px;
+}
+#menu {
+	display: none;
+}
+.work header #search:hover,
+#menu:hover {
+	background: var(--muted);
 }
 kbd,
 .id {
@@ -205,9 +221,6 @@ kbd {
 	background: #e8e8ec;
 	border-radius: 3px;
 	padding: 2px 4px;
-}
-#menu {
-	display: none;
 }
 main {
 	border: 1px solid #dcdde2;
@@ -248,57 +261,170 @@ h1 {
 	background: #f3f3f5;
 	border-radius: 4px;
 }
-.btn {
+
+.btn,
+.select > button[role="combobox"],
+.lookup,
+.field > :is(input:not([type="hidden"]), textarea) {
+	border: 1px solid var(--control-border);
+	border-radius: 7px;
+	background: var(--paper);
+	box-shadow: var(--control-shadow);
+}
+.btn,
+.select > button[role="combobox"] {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
-	padding: 6px 10px;
-	border: 1px solid #dedfe3;
-	border-radius: 6px;
-	background: white;
+	min-height: 34px;
+	gap: 7px;
+	padding: 6px 12px;
 	font-size: 12px;
-	min-height: 30px;
-	font-weight: 500;
+	font-weight: 550;
+	line-height: 1.4;
 }
-.head .btn {
+:where(.head) .btn {
 	margin-left: auto;
 }
-.primary {
-	color: white;
-	background: #2c2d32;
-	border-color: #2c2d32;
+.btn:where(:hover:not(:disabled)),
+.select > button[role="combobox"]:where(:hover) {
+	background: var(--muted);
 }
-.primary:hover {
-	background: #45464c;
+.btn:active:not(:disabled) {
+	box-shadow: none;
+}
+.btn.primary {
+	background: var(--ink);
+	border-color: var(--ink);
+	color: white;
+}
+.btn.primary:hover:not(:disabled) {
+	background: #34363c;
+}
+button:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+#ok[aria-busy="true"] {
+	cursor: progress;
+}
+#ok[aria-busy="true"]::before {
+	content: "";
+	width: 12px;
+	height: 12px;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+	#ok[aria-busy="true"]::before {
+		animation: spin 0.8s linear infinite;
+	}
+}
+@keyframes spin {
+	to {
+		transform: rotate(1turn);
+	}
 }
 .toolbar {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 8px;
 	padding-block: 13px;
 }
 .lookup {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	border: 1px solid var(--edge);
-	border-radius: 5px;
-	padding: 4px 8px;
+	gap: 7px;
+	min-height: 34px;
+	padding: 0 9px;
 	color: var(--soft);
 }
-.lookup input {
-	border: 0;
+.lookup input,
+.command-search input {
+	min-width: 0;
 	background: transparent;
+	border: 0;
+}
+.lookup input {
 	width: 168px;
+	padding: 5px 0;
 	font-size: 12px;
 }
-.toolbar select {
-	font-size: 12px;
+.lookup:focus-within {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+.lookup input:where(:focus),
+.command-search input:where(:focus) {
+	outline: none;
+}
+.select {
+	position: relative;
+	min-width: 0;
+	max-width: 100%;
+}
+.select > button[role="combobox"] {
+	justify-content: space-between;
+	width: 100%;
+	gap: 12px;
+	text-align: left;
+}
+.select > :where(button) span {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.select > :where(button) svg {
+	color: var(--soft);
+	width: 14px;
+	height: 14px;
+}
+.select > [data-popover] {
 	padding: 4px;
-	border: 1px solid var(--edge);
-	border-radius: 5px;
-	background: white;
+	border: 1px solid var(--control-border);
+	border-radius: 8px;
+	background: var(--paper);
+	box-shadow: 0 4px 12px rgb(22 24 30 / 10%);
+}
+.select [role="listbox"] {
+	max-height: min(13rem, 34dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.select [role="option"] {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 6px 9px;
+	min-height: 32px;
+	border-radius: 4px;
+	color: var(--ink);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+.select :where([role="option"]) > svg {
+	visibility: hidden;
+	width: 14px;
+	height: 14px;
+}
+.select :where([role="option"][aria-selected="true"]) > svg {
+	visibility: visible;
+}
+.select [data-popover][aria-hidden="true"],
+[role="option"][aria-hidden="true"] {
+	display: none;
+}
+.toolbar .select {
+	min-width: 8rem;
+}
+.toolbar .select > [data-popover] {
+	position: absolute;
+	z-index: 2;
+	inset: calc(100% + 4px) 0 auto;
 }
 .columns,
 .queueRow {
@@ -576,24 +702,33 @@ h1 {
 	margin-top: 10px;
 	flex-wrap: wrap;
 }
+
 .filters {
 	display: flex;
-	gap: 3px 8px;
+	gap: 4px;
 	flex-wrap: wrap;
 	margin-bottom: 10px;
 }
 .filter {
-	font-size: 11px;
-	padding: 2px 3px;
-	color: var(--soft);
-	display: flex;
+	display: inline-flex;
 	align-items: center;
-	gap: 4px;
-	border-radius: 3px;
+	gap: 5px;
+	padding: 3px 8px;
+	min-height: 26px;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	color: var(--soft);
+	font-size: 11px;
+}
+.filter:hover {
+	background: var(--muted);
+	color: var(--ink);
 }
 .filter[aria-pressed="true"] {
-	background: #eaeef0;
+	background: var(--muted);
+	border-color: var(--control-border);
 	color: var(--ink);
+	font-weight: 550;
 }
 .point {
 	width: 6px;
@@ -635,30 +770,233 @@ h1 {
 	padding: 15px 0;
 	border-bottom: 1px solid var(--edge);
 }
-dialog {
-	width: min(440px, 93vw);
-	border: 1px solid var(--edge);
-	border-radius: 10px;
-	padding: 20px;
+
+#factoryDialog {
+	width: min(28rem, calc(100% - 2rem));
+	max-width: none;
+	max-height: calc(100dvh - 2rem);
+	padding: 0;
+	border: 1px solid var(--control-border);
+	border-radius: 12px;
+	background: var(--paper);
+	color: var(--ink);
+	box-shadow: 0 16px 54px rgb(20 22 28 / 18%);
+	overflow: auto;
+	overscroll-behavior: contain;
 }
-dialog::backdrop {
-	background: #25293045;
+#factoryDialog::backdrop {
+	background: rgb(20 22 28 / 40%);
 }
-.btnRow,
-dialog footer {
+.dialog-panel {
+	display: grid;
+	gap: 20px;
+	min-width: 0;
+	padding: 24px;
+}
+.dialog-head h2 {
+	font-size: 19px;
+	font-weight: 600;
+	line-height: 1.3;
+	letter-spacing: -0.035em;
+}
+#description {
+	margin-top: 6px;
+	color: var(--soft);
+	line-height: 1.5;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+#fields,
+.field {
+	display: grid;
+	min-width: 0;
+}
+#fields {
+	gap: 15px;
+}
+.field {
+	gap: 6px;
+}
+.field > label,
+.choices legend {
+	font-size: 13px;
+	font-weight: 550;
+}
+.field > :is(input:not([type="hidden"]), textarea),
+.field .select > button {
+	min-height: 36px;
+	width: 100%;
+	font-size: 13px;
+	font-weight: 400;
+	padding: 7px 10px;
+}
+.field > textarea {
+	min-height: 84px;
+	resize: vertical;
+}
+.dialog .select > [data-popover] {
+	position: static;
+	margin-top: 5px;
+}
+.dialog footer {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 8px;
+}
+#factoryDialog [hidden] {
+	display: none;
+}
+.choices {
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	margin: 0;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 6px;
+}
+.choices legend {
+	padding: 0;
+	margin-bottom: 6px;
+}
+.choices label {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin-top: 12px;
+	gap: 9px;
+	min-height: 36px;
+	padding: 6px 10px;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	cursor: pointer;
 }
-dialog footer {
-	justify-content: flex-end;
+.choices label:hover,
+.choices label:has(:checked) {
+	background: var(--muted);
+	border-color: var(--control-border);
+}
+.choices input {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	margin: 0;
+	accent-color: var(--ink);
+}
+.field :is(input, textarea, button)[aria-invalid="true"],
+.choices[aria-invalid="true"] label {
+	border-color: var(--danger);
+}
+.field-error,
+#formError,
+#network {
+	color: var(--danger);
+	overflow-wrap: anywhere;
+}
+.field-error {
+	font-size: 12px;
+}
+#formError,
+#network {
+	background: #fff5f4;
+	border: 1px solid #efcdca;
+	border-radius: 6px;
+	padding: 8px 10px;
+}
+#network {
+	margin-bottom: 5px;
+}
+#factoryDialog[data-mode="search"] {
+	margin-block: clamp(16px, 16dvh, 8rem) auto;
+	max-height: 78dvh;
+	width: min(34rem, calc(100% - 2rem));
+}
+dialog[data-mode="search"] .dialog-panel {
+	padding: 0;
+	gap: 0;
+}
+dialog[data-mode="search"] .dialog-head {
+	position: absolute;
+	clip-path: inset(50%);
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+}
+.command-search {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 16px;
+	border-bottom: 1px solid var(--edge);
+	color: var(--soft);
+}
+.command-search:has(input:focus-visible) {
+	border-bottom-color: var(--ring);
+	box-shadow: inset 0 -1px var(--ring);
+}
+.command-search input {
+	width: 100%;
+	min-height: 48px;
+	font-size: 14px;
+	color: var(--ink);
+}
+.searchHits {
+	padding: 5px;
+	max-height: min(22rem, 50dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 .hit {
 	display: block;
-	text-align: left;
-	width: 100%;
-	padding: 8px;
+	padding: 8px 10px;
+	border-radius: 5px;
+	font-size: 13px;
+}
+.hit small {
+	display: block;
+	color: var(--soft);
+	font-size: 11px;
+}
+.select [role="option"]:hover,
+.hit:hover {
+	background: #f9f9fa;
+}
+.select [role="option"]:is(.active, :focus-visible),
+.hit:is(.active, :focus-visible, [aria-selected="true"]) {
+	background: var(--muted);
+	color: var(--ink);
+}
+.command-close {
+	display: grid;
+	place-items: center;
+	min-width: 32px;
+	min-height: 32px;
+	padding: 0;
+	border-radius: 5px;
+}
+.command-close:hover {
+	background: var(--muted);
+}
+.search-empty {
+	padding: 22px 12px;
+	text-align: center;
+	color: var(--soft);
+}
+.searchHits:has(.hit:not([aria-hidden="true"])) + .search-empty,
+.searchHits:not(:has(.hit:not([aria-hidden="true"]))) {
+	display: none;
+}
+#message:not(:empty) {
+	position: fixed;
+	inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto;
+	z-index: 5;
+	max-width: min(25rem, calc(100vw - 32px));
+	padding: 11px 15px;
+	border: 1px solid var(--control-border);
+	border-radius: 8px;
+	background: var(--paper);
+	color: var(--ink);
+	box-shadow: 0 4px 18px rgb(22 24 30 / 12%);
+	overflow-wrap: anywhere;
 }
 .sr {
 	position: absolute;
@@ -711,6 +1049,9 @@ pre {
 		height: 43px;
 	}
 	#menu {
+		width: 36px;
+		height: 36px;
+		border-radius: 6px;
 		display: grid;
 		place-items: center;
 	}
@@ -793,10 +1134,7 @@ a {
 	color: inherit;
 	text-decoration: none;
 }
-a:focus-visible {
-	outline: 2px solid #728cb5;
-	outline-offset: 2px;
-}
+
 .skip {
 	position: absolute;
 	left: 8px;
@@ -848,86 +1186,7 @@ a:focus-visible {
 .bars i {
 	min-width: 1px;
 }
-.btn[disabled],
-button[disabled] {
-	opacity: 0.55;
-	cursor: wait;
-}
-.fields label,
-.field {
-	display: block;
-	font-size: 12px;
-	font-weight: 550;
-}
-.field {
-	margin: 12px 0;
-}
-.field textarea,
-.field input,
-.field select {
-	font-weight: 400;
-	display: block;
-	margin: 4px 0;
-	width: 100%;
-}
-.field select {
-	padding: 7px;
-	background: white;
-	border: 1px solid var(--edge);
-	border-radius: 5px;
-}
-.description {
-	white-space: pre-line;
-	color: var(--soft);
-	font-size: 13px;
-}
-#formError,
-#network {
-	color: #7a2f21;
-	background: #fbefeb;
-	padding: 10px 12px;
-	border-radius: 4px;
-	overflow-wrap: anywhere;
-}
-#network {
-	margin-bottom: 5px;
-}
-.quiet {
-	color: var(--soft);
-}
-#message:not(:empty) {
-	position: fixed;
-	bottom: 15px;
-	left: 50%;
-	transform: translateX(-50%);
-	z-index: 4;
-	border: 1px solid var(--edge);
-	background: #262a2e;
-	color: white;
-	font-size: 12px;
-	padding: 8px 14px;
-	border-radius: 7px;
-	max-width: 90vw;
-}
-.searchHits {
-	max-height: 50vh;
-	overflow: auto;
-}
-.hit {
-	display: block;
-	font-size: 13px;
-	padding: 8px;
-	border-bottom: 1px solid var(--edge);
-}
-.nav:hover,
-.queueRow:hover,
-.hit:hover {
-	background: #00000006;
-}
-.hit small {
-	display: block;
-	color: var(--soft);
-}
+
 #view:focus {
 	outline: none;
 }
@@ -940,10 +1199,7 @@ button[disabled] {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-dialog {
-	max-height: 90svh;
-	overflow: auto;
-}
+
 #nav {
 	min-height: 0;
 	overflow: auto;
@@ -978,26 +1234,31 @@ aside {
 	font-style: normal;
 	font-display: swap;
 }
-.choices {
-	border: 0;
-	padding: 0;
-	margin: 16px 0 0;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px 12px;
-}
-.choices legend {
-	font-weight: 550;
-	font-size: 12px;
-	padding: 0;
-	margin-bottom: 7px;
-}
-.choices label {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-}
-.choices input {
-	width: auto;
-	margin: 0;
+
+@media (max-width: 600px) {
+	.dialog-panel {
+		padding: 18px;
+		gap: 16px;
+	}
+	.field > :is(input:not([type="hidden"]), textarea),
+	.command-search input,
+	.lookup input {
+		font-size: 16px;
+	}
+	.filter {
+		min-height: 32px;
+	}
+	.dialog footer > .btn,
+	.choices label,
+	.select [role="option"],
+	.select > button[role="combobox"] {
+		min-height: 40px;
+	}
+	.toolbar .lookup {
+		flex: 1 1 10rem;
+		min-width: 0;
+	}
+	.toolbar .lookup input {
+		width: 100%;
+	}
 }
