@@ -1,0 +1,153 @@
+import { basename } from "node:path";
+import app from "../web/app.js" with { type: "text" };
+import factoryCss from "../web/factory.css" with { type: "text" };
+import interLicense from "../web/Inter-LICENSE.txt" with { type: "text" };
+import icons from "../web/icons.svg" with { type: "text" };
+import inboxCss from "../web/inbox.css" with { type: "text" };
+import inbox from "../web/inbox.js" with { type: "text" };
+import html from "../web/index.html" with { type: "text" };
+import interFont from "../web/inter.woff2" with { type: "file" };
+import objectiveCss from "../web/objective.css" with { type: "text" };
+import objective from "../web/objective.js" with { type: "text" };
+import ui from "../web/ui.js" with { type: "text" };
+import type { Request as ApiRequest, Kiros } from "./core";
+import type { Review } from "./review";
+import { runApi } from "./server";
+import { renderWebReview } from "./web-review";
+
+const assets = new Map<string, [string, string | Blob]>([
+	["/", ["text/html; charset=utf-8", String(html)]],
+	["/app.js", ["text/javascript", app]],
+	["/ui.js", ["text/javascript", ui]],
+	["/objective.js", ["text/javascript", objective]],
+	["/inbox.js", ["text/javascript", inbox]],
+	["/factory.css", ["text/css", factoryCss]],
+	["/objective.css", ["text/css", objectiveCss]],
+	["/inbox.css", ["text/css", inboxCss]],
+	["/icons.svg", ["image/svg+xml", icons]],
+	["/inter.woff2", ["font/woff2", Bun.file(interFont)]],
+	["/Inter-LICENSE.txt", ["text/plain", interLicense]],
+]);
+
+const parameters = new Map<string, string[]>([
+	["web.overview", []],
+	["objective.get", ["id"]],
+	["objective.add", ["id", "intent", "deliverables"]],
+	["objective.run", ["id", "runtime"]],
+	["objective.context", ["id", "text"]],
+	["objective.followUp", ["id", "review", "text"]],
+	["result.get", ["id", "number"]],
+	["inbox.resolve", ["ref", "revision", "answer", "outcome", "commit"]],
+	["decision.renew", ["ref", "revision", "expiresAt"]],
+]);
+
+const headers = {
+	"Cache-Control": "no-store",
+	"Content-Security-Policy":
+		"default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+	"Referrer-Policy": "no-referrer",
+	"X-Content-Type-Options": "nosniff",
+	"Cross-Origin-Resource-Policy": "same-origin",
+};
+
+function errorResponse(message: string, status: number) {
+	return Response.json({ error: message }, { status, headers });
+}
+
+export function webPort(args: string[]) {
+	if (!args.length) return 0;
+	if (
+		args.length !== 2 ||
+		args[0] !== "--port" ||
+		!/^\d+$/.test(args[1]) ||
+		Number(args[1]) > 65535
+	)
+		throw Error("Usage: kiros web [--port PORT] (0–65535)");
+	return Number(args[1]);
+}
+
+export function serveWeb(core: Kiros, port = 0) {
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port,
+		development: false,
+		maxRequestBodySize: 1024 * 1024,
+		async fetch(request, server) {
+			if (request.headers.get("host") !== server.url.host)
+				return errorResponse("Unknown host.", 403);
+			const path = new URL(request.url).pathname;
+			if (path !== "/api") {
+				const asset = assets.get(path);
+				if (!asset || request.method !== "GET")
+					return errorResponse("Not found.", 404);
+				return new Response(asset[1], {
+					headers: { ...headers, "Content-Type": asset[0] },
+				});
+			}
+			if (request.method !== "POST") return errorResponse("Use POST.", 405);
+			const site = request.headers.get("sec-fetch-site");
+			if (
+				request.headers.get("origin") !== server.url.origin ||
+				(site && site !== "same-origin")
+			)
+				return errorResponse("Only same-origin requests are accepted.", 403);
+			if (
+				request.headers
+					.get("content-type")
+					?.split(";")[0]
+					.trim()
+					.toLowerCase() !== "application/json"
+			)
+				return errorResponse("Send application/json.", 415);
+
+			try {
+				const { method, params = {} } = (await request.json()) as ApiRequest;
+				const allowed = parameters.get(method);
+				if (
+					!allowed ||
+					!params ||
+					typeof params !== "object" ||
+					Array.isArray(params) ||
+					Object.keys(params).some((key) => !allowed.includes(key))
+				)
+					return errorResponse("Unsupported factory request.", 400);
+
+				if (method === "web.overview") {
+					const objectives = core.call({
+						method: "objective.list",
+						params: { includeSteps: true },
+					});
+					const { items } = core.call({ method: "inbox.list" }) as {
+						items: unknown[];
+					};
+					return Response.json(
+						{ project: basename(core.root), objectives, items },
+						{ headers },
+					);
+				}
+				if (
+					method === "objective.run" ||
+					method === "objective.followUp" ||
+					method === "inbox.resolve"
+				) {
+					server.timeout(request, 0);
+					const json = await runApi(core.root, { method, params });
+					return new Response(json, {
+						headers: { ...headers, "Content-Type": "application/json" },
+					});
+				}
+				const data = core.call({ method, params });
+				return Response.json(
+					method === "result.get" ? renderWebReview(data as Review) : data,
+					{ headers },
+				);
+			} catch (error) {
+				return errorResponse(
+					error instanceof Error ? error.message : String(error),
+					400,
+				);
+			}
+		},
+	});
+	return { server, address: server.url.href };
+}

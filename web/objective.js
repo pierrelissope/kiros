@@ -1,0 +1,235 @@
+import { inboxItem } from "./inbox.js";
+import { esc, icon } from "./ui.js";
+
+const stepStates = {
+	done: ["Done", "check-circle"],
+	running: ["Running", "circle-notch"],
+	blocked: ["Blocked", "circle-half"],
+	waiting: ["Waiting", "clock-counter-clockwise"],
+	ready: ["Ready", "circle-dashed"],
+};
+
+const phases = {
+	queued: "Queued",
+	active: "Running",
+	executing: "Running",
+	framing: "Planning",
+	routing: "Routing",
+	waiting: "Waiting",
+	ready: "Ready for review",
+	needs_attention: "Verification failed",
+};
+
+const kinds = {
+	patch: "Patch",
+	pr: "Pull request",
+	report: "Report",
+	artifact: "Artifact",
+};
+const labels = {
+	context: "Context",
+	comment: "Note",
+	friction: "Reported friction",
+};
+
+function detailHeader(objective) {
+	const pendingDecision = objective.inbox.some(
+		(entry) => entry.kind === "decision" && entry.answer === null,
+	);
+	const phase = pendingDecision
+		? "Needs decision"
+		: (phases[objective.phase] ?? objective.phase);
+	const owner = objective.owner;
+	const runtime = { codex: "Codex", claude: "Claude" }[owner?.runtime];
+	const canLaunch =
+		!owner?.address &&
+		objective.gate.open &&
+		["active", "queued"].includes(objective.status);
+	return `<div class="detailHead">
+		<button class="back" data-action="queue">${icon("arrow-left")}Work queue</button>
+		<div class="topline"><span class="id">${esc(objective.id)}</span><span class="signal${pendingDecision ? " tone-decision" : ""}">${esc(phase)}</span></div>
+		<h1>${esc(objective.title)}</h1>
+		${objective.intent !== objective.title ? `<p class="objective-intent">${esc(objective.intent)}</p>` : ""}
+		<div class="facts">${icon("terminal")}${esc(runtime ?? "No agent assigned")}
+			${objective.deliverables.length ? `<i></i>${icon("file-text")}${objective.deliverables.map((kind) => esc(kinds[kind] ?? kind)).join(" · ")}` : ""}
+			${canLaunch ? '<button class="btn" data-action="run">Launch agent</button>' : ""}
+		</div>
+	</div>`;
+}
+
+function pipeline(steps, selected) {
+	const done = steps.filter((s) => s.state === "done").length;
+	const buttons = steps.map((s) => {
+		const label = `${s.title} · ${stepStates[s.state][0]}`;
+		return `<button class="stage" data-action="step" data-id="${esc(s.id)}" aria-label="${esc(label)}" aria-pressed="${s.id === selected}" title="${esc(label)}">
+			<i class="seg ${s.state}"></i><span>${esc(s.title)}</span>
+		</button>`;
+	});
+	return `<section class="pipeline"><div class="asideTitle"><h2>Pipeline</h2>
+		${steps.length ? `<small>${done} of ${steps.length} ${steps.length === 1 ? "step" : "steps"} complete</small>` : ""}</div>
+		<div class="stageGrid">${buttons.join("") || '<p class="fine">Waiting for a plan.</p>'}</div>
+	</section>`;
+}
+
+function stepInspector(objective, steps, filter, selected) {
+	const names = new Map(steps.map((s) => [s.id, s.title]));
+	const questions = new Map(
+		objective.inbox.map((item) => [item.ref, item.text]),
+	);
+	const counts = Object.entries(stepStates).map(([state, [label]]) => {
+		const count = steps.filter((s) => s.state === state).length;
+		if (!count) return "";
+		return `<button class="filter" data-action="filter" data-id="${state}" aria-pressed="${state === filter}"><i class="point ${state}"></i>${count} ${label.toLowerCase()}</button>`;
+	});
+	const visible = steps.filter(
+		(s) => !stepStates[filter] || s.state === filter,
+	);
+	const rows = visible.map((s) => {
+		const [label, symbol] = stepStates[s.state];
+		const prerequisites = s.waitingFor
+			.map((id) => esc(names.get(id) ?? id))
+			.join(", ");
+		return `<div class="step ${s.id === selected ? "sel" : ""}" id="step-${esc(s.id)}" tabindex="-1">
+			${icon(symbol, `tone-${s.state}`)}
+			<div class="step-body">${esc(s.title)}
+				${s.evidence ? `<p>${esc(s.evidence)}</p>` : ""}
+				${prerequisites ? `<p>Waiting for · ${prerequisites}</p>` : ""}
+				${s.decisions.map((ref) => `<p>Decision · ${esc(questions.get(ref) ?? ref)}</p>`).join("")}
+			</div>
+			<span class="status tone-${s.state}">${label}</span>
+		</div>`;
+	});
+	return `<section class="inspector"><div class="asideTitle"><h2>Steps</h2><small>${steps.length} total</small></div>
+		<div class="filters">${counts.join("")}</div>${rows.join("") || '<p class="fine">No steps to display.</p>'}
+	</section>`;
+}
+
+function checkResults(checks) {
+	if (!checks.length)
+		return '<p class="fine">No checks were configured for this review.</p>';
+	return `<div class="review-checks">${checks
+		.map(
+			(check) => `<details>
+		<summary>${icon(check.passed ? "check-circle" : "x", check.passed ? "tone-done" : "tone-blocked")} ${check.passed ? "Passed" : "Failed"} · <code>${esc(check.command)}</code></summary>
+		<pre>${esc(check.output || "No output.")}</pre>
+	</details>`,
+		)
+		.join("")}</div>`;
+}
+
+function patchView(review) {
+	if (!review.patch) return '<p class="fine">No files changed.</p>';
+	// Large diffs stay available intact as a file, without adding them all to the DOM on refresh.
+	const limit = 16000;
+	const binary = review.patchEncoding === "base64";
+	const preview = binary
+		? '<p class="fine">This patch contains binary data.</p>'
+		: `<pre>${esc(review.patch.slice(0, limit))}</pre>${review.patch.length > limit ? '<p class="fine">Preview limited to the first 16,000 characters.</p>' : ""}`;
+	return `<details><summary>Read patch</summary>${preview}</details>
+		<button class="btn" data-action="patch">${icon("file-text")}Download patch</button>`;
+}
+
+export function downloadPatch(objective, review) {
+	if (!review?.patch) return;
+	const contents =
+		review.patchEncoding === "base64"
+			? Uint8Array.from(atob(review.patch), (char) => char.charCodeAt(0))
+			: review.patch;
+	const url = URL.createObjectURL(
+		new Blob([contents], { type: "application/octet-stream" }),
+	);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = `${objective.id.replace(/[^\w.-]/g, "_")}-${review.number}.patch`;
+	link.click();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function savedReview(objective, review) {
+	if (!review) return "";
+	const latest = objective.results.at(-1)?.number;
+	const versions =
+		objective.results.length > 1
+			? objective.results
+					.map(
+						(result) =>
+							`<button class="filter" data-action="review" data-id="${result.number}" aria-pressed="${result.number === review.number}">Review ${result.number}</button>`,
+					)
+					.join("")
+			: "";
+	const followUp = objective.followUp;
+	let next = "";
+	if (followUp?.review === review.number) {
+		const delivery = {
+			sent: "Sent",
+			pending: "Pending delivery",
+			unconfirmed: "Delivery unconfirmed",
+		}[followUp.dispatch];
+		next = `<div class="review-follow"><b>Follow-up requested</b><p>${esc(followUp.text)}</p><p class="fine">${esc(delivery)}</p>
+			${followUp.dispatch === "pending" && !followUp.answer && !followUp.playbook ? '<button class="btn" data-action="follow" data-retry="true">Retry delivery</button>' : ""}
+			${followUp.answer ? `<button class="btn" data-action="review" data-id="${followUp.answer}">Read review ${followUp.answer}</button>` : ""}
+		</div>`;
+	} else if (latest === review.number) {
+		next =
+			'<button class="btn" data-action="follow">Request follow-up</button>';
+	}
+	const url =
+		review.url && /^https?:\/\//i.test(review.url)
+			? `<a href="${esc(review.url)}" target="_blank" rel="noopener noreferrer">Open pull request</a>`
+			: "";
+	const artifacts = review.deliverables.map((item) =>
+		item.body
+			? `<details><summary>${esc(item.title ?? kinds[item.kind] ?? item.kind)}</summary><div class="review-text">${item.bodyHtml ?? esc(item.body)}</div></details>`
+			: "",
+	);
+	return `<section class="saved-review"><div class="asideTitle"><h2>Review ${review.number}</h2><small>Commit <code>${esc(review.head.slice(0, 9))}</code></small></div>
+		${versions ? `<div class="filters" aria-label="Review versions">${versions}</div>` : ""}
+		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
+		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
+		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
+		<div class="review-text">${review.reviewHtml ?? esc(review.review)}</div>${artifacts.join("")}
+		${checkResults(review.checks)}${patchView(review)}${url}${next}
+	</section>`;
+}
+
+function executionFeed(objective, review) {
+	// Kiros orders notes within their own stream. Decisions and signals have separate histories.
+	const notes = objective.notes.map(
+		(note) =>
+			`<div class="evt"><b>${esc(labels[note.kind] ?? note.kind)}</b><p>${esc(note.text)}</p></div>`,
+	);
+	const pending = objective.inbox.filter((entry) => entry.answer === null);
+	const decisions = objective.inbox.filter(
+		(entry) => entry.kind === "decision" && entry.answer !== null,
+	);
+	const signals = objective.signals.map(
+		(signal) =>
+			`<div class="evt"><b>${esc(signal.name)}</b><p>${esc(signal.evidence)}</p></div>`,
+	);
+	const workers = objective.workers.map(
+		(w) =>
+			`<p><b>${esc(w.name)}</b> · ${esc(w.provider)} · <code>${esc(w.address)}</code></p>`,
+	);
+	const owner = objective.owner;
+	const reasons = objective.gate.reasons.filter(
+		(reason) =>
+			!pending.some((item) => reason === `Decision pending: ${item.ref}`),
+	);
+	return `<section class="feed"><div class="asideTitle"><h2>Execution log</h2></div>
+		${pending.map((entry) => inboxItem(entry, objective, false)).join("")}
+		${reasons.length ? `<section class="proof"><strong>Objective prerequisites</strong>${reasons.map((reason) => `<p>${esc(reason)}</p>`).join("")}</section>` : ""}
+		${savedReview(objective, review)}
+		${notes.join("")}
+		${!notes.length && !pending.length && !review && !signals.length && !decisions.length ? '<p class="fine">No notes yet.</p>' : ""}
+		<button class="btn note" data-action="context">${icon("plus")}Add context</button>
+		${decisions.length ? `<details class="feed-details"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${esc(d.answer)}</p></div>`).join("")}</details>` : ""}
+		${signals.length ? `<details class="feed-details"><summary>Signals · ${signals.length}</summary>${signals.join("")}</details>` : ""}
+		${owner || workers.length ? `<details class="feed-details"><summary>Agent sessions</summary>${owner ? `<p>${esc(owner.runtime)} · ${esc(owner.address ?? "Awaiting terminal address")}</p>` : ""}${workers.join("")}</details>` : ""}
+	</section>`;
+}
+
+export function objectiveView(objective, { filter, step, review }) {
+	const steps = objective.plan?.steps ?? [];
+	return `${detailHeader(objective)}${pipeline(steps, step)}
+		<div class="split">${executionFeed(objective, review)}${stepInspector(objective, steps, filter, step)}</div>`;
+}

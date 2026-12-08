@@ -52,7 +52,7 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 	try {
 		mkdirSync(upstream);
 		const source = resolve(import.meta.dir, "..");
-		for (const f of ["install.sh", "src", "skills"])
+		for (const f of ["install.sh", "src", "skills", "web"])
 			cpSync(join(source, f), join(upstream, f), { recursive: true });
 		git("init", "-q", "-b", "main");
 		git(

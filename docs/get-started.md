@@ -40,6 +40,14 @@ If Git already tracks the directory, run `git rm -r --cached -- .kiros` and comm
 
 Use `kiros --help` to see the available terminal commands.
 
+## Open the factory
+
+Run `kiros web` from the project and open the displayed address on the same machine. For a stable bookmark use `kiros web --port 8080`. Keep that terminal open while using the client. Ctrl+C stops the web server. The project keeps its objectives and reviews.
+
+Choose **New objective** to describe the outcome and select any required deliverables. Open the queued objective and choose **Launch agent** to start a Codex or Claude session through Herdr. The pipeline and step list show the plan as the owner updates it. Filter the list by state to inspect work in parallel, outstanding decisions and prerequisites.
+
+**Inbox** collects decisions, notices and proposed practices for this project. A reply is recorded in Kiros with its revision and the client displays the notification outcome. Return to the objective for its updated plan. For delivered work, open a review version to read its report, expand a check, download its patch or request a follow-up. Visible pages refresh as other clients update the project.
+
 ## Get your first result
 
 > Use Kiros to find how this project runs its tests. Give me a report with the command and where it is defined.

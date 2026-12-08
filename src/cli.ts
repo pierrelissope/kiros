@@ -16,6 +16,7 @@ import type { Practices } from "./project";
 import { markdown, type Review } from "./review";
 import { serve } from "./server";
 import { checkForAutomaticUpdate, update } from "./update";
+import { serveWeb, webPort } from "./web";
 
 const help = `Kiros · a local software factory
 
@@ -51,6 +52,7 @@ const help = `Kiros · a local software factory
   kiros publish ID              Open or update the requested GitHub draft PR
   kiros api                     Read one JSON request from stdin
   kiros serve                   Serve the same API on a local Unix socket
+  kiros web [--port PORT]       Open a local HTTP server for the factory web client
   kiros install-skills          Enable the Kiros skills for Codex and Claude Code`;
 
 function installSkills() {
@@ -249,9 +251,11 @@ async function main() {
 			await setup(core);
 			return;
 		}
-		if (cmd === "serve") {
-			const { server, unix } = serve(core);
-			console.log(unix);
+		if (cmd === "serve" || cmd === "web") {
+			const listener =
+				cmd === "web" ? serveWeb(core, webPort(args)) : serve(core);
+			const { server } = listener;
+			console.log("address" in listener ? listener.address : listener.unix);
 			await new Promise<void>((resolve) => {
 				const stop = () => {
 					server.stop(true);
