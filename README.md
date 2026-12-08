@@ -4,6 +4,8 @@
 
 Kiros is an open-source core for teams that build software with coding agents. Give an agent an objective. Kiros records it, prepares a separate Git checkout and keeps the result for review. Launch a Claude or Codex owner in that checkout. It chooses the playbook for the task and can delegate to its own helpers.
 
+Kiros includes the [pstack skills and playbooks](skills/pstack). Run `kiros playbook` to browse the workflows, or `kiros skill poteto-mode` to locate the router in any runtime that can read local files.
+
 [Get started](docs/get-started.md) · [Factory CLI](docs/cli.md) · [How it works](docs/how-it-works.md)
 
 To launch Claude or Codex in a persistent terminal, install Herdr Core (`hc`) and sign in to your chosen agent CLI. An existing agent can use the checkout, queue, plans, inbox and reviews without Herdr. [Herdr Core installation](https://herdr.dev/core/)
