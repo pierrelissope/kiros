@@ -48,6 +48,7 @@ const help = `Kiros · a local software factory
   kiros improvements             Show recurrence before and after adoption
   kiros finish ID FILE [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save Markdown
   kiros review ID [REVIEW]               Read the review artifact or report
+  kiros complete ID REVIEW      Accept the verified review and mark the objective done
   kiros patch ID                Write the verified patch to stdout
   kiros publish ID              Open or update the requested GitHub draft PR
   kiros api                     Read one JSON request from stdin
@@ -423,6 +424,13 @@ async function main() {
 				break;
 			case "run":
 				request = { method: "objective.run", params: { id, runtime: args[1] } };
+				break;
+			case "complete":
+				if (args.length !== 2) throw Error("Usage: kiros complete ID REVIEW");
+				request = {
+					method: "objective.complete",
+					params: { id, review: Number(args[1]) },
+				};
 				break;
 			case "follow-up":
 				if (args.length !== 3)

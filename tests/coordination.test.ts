@@ -143,6 +143,99 @@ test("dependencies admit the verified revision, survive retries and freeze the s
 	}
 });
 
+test("accepting the latest verified review closes work and preserves ready and integrated prerequisites", () => {
+	const f = fixture();
+	try {
+		const { api, root } = f.repo("accept");
+		const id = "contract";
+		api("objective.add", { id, intent: "Document the contract" });
+		const { workspace } = api("objective.start", { id }) as {
+			workspace: string;
+		};
+		const failed = api("objective.finish", {
+			id,
+			body: "First review",
+			checks: ["false"],
+		}) as { number: number };
+		expect(() =>
+			api("objective.complete", { id, review: failed.number }),
+		).toThrow();
+		git(workspace, "commit", "--allow-empty", "-qm", "Contract v1");
+		const first = api("objective.finish", { id, body: "Verified v1" }) as {
+			number: number;
+		};
+		git(workspace, "commit", "--allow-empty", "-qm", "Contract v2");
+		expect(() =>
+			api("objective.complete", { id, review: first.number }),
+		).toThrow();
+		const latest = api("objective.finish", { id, body: "Verified v2" }) as {
+			number: number;
+		};
+		for (const params of [
+			{ id },
+			{ review: latest.number },
+			{ id, review: first.number },
+		]) {
+			expect(() => api("objective.complete", params)).toThrow();
+		}
+		expect(api("objective.get", { id })).toMatchObject({ status: "ready" });
+		const accept = { id, review: latest.number };
+		const cli = Bun.$.escape(resolve(import.meta.dir, "../src/cli.ts"));
+		expect(() =>
+			api("objective.finish", {
+				id,
+				body: "Review still being verified when the operator accepts",
+				checks: [`bun ${cli} complete contract ${latest.number}`],
+			}),
+		).toThrow("follow-up");
+		expect(api("objective.get", { id })).toMatchObject({ phase: "done" });
+		expect(api("objective.complete", accept)).toMatchObject({
+			status: "done",
+			phase: "done",
+		});
+		const reopenedClient = f.connect(root);
+		const accepted = reopenedClient("objective.get", { id });
+		expect(reopenedClient("objective.complete", accept)).toEqual(accepted);
+		expect(api("objective.list")).toContainEqual(
+			expect.objectContaining({ id, phase: "done" }),
+		);
+		expect(() =>
+			api("objective.plan", {
+				id,
+				playbook: "feature",
+				steps: [{ id: "extra", title: "Work" }],
+			}),
+		).toThrow();
+		expect(() =>
+			api("objective.finish", { id, body: "Another review" }),
+		).toThrow();
+		expect(api("result.get", { id })).toMatchObject({
+			number: latest.number,
+			review: "Verified v2",
+		});
+		expect(
+			api("objective.add", {
+				id: "consumer",
+				intent: "Read the contract",
+				waitsFor: [id],
+			}),
+		).toMatchObject({ gate: { open: true } });
+		expect(
+			api("objective.add", {
+				id: "release",
+				intent: "Release the contract",
+				waitsFor: [{ id, when: "integrated" }],
+			}),
+		).toMatchObject({ gate: { open: false } });
+		git(root, "merge", "--ff-only", git(workspace, "rev-parse", "HEAD").trim());
+		expect(api("objective.gate", { id: "release" })).toMatchObject({
+			open: true,
+		});
+	} finally {
+		f.close();
+	}
+}, 15000);
+
 test("inbox spans repositories, answers and context reach workers, private and shared adoption stay separate", () => {
 	const f = fixture();
 	try {
@@ -972,6 +1065,9 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		api("step.start", { id, step: "test" });
 		api("step.done", { id, step: "test", evidence: "checked A" });
 		const first = api("objective.finish", { id, body: "V1" });
+		expect(
+			api("objective.complete", { id, review: first.number }),
+		).toMatchObject({ phase: "done" });
 		const follow = {
 			id,
 			review: first.number,
@@ -982,6 +1078,9 @@ test("each review follow-up explicitly reroutes before work, including same-play
 			api("objective.followUp", { ...follow, review: first.number + 1 }),
 		).toThrow("latest");
 		expect(api("objective.followUp", follow).dispatch).toBe("sent");
+		expect(() =>
+			api("objective.complete", { id, review: first.number }),
+		).toThrow();
 		api("objective.followUp", follow);
 		expect(terminals()[0].messages).toHaveLength(1);
 		expect(terminals()[0].messages[0]).toStartWith("/poteto-mode ");

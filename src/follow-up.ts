@@ -20,14 +20,19 @@ export function currentFollowUp(db: Database, id: string) {
 		.get(id);
 }
 
+export function reviewNumber(review: unknown) {
+	if (typeof review !== "number" || !Number.isSafeInteger(review) || review < 1)
+		throw Error("Specify the saved review number.");
+	return review;
+}
+
 export function requestFollowUp(
 	db: Database,
 	id: string,
-	review: unknown,
+	number: unknown,
 	message: unknown,
 ) {
-	if (typeof review !== "number" || !Number.isSafeInteger(review) || review < 1)
-		throw Error("Specify the saved review number.");
+	const review = reviewNumber(number);
 	const text = required(message, "follow-up request");
 	return db
 		.transaction(() => {

@@ -16,7 +16,12 @@ import {
 	setDependencies,
 	waitsFor,
 } from "./dependencies";
-import { currentFollowUp, requestFollowUp, requireRoute } from "./follow-up";
+import {
+	currentFollowUp,
+	requestFollowUp,
+	requireRoute,
+	reviewNumber,
+} from "./follow-up";
 import { publish } from "./github";
 import {
 	objectiveEntries,
@@ -149,6 +154,14 @@ export class Kiros {
 		if (!row) throw Error("Unknown objective.");
 		return row;
 	}
+	private openObjective(id: unknown) {
+		const row = this.objective(id);
+		if (row.status === "done")
+			throw Error(
+				"Objective is done. Request a follow-up on its latest review to reopen it.",
+			);
+		return row;
+	}
 	private gate(
 		row: Objective,
 		base?: string,
@@ -214,7 +227,7 @@ export class Kiros {
 	private deliveries(row: Objective, plan: ReturnType<typeof readPlan>) {
 		const requested = plan?.requestedDeliverables ?? this.requested(row);
 		let kinds = plan?.deliverables ?? requested;
-		if (row.status === "ready" || row.status === "needs_attention") {
+		if (["ready", "needs_attention", "done"].includes(row.status)) {
 			const items = this.db
 				.query<
 					{ kind: Kind },
@@ -306,7 +319,7 @@ export class Kiros {
 		// Persist the intended base before creating a worktree so a retry can recover it.
 		this.db
 			.transaction(() => {
-				const row = this.objective(id);
+				const row = this.openObjective(id);
 				if (row.base) {
 					this.checkGate(row);
 					return;
@@ -348,7 +361,7 @@ export class Kiros {
 			.immediate();
 		return this.db
 			.transaction(() => {
-				const row = this.objective(id);
+				const row = this.openObjective(id);
 				this.checkGate(row);
 				if (row.workspace) {
 					if (!existsSync(row.workspace))
@@ -376,7 +389,7 @@ export class Kiros {
 		items: unknown,
 		extra: unknown = [],
 	) {
-		const row = this.objective(id);
+		const row = this.openObjective(id);
 		if (!row.workspace || !row.base || !row.practices)
 			throw Error("Start this objective first.");
 		this.checkDelivery(row);
@@ -418,7 +431,7 @@ export class Kiros {
 		};
 		return this.db
 			.transaction(() => {
-				this.checkDelivery(row);
+				this.checkDelivery(this.openObjective(id));
 				if (currentFollowUp(this.db, row.id)?.review !== followUp?.review)
 					throw Error("Follow-up changed during verification.");
 				enforce();
@@ -453,6 +466,47 @@ export class Kiros {
 						.query("UPDATE follow_ups SET answer=? WHERE review=?")
 						.run(saved.lastInsertRowid, followUp.review);
 				return { number: Number(saved.lastInsertRowid), ...result };
+			})
+			.immediate();
+	}
+	private complete(id: unknown, review: number) {
+		return this.db
+			.transaction(() => {
+				const row = this.objective(id);
+				const latest = this.db
+					.query<{ number: number; head: string }, [string]>(
+						"SELECT number,json_extract(data,'$.head') AS head FROM results WHERE objective=? ORDER BY number DESC LIMIT 1",
+					)
+					.get(row.id);
+				if (latest?.number !== review)
+					throw Error("Accept the latest saved review for this objective.");
+				if (row.status === "done") return this.view(row);
+				if (row.status !== "ready")
+					throw Error(
+						"Only an objective in review with passing checks can be completed.",
+					);
+				this.checkDelivery(row);
+				if (decisions(this.db, row.id).length)
+					throw Error(
+						"Resolve pending decisions before accepting this review.",
+					);
+				if (
+					!row.workspace ||
+					!existsSync(row.workspace) ||
+					git(row.workspace, "rev-parse", "HEAD").trim() !== latest.head
+				)
+					throw Error(
+						"The verified checkout is unavailable or has changed since this review.",
+					);
+				this.db
+					.query("UPDATE objectives SET status='done' WHERE id=?")
+					.run(row.id);
+				this.db
+					.query(
+						"INSERT INTO notes(objective,kind,text) VALUES(?,'completion',?)",
+					)
+					.run(row.id, `Accepted review ${latest.number}.`);
+				return this.view(this.objective(row.id));
 			})
 			.immediate();
 	}
@@ -531,7 +585,7 @@ export class Kiros {
 			case "objective.signal":
 				return this.db
 					.transaction(() => {
-						const row = this.objective(p.id);
+						const row = this.openObjective(p.id);
 						const name = required(p.name, "signal name"),
 							evidence = required(p.evidence, "signal evidence");
 						if (!/^[A-Za-z0-9_-]{1,80}$/.test(name))
@@ -564,7 +618,7 @@ export class Kiros {
 			case "step.done":
 				return this.db
 					.transaction(() => {
-						const row = this.objective(p.id);
+						const row = this.openObjective(p.id);
 						if (!row.workspace) throw Error("Start this objective first.");
 						const f = currentFollowUp(this.db, row.id);
 						if (method === "objective.plan") {
@@ -661,11 +715,13 @@ export class Kiros {
 				return this.view(this.objective(p.id));
 			case "objective.start":
 				return this.start(p.id);
+			case "objective.complete":
+				return this.complete(p.id, reviewNumber(p.review));
 			case "objective.finish":
 				return this.finish(p.id, p.body, inputDeliverables(p), p.checks);
 			case "objective.run":
 			case "objective.handoff": {
-				const row = this.objective(p.id);
+				const row = this.openObjective(p.id);
 				const workspace = row.workspace ?? this.start(row.id).workspace;
 				this.checkGate(this.objective(row.id));
 				if (!workspace || !existsSync(workspace))
@@ -792,7 +848,10 @@ export class Kiros {
 			case "improvement.propose":
 				return this.db
 					.transaction(() => {
-						const row = this.objective(p.id);
+						const row =
+							method === "decision.ask"
+								? this.openObjective(p.id)
+								: this.objective(p.id);
 						const item = submitEntry(
 							this.db,
 							this.root,

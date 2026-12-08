@@ -15,6 +15,7 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `objective.get` | id | Objectif, notes, versions des résultats et `memory` (chemin de l’index dans le checkout, ou null si absent du commit de départ ou de la copie locale initiale) |
 | `objective.start` | id | Copie de travail et pratiques retenues |
 | `objective.finish` | id, body, [deliverables], [checks] | Vérifie le commit et enregistre la revue ou le rapport Markdown |
+| `objective.complete` | id, review | Accepte la dernière revue vérifiée et renvoie l’objectif avec `status` et `phase` à `done` |
 | `result.get` | id, [number] | Revue, commits, patch et sorties des vérifications |
 | `result.publish` | id | Ouvre ou met à jour la draft PR |
 | `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Ajoute une observation. Utilise `friction` pour une difficulté récurrente. |
@@ -25,6 +26,12 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résultat contient le format du patch dans `patchEncoding` (`utf8` ou `base64`). `kiros patch ID` produit directement les octets du patch. `stale` vaut vrai si le commit de la copie de travail a changé, et null si Kiros ne peut pas le lire. Fournis `number` pour consulter une version précédente.
 
 La publication exige des vérifications réussies, une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Après une modification, termine à nouveau l’objectif pour vérifier le nouveau commit. [Construire un client](build.md)
+
+## Accepter une revue
+
+Lis `kiros review ID REVUE`. Pour accepter cette version, exécute `kiros complete ID REVUE` ou appelle `objective.complete` avec le même identifiant et le numéro de revue. Kiros exige la dernière revue réussie, son commit vérifié dans la copie de travail et la résolution des décisions en attente. Répéter la commande pour la même revue renvoie l’objectif terminé.
+
+Kiros conserve le numéro accepté dans les notes de l’objectif. Une revue acceptée satisfait toujours une dépendance `ready`. Une dépendance `integrated` exige aussi que le commit vérifié figure dans l’historique de départ. Pour reprendre le travail, demande un suivi sur la revue acceptée.
 
 ## Suivre une réponse à une revue
 

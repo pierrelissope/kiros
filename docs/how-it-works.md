@@ -10,6 +10,7 @@ Think of an objective as an order for a piece of work. It describes the outcome 
 | Start | Kiros captures the current Git commit and project practices, then opens a separate worktree. Your agent edits there and decides how to use your playbooks or subagents. |
 | Finish | The agent commits its changes and writes the review or report. Kiros checks the commit in a fresh checkout and saves the patch, Markdown and check output together. A failed check leaves the objective in `needs_attention`. |
 | Review | Read the saved version. For a PR, its description carries the review and the verified commit. After a revision, finish again to record fresh evidence before updating the draft. |
+| Accept | After reading the latest passing review, run `kiros complete ID REVIEW` to mark the objective `done`. A follow-up on that review reopens the objective. |
 
 ## Where to customize it
 
