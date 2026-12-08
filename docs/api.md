@@ -3,7 +3,7 @@
 From your Git project, send one request to `kiros api`. It returns JSON.
 
 ```sh
-echo '{"method":"objective.add","params":{"intent":"Explain how tests run","delivery":"report"}}' | kiros api
+echo '{"method":"objective.add","params":{"intent":"Explain how tests run","deliverables":["report"]}}' | kiros api
 echo '{"method":"objective.list"}' | kiros api
 ```
 
@@ -13,15 +13,17 @@ For a frontend, run `kiros serve`. Have your backend send the same JSON via `POS
 | --- | --- | --- |
 | `project.inspect` | — | Read current or suggested practices and the storage mode (`git` or `local`) |
 | `project.configure` | practices, [previous], [storage] | Select `git` or `local`. Omitting `storage` preserves the current mode. Save practices and initialize a missing memory index. Returns its path in `memory`. Pass the previous practices when updating. |
-| `objective.add` | intent, [delivery], [id], [source], [waitsFor] | Queue work. Reuse an ID for retries. |
+| `objective.add` | intent, [deliverables], [id], [source], [waitsFor] | Queue work. Reuse an ID for retries. |
 | `objective.list` | — | Read the queue |
 | `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
 | `objective.start` | id | Get a separate checkout and its practices |
-| `objective.finish` | id, body, [delivery], [checks] | Check the committed work and save the Markdown review or report |
+| `objective.finish` | id, body, [deliverables], [checks] | Check the committed work and save the Markdown review or report |
 | `result.get` | id, [number] | Read a saved result, check output and patch |
 | `result.publish` | id | Open or update the draft PR for the verified commit |
 | `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Record feedback. Use `friction` for problems worth tracking. |
 | `improvement.list` | — | Group friction by description. Link follow-up work with `source`. |
+
+At creation, `deliverables` lists required kinds, such as `["pr","report"]`. Omit it to leave the choice open. During framing, use `requestedDeliverables` in `objective.plan` to record kinds explicitly named in the prose. The plan can propose and revise the list while retaining required kinds. At finish, `body` is the shared review. Each deliverable may be a kind or an object with `kind` and optional `title` and Markdown `body`. Content is saved with that result version. If you omit the list, the review supplies the content for the planned kinds. Publishing the PR takes a separate `result.publish` call.
 
 Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
 
@@ -39,7 +41,7 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Launch or find the owner terminal. Runtime is codex or claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Use the current owner token as from. Save the checkpoint and switch sessions. |
-| `objective.plan` | id, [playbook], [title], [steps], [revision] | Send the short objective title with the first steps. Omitting it on revisions keeps the current title. |
+| `objective.plan` | id, [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Send the short objective title with the first steps. Omitting it on revisions keeps the current title. |
 | `step.start` | id, step | Start a ready step. Multiple independent steps can run. |
 | `step.done` | id, step, evidence | Complete a running step with evidence. |
 | `objective.dependencies` | id, waitsFor | Replace prerequisites before admission. |

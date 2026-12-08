@@ -3,6 +3,14 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+	type Deliverable,
+	inputDeliverables,
+	type Kind,
+	requestedKinds,
+	requireKinds,
+	resultItems,
+} from "./deliverables";
+import {
 	blockers,
 	dependencies,
 	setDependencies,
@@ -23,7 +31,6 @@ import { captureConfig, localConfig } from "./local-config";
 import { launch, notifyDecision, owner } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import {
-	delivery,
 	git,
 	memoryIndex,
 	type Practices,
@@ -39,6 +46,7 @@ type Objective = {
 	id: string;
 	intent: string;
 	delivery: string;
+	requested: string | null;
 	status: string;
 	base: string | null;
 	branch: string | null;
@@ -46,7 +54,11 @@ type Objective = {
 	practices: string | null;
 	source: string | null;
 };
-type Result = ReturnType<typeof snapshot> & { review: string; url?: string };
+type Result = ReturnType<typeof snapshot> & {
+	review: string;
+	deliverables: Deliverable[];
+	url?: string;
+};
 export type Request = { method: string; params?: Record<string, unknown> };
 
 export class Kiros {
@@ -91,6 +103,19 @@ export class Kiros {
                 INSERT INTO learning_runs(objective,playbook)
                 SELECT o.id,json_extract(p.data,'$.playbook') FROM objectives o LEFT JOIN plans p ON p.objective=o.id
                 WHERE o.base IS NOT NULL AND o.status!='ready' ORDER BY o.rowid;`);
+				})
+				.immediate();
+		const hasRequested = () =>
+			this.db
+				.query(
+					"SELECT 1 FROM pragma_table_info('objectives') WHERE name='requested'",
+				)
+				.get();
+		if (!hasRequested())
+			this.db
+				.transaction(() => {
+					if (!hasRequested())
+						this.db.exec("ALTER TABLE objectives ADD COLUMN requested TEXT");
 				})
 				.immediate();
 		for (const [name, initial] of [
@@ -174,6 +199,32 @@ export class Kiros {
 		if (plan && (!plan.steps.length || plan.done !== plan.steps.length))
 			throw Error("Complete the plan before delivery.");
 	}
+	private requested(row: Objective): Kind[] {
+		if (row.requested !== null) return JSON.parse(row.requested);
+		const flexible = this.db
+			.query("SELECT 1 FROM flexible_deliveries WHERE objective=?")
+			.get(row.id);
+		return flexible ? [] : requestedKinds([row.delivery]);
+	}
+	private deliveries(row: Objective, plan: ReturnType<typeof readPlan>) {
+		const requested = plan?.requestedDeliverables ?? this.requested(row);
+		let kinds = plan?.deliverables ?? requested;
+		if (row.status === "ready" || row.status === "needs_attention") {
+			const items = this.db
+				.query<
+					{ kind: Kind },
+					[string]
+				>(`SELECT DISTINCT json_extract(item.value,'$.kind') AS kind
+				FROM json_each((SELECT json_extract(data,'$.deliverables') FROM results WHERE objective=? ORDER BY number DESC LIMIT 1)) item`)
+				.all(row.id);
+			if (items.length) kinds = items.map((i) => i.kind);
+		}
+		return {
+			requestedDeliverables: requested,
+			deliverables: kinds,
+			delivery: kinds.length === 1 ? kinds[0] : null,
+		};
+	}
 	private view(row: Objective) {
 		const config = localConfig(this.state, row.id);
 		const hasMemory =
@@ -183,16 +234,14 @@ export class Kiros {
 				: /^100(644|755) blob /.test(
 						git(this.root, "ls-tree", row.base, "--", memoryIndex),
 					));
+		const { requested: _stored, delivery: _legacy, ...fields } = row;
+		const progress = this.progress(row);
 		return {
-			...row,
-			...this.progress(row),
+			...fields,
+			...progress,
+			...this.deliveries(row, progress.plan),
 			memory: hasMemory ? memoryIndex : null,
 			owner: owner(this.db, row.id),
-			deliveryFlexible: Boolean(
-				this.db
-					.query("SELECT 1 FROM flexible_deliveries WHERE objective=?")
-					.get(row.id),
-			),
 			signals: this.db
 				.query(
 					"SELECT name,evidence FROM signals WHERE objective=? ORDER BY name",
@@ -319,7 +368,7 @@ export class Kiros {
 	private finish(
 		id: unknown,
 		body: unknown,
-		format: unknown,
+		items: unknown,
 		extra: unknown = [],
 	) {
 		const row = this.objective(id);
@@ -327,23 +376,24 @@ export class Kiros {
 			throw Error("Start this objective first.");
 		this.checkDelivery(row);
 		const review = required(body, "review or report Markdown");
-		const selected = delivery(format ?? row.delivery);
+		const expected = () => {
+			const plan = readPlan(this.db, row.id);
+			return (
+				plan?.deliverables ?? plan?.requestedDeliverables ?? this.requested(row)
+			);
+		};
+		const deliverables = resultItems(items === undefined ? expected() : items);
+		const enforce = () =>
+			requireKinds(
+				expected(),
+				deliverables.map((item) => item.kind),
+			);
+		enforce();
 		if (
 			!Array.isArray(extra) ||
 			!extra.every((x) => typeof x === "string" && x.trim())
 		)
 			throw Error("checks must be a list of shell commands.");
-		const permitted = () => {
-			const current = this.objective(id);
-			if (
-				selected !== current.delivery &&
-				!this.db
-					.query("SELECT 1 FROM flexible_deliveries WHERE objective=?")
-					.get(row.id)
-			)
-				throw Error("The requested delivery is fixed.");
-		};
-		permitted();
 		const result: Result = {
 			...snapshot(
 				row.workspace,
@@ -357,17 +407,12 @@ export class Kiros {
 				localConfig(this.state, row.id),
 			),
 			review,
+			deliverables,
 		};
 		return this.db
 			.transaction(() => {
 				this.checkDelivery(row);
-				permitted();
-				this.db
-					.query("UPDATE objectives SET delivery=? WHERE id=?")
-					.run(selected, row.id);
-				this.db
-					.query("DELETE FROM flexible_deliveries WHERE objective=?")
-					.run(row.id);
+				enforce();
 				if (
 					git(row.workspace as string, "rev-parse", "HEAD").trim() !==
 					result.head
@@ -380,8 +425,11 @@ export class Kiros {
 					result.head,
 				);
 				const previous = this.latest(row.id);
-				if (previous && previous.data === JSON.stringify(result))
-					return { number: previous.number, ...result };
+				if (previous) {
+					const { url, ...saved } = JSON.parse(previous.data) as Result;
+					if (JSON.stringify(saved) === JSON.stringify(result))
+						return { number: previous.number, ...result, ...(url && { url }) };
+				}
 				const saved = this.db
 					.query("INSERT INTO results(objective,data) VALUES(?,?)")
 					.run(row.id, JSON.stringify(result));
@@ -419,26 +467,29 @@ export class Kiros {
 				return this.db
 					.transaction(() => {
 						const intent = required(p.intent, "objective");
-						const format = delivery(
-							p.delivery ?? settings(this.root).practices.delivery,
-						);
+						const input = inputDeliverables(p);
+						const requested = requestedKinds(input === undefined ? [] : input);
 						const source = p.source ? this.objective(p.source).id : null;
 						const id = p.id === undefined ? randomUUID() : required(p.id, "id");
 						if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}$/.test(id))
 							throw Error("Invalid objective id.");
 						const inserted = this.db
 							.query(
-								"INSERT INTO objectives(id,intent,delivery,source) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+								"INSERT INTO objectives(id,intent,delivery,source,requested) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
 							)
-							.run(id, intent, format, source);
-						if (inserted.changes && p.delivery === undefined)
-							this.db
-								.query("INSERT INTO flexible_deliveries VALUES(?)")
-								.run(id);
+							.run(
+								id,
+								intent,
+								requested[0] ?? "",
+								source,
+								JSON.stringify(requested),
+							);
 						const row = this.objective(id);
 						if (
 							row.intent !== intent ||
-							(p.delivery !== undefined && row.delivery !== format) ||
+							((row.requested !== null || input !== undefined) &&
+								JSON.stringify(this.requested(row)) !==
+									JSON.stringify(requested)) ||
 							row.source !== source
 						)
 							throw Error(
@@ -496,7 +547,13 @@ export class Kiros {
 						const row = this.objective(p.id);
 						if (!row.workspace) throw Error("Start this objective first.");
 						if (method === "objective.plan") {
-							revisePlan(this.db, row.id, p, row.status === "ready");
+							revisePlan(
+								this.db,
+								row.id,
+								p,
+								row.status === "ready",
+								this.requested(row),
+							);
 							this.db
 								.query(
 									"UPDATE learning_runs SET playbook=? WHERE objective=? AND playbook IS NULL",
@@ -539,7 +596,7 @@ export class Kiros {
 							id: row.id,
 							title,
 							intent: row.intent,
-							delivery: row.delivery,
+							...this.deliveries(row, plan),
 							status: row.status,
 							source: row.source,
 							blockedBy: gate.reasons,
@@ -554,7 +611,7 @@ export class Kiros {
 			case "objective.start":
 				return this.start(p.id);
 			case "objective.finish":
-				return this.finish(p.id, p.body, p.delivery, p.checks);
+				return this.finish(p.id, p.body, inputDeliverables(p), p.checks);
 			case "objective.run":
 			case "objective.handoff": {
 				const row = this.objective(p.id);
@@ -592,19 +649,20 @@ export class Kiros {
 				return {
 					number: saved.number,
 					...data,
+					deliverables: data.deliverables ?? resultItems([row.delivery]),
 					current,
 					stale: current === null ? null : current !== data.head,
 				};
 			}
 			case "result.publish": {
 				const row = this.objective(p.id);
-				if (row.delivery !== "pr")
-					throw Error("This objective was not requested as a PR.");
 				this.checkDelivery(row);
 				const result = this.call({
 					method: "result.get",
 					params: { id: row.id },
 				}) as Review;
+				if (!result.deliverables.some((item) => item.kind === "pr"))
+					throw Error("This review has no PR deliverable.");
 				const published = this.db
 					.query<{ head: string }, [string]>(
 						"SELECT head FROM publications WHERE objective=?",
@@ -624,6 +682,11 @@ export class Kiros {
 							)
 							.run(row.id, result.head),
 				);
+				this.db
+					.query(
+						"UPDATE results SET data=json_set(data,'$.url',?) WHERE number=? AND objective=?",
+					)
+					.run(url, result.number, row.id);
 				this.db
 					.query(
 						"INSERT INTO notes(objective,kind,text) SELECT ?, 'pr', ? WHERE NOT EXISTS (SELECT 1 FROM notes WHERE objective=? AND kind='pr' AND text=?)",

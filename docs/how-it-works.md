@@ -17,7 +17,6 @@ Edit the practices in `.kiros/factory.json`. For a Bun project with a lockfile a
 
 ```json
 {
-  "delivery": "pr",
   "checks": ["bun install --frozen-lockfile", "bun run test"],
   "instructions": "Follow docs/review.md. Explain changes to the export format."
 }

@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import skill from "../skills/kiros/SKILL.md" with { type: "text" };
 import { Kiros, type Request } from "./core";
@@ -18,7 +18,7 @@ const help = `Kiros · a local software factory
 
   kiros update [--auto | --no-auto]  Update Kiros or toggle daily automatic updates (alias: upgrade)
   kiros setup [--local | --versioned]  Configure practices or choose how to store .kiros/
-  kiros add "objective" [patch|pr|report|artifact] [--after ID | --integrated ID | --signal ID NAME] ...
+  kiros add "objective" [pr patch report artifact ...] [--after ID | --integrated ID | --signal ID NAME] ...
   kiros list                    List objectives
   kiros run ID [codex|claude]     Launch the main agent in its checkout
   kiros handoff ID RUNTIME "checkpoint"
@@ -41,7 +41,7 @@ const help = `Kiros · a local software factory
   kiros renew REF REVISION [EXPIRY]
   kiros applied REF COMMIT      Record the integrated fix for a measured cause
   kiros improvements             Show recurrence before and after adoption
-  kiros finish ID FILE [--as FORMAT] [--check COMMAND]   Verify the committed work and save Markdown
+  kiros finish ID FILE [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save Markdown
   kiros review ID               Read the review artifact or report
   kiros patch ID                Write the verified patch to stdout
   kiros publish ID              Open or update the requested GitHub draft PR
@@ -122,10 +122,6 @@ async function setup(core: Kiros, flag?: string) {
 		);
 		if (mode !== "git" && mode !== "local")
 			throw Error("Choose git or local storage.");
-		const delivery = await ask(
-			"Default delivery (pr, patch, report, artifact)",
-			practices.delivery,
-		);
 		console.log(`Current checks: ${practices.checks.join(", ") || "none"}`);
 		const action = await ask("Checks (keep, replace, clear)", "keep");
 		let checks = practices.checks;
@@ -154,13 +150,12 @@ async function setup(core: Kiros, flag?: string) {
 						.filter(Boolean);
 		const proposed = {
 			...practices,
-			delivery,
 			checks,
 			instructions,
 			autoDecide,
 		};
 		console.log(
-			`Delivery: ${delivery}\nChecks: ${checks.join(", ") || "none"}\nPractices: ${instructions}\nAutomatic routine decisions: ${autoDecide.join(", ") || "none"}`,
+			`Checks: ${checks.join(", ") || "none"}\nPractices: ${instructions}\nAutomatic routine decisions: ${autoDecide.join(", ") || "none"}`,
 		);
 		if (
 			(
@@ -270,8 +265,9 @@ async function main() {
 				break;
 			case "add": {
 				const rest = args.slice(1);
-				const delivery =
-					rest[0] && !rest[0].startsWith("--") ? rest.shift() : undefined;
+				const deliverables = [];
+				while (rest.length && !rest[0].startsWith("--"))
+					deliverables.push(rest.shift());
 				const waitsFor = [];
 				while (rest.length) {
 					const flag = rest.shift(),
@@ -291,7 +287,7 @@ async function main() {
 				}
 				request = {
 					method: "objective.add",
-					params: { intent: id, delivery, waitsFor },
+					params: { intent: id, deliverables, waitsFor },
 				};
 				break;
 			}
@@ -482,17 +478,34 @@ async function main() {
 			case "finish": {
 				if (!args[1]) throw Error("Usage: kiros finish ID FILE");
 				const checks: string[] = [];
-				let delivery: string | undefined;
+				const deliverables: (
+					| string
+					| { kind: string; title: string; body: string }
+				)[] = [];
 				for (let index = 2; index < args.length; index += 2) {
 					const value = args[index + 1];
 					if (!value) throw Error(`Expected a value after ${args[index]}`);
-					if (args[index] === "--as") delivery = value;
+					if (args[index] === "--as") deliverables.push(value);
+					else if (args[index] === "--report" || args[index] === "--artifact")
+						deliverables.push({
+							kind: args[index].slice(2),
+							title: basename(value),
+							body: readFileSync(value, "utf8"),
+						});
 					else if (args[index] === "--check") checks.push(value);
-					else throw Error("Expected --as FORMAT or --check COMMAND.");
+					else
+						throw Error(
+							"Expected --as KIND, --report FILE, --artifact FILE or --check COMMAND.",
+						);
 				}
 				request = {
 					method: "objective.finish",
-					params: { id, body: readFileSync(args[1], "utf8"), delivery, checks },
+					params: {
+						id,
+						body: readFileSync(args[1], "utf8"),
+						deliverables: deliverables.length ? deliverables : undefined,
+						checks,
+					},
 				};
 				break;
 			}
@@ -591,7 +604,7 @@ Connect with kiros open ${id}`);
 				id: string;
 				title: string;
 				intent: string;
-				delivery: string;
+				deliverables: string[];
 				status: string;
 				workspace: string | null;
 				memory: string | null;
@@ -605,7 +618,6 @@ Connect with kiros open ${id}`);
 					address: string | null;
 					checkpoint: string;
 				} | null;
-				deliveryFlexible: boolean;
 				workers: { name: string; provider: string; address: string }[];
 				inbox: {
 					ref: string;
@@ -625,7 +637,7 @@ Connect with kiros open ${id}`);
 				results: { number: number }[];
 			};
 			console.log(`${row.id}  ${row.phase}  ${row.title}
-Delivery: ${row.delivery}${row.deliveryFlexible ? " (agent may adapt)" : ""}`);
+Deliverables: ${row.deliverables.join(", ") || "open"}`);
 			if (row.title !== row.intent) console.log(`Request: ${row.intent}`);
 			if (row.plan) {
 				console.log(

@@ -15,7 +15,6 @@ Pour un projet Bun avec lockfile et script de test, `.kiros/factory.json` peut c
 
 ```json
 {
-  "delivery": "pr",
   "checks": ["bun install --frozen-lockfile", "bun run test"],
   "instructions": "Suis docs/review.md. Explique les changements de format d’export."
 }

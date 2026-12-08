@@ -60,7 +60,11 @@ test("dependencies admit the verified revision, survive retries and freeze the s
 	try {
 		const { root, api } = f.repo("repo");
 		const parent = { id: "api" };
-		api("objective.add", { ...parent, intent: "Prepare contract" });
+		api("objective.add", {
+			...parent,
+			intent: "Prepare contract",
+			deliverables: ["artifact"],
+		});
 		const child = {
 			id: "client",
 			intent: "Use contract",
@@ -133,7 +137,7 @@ test("dependencies admit the verified revision, survive retries and freeze the s
 		).toThrow("after start");
 		expect(() =>
 			api("objective.finish", { ...parent, body: "Change", delivery: "pr" }),
-		).toThrow("fixed");
+		).toThrow("Missing requested deliverables");
 	} finally {
 		f.close();
 	}

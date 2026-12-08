@@ -1,7 +1,10 @@
+import type { Deliverable } from "./deliverables";
 import type { snapshot } from "./workspace";
 
 export type Review = ReturnType<typeof snapshot> & {
 	review: string;
+	deliverables: Deliverable[];
+	url?: string;
 	stale: boolean | null;
 	number: number;
 };
@@ -11,6 +14,13 @@ export function markdown(result: Review) {
 	);
 	return `${[
 		result.review,
+		...result.deliverables.map((item) => {
+			if (item.kind === "pr" && result.url)
+				return `Pull request: ${result.url}`;
+			return item.body
+				? `## ${item.title ?? item.kind}\n\n${item.body}`
+				: `- ${item.title ?? item.kind}`;
+		}),
 		"## Verification",
 		`Commit \`${result.head}\` · base \`${result.base}\``,
 		tests.join("\n") || "No project checks were configured.",

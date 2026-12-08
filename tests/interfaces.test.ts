@@ -50,7 +50,11 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 		});
 		for (const format of ["report", "pr"]) {
 			const row = {
-				id: cli(["add", "Investigate exports", format]).split(" ")[0],
+				id: cli([
+					"add",
+					"Investigate exports",
+					...(format === "pr" ? ["pr", "report"] : ["report"]),
+				]).split(" ")[0],
 			};
 			const started = await api("objective.start", { id: row.id });
 			if (format === "pr") {
@@ -63,7 +67,24 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 			writeFileSync(join(temp, "review.md"), body);
 			if (format === "report")
 				await api("objective.finish", { id: row.id, body });
-			else cli(["finish", row.id, join(temp, "review.md")]);
+			else {
+				const benchmark = join(temp, "benchmark.md");
+				writeFileSync(benchmark, "Median export time fell from 5 s to 1 s.");
+				expect(() =>
+					cli(["finish", row.id, join(temp, "review.md"), "--as", "pr"]),
+				).toThrow("Missing requested deliverables: report");
+				cli([
+					"finish",
+					row.id,
+					join(temp, "review.md"),
+					"--as",
+					"pr",
+					"--report",
+					benchmark,
+				]);
+				rmSync(benchmark);
+				expect(cli(["review", row.id])).toContain("Median export time fell");
+			}
 			expect(cli(["review", row.id])).toContain(body);
 			if (format === "report") {
 				expect(cli(["patch", row.id])).toBe("");
@@ -105,6 +126,27 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 			);
 			expect(readFileSync(artifact, "utf8")).toContain(result.head);
 			expect(readFileSync(artifact, "utf8")).toContain(body);
+			expect(readFileSync(artifact, "utf8")).toContain(
+				"Median export time fell",
+			);
+			expect(cli(["review", row.id])).toContain(url);
+			expect(result.deliverables).toEqual([
+				{ kind: "pr" },
+				{
+					kind: "report",
+					title: "benchmark.md",
+					body: "Median export time fell from 5 s to 1 s.",
+				},
+			]);
+			expect(
+				(
+					await api("objective.finish", {
+						id: row.id,
+						body,
+						deliverables: result.deliverables,
+					})
+				).number,
+			).toBe(result.number);
 			writeFileSync(join(started.workspace, "out"), "amended");
 			git(started.workspace, "commit", "-qam", "amended", "--amend");
 			await api("objective.finish", { id: row.id, body: "Updated review" });

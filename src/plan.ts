@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { type Kind, requestedKinds, requireKinds } from "./deliverables";
 import { required } from "./project";
 
 type Step = {
@@ -12,6 +13,8 @@ type Plan = {
 	revision: number;
 	playbook: string;
 	title?: string;
+	deliverables?: Kind[];
+	requestedDeliverables?: Kind[];
 	steps: Step[];
 };
 type Decision = { ref: string; blocks: string[] };
@@ -110,6 +113,7 @@ export function revisePlan(
 	id: string,
 	p: Record<string, unknown>,
 	sealed: boolean,
+	requested: Kind[],
 ) {
 	const old = readPlan(db, id);
 	const playbook = required(p.playbook ?? old?.playbook, "playbook");
@@ -117,6 +121,18 @@ export function revisePlan(
 		p.title === undefined ? old?.title : required(p.title, "objective title");
 	if (title && /[\r\n\u2028\u2029]/u.test(title))
 		throw Error("Use one line for the objective title.");
+	// The owner can identify explicit requests in the user's prose during framing.
+	const previousRequests = old?.requestedDeliverables ?? requested;
+	const requestedDeliverables =
+		p.requestedDeliverables === undefined
+			? previousRequests
+			: requestedKinds(p.requestedDeliverables);
+	requireKinds(previousRequests, requestedDeliverables);
+	const deliverables =
+		p.deliverables === undefined
+			? old?.deliverables
+			: requestedKinds(p.deliverables);
+	if (deliverables) requireKinds(requestedDeliverables, deliverables);
 	let steps = old?.steps ?? [];
 	if (p.steps !== undefined) {
 		if (!Array.isArray(p.steps)) throw Error("Expected an array of steps.");
@@ -161,13 +177,23 @@ export function revisePlan(
 	if (
 		old?.playbook === playbook &&
 		old.title === title &&
+		JSON.stringify(old.deliverables) === JSON.stringify(deliverables) &&
+		JSON.stringify(previousRequests) ===
+			JSON.stringify(requestedDeliverables) &&
 		JSON.stringify(old.steps) === JSON.stringify(steps)
 	)
 		return;
 	if (sealed) throw Error("Objective already delivered.");
 	if ((p.revision ?? 0) !== (old?.revision ?? 0))
 		throw Error("Plan changed. Read the current revision.");
-	save(db, id, { revision: (old?.revision ?? 0) + 1, playbook, title, steps });
+	save(db, id, {
+		revision: (old?.revision ?? 0) + 1,
+		playbook,
+		title,
+		steps,
+		deliverables,
+		requestedDeliverables,
+	});
 }
 
 export function updateStep(
