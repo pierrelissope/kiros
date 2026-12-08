@@ -198,8 +198,30 @@ try {
 		assert.ok(await last.evaluate((el) => el.matches(":focus")));
 		assert.equal(await page.evaluate(() => window.scrollY), 0);
 	}
+	const offsetAtLast = await scrollOffset();
+	await page.route("**/api", async (route) => {
+		if (route.request().postDataJSON().method !== "web.overview")
+			return route.continue();
+		const response = await route.fetch();
+		const json: { objectives: { id: string; ownerRuntime: string | null }[] } =
+			await response.json();
+		const owned = json.objectives.find(({ id }) => id === "scroll-24");
+		assert.ok(owned);
+		owned.ownerRuntime = "codex";
+		await route.fulfill({ response, json });
+	});
+	const codex = page.getByRole("option", {
+		name: "Codex",
+		includeHidden: true,
+	});
+	await codex.waitFor({ state: "attached" });
+	assert.equal(await scrollOffset(), offsetAtLast);
+	assert.ok(await last.evaluate((el) => el.matches(":focus")));
 	await filter.fill("Scroll objective 2");
 	assert.equal(await rows.getByRole("link").count(), 6);
+	await owners.click();
+	await page.getByRole("option", { name: "Codex" }).click();
+	assert.equal(await rows.getByRole("link").count(), 1);
 	await last.click();
 	await page.getByRole("heading", { name: "Scroll objective 24" }).waitFor();
 
