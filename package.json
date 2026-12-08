@@ -6,12 +6,20 @@
   "license": "MIT",
   "description": "The local building block for your software factory.",
   "exports": "./src/core.ts",
-  "bin": { "kiros": "./src/cli.ts" },
+  "bin": {
+    "kiros": "./src/cli.ts"
+  },
   "scripts": {
     "test": "bun test",
+    "test:keyboard": "bun tests/keyboard.browser.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src tests web",
     "build": "bun build --compile src/cli.ts --outfile dist/kiros"
   },
-  "devDependencies": { "@biomejs/biome": "^2", "@types/bun": "^1", "typescript": "^5.9" }
+  "devDependencies": {
+    "@biomejs/biome": "^2",
+    "@types/bun": "^1",
+    "playwright": "1.65.2",
+    "typescript": "^5.9"
+  }
 }
