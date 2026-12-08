@@ -117,6 +117,50 @@ try {
 	await focusSidebar();
 	assert.equal(await owners.getAttribute("aria-expanded"), "false");
 
+	for (let index = 1; index <= 24; index++) {
+		core.call({
+			method: "objective.add",
+			params: { id: `scroll-${index}`, intent: `Scroll objective ${index}` },
+		});
+	}
+	await page.setViewportSize({ width: 1100, height: 360 });
+	await page.goto(new URL("#queued", address).href);
+	const rows = page.locator("#rows");
+	const first = rows.getByRole("link", { name: /Scroll objective 1\b/ });
+	const last = rows.getByRole("link", { name: /Scroll objective 24\b/ });
+	await first.waitFor();
+	assert.equal(await rows.getByRole("link").count(), 24);
+	await first.hover();
+	await page.mouse.wheel(0, 3000);
+	await page.waitForFunction(() => {
+		const last = document.querySelector('#rows a[href="#objective/scroll-24"]');
+		return last && last.getBoundingClientRect().bottom <= window.innerHeight;
+	});
+	assert.equal(
+		await page.evaluate(() => window.scrollY),
+		0,
+		"The last objective is reachable without scrolling the page",
+	);
+	await press("g");
+	await press("g");
+	assert.ok(await first.evaluate((el) => el.matches(":focus")));
+	const scrollOffset = () => rows.evaluate((el) => el.scrollTop);
+	assert.equal(await scrollOffset(), 0);
+	await press("Control+d");
+	assert.ok((await scrollOffset()) > 0);
+	await press("Control+u");
+	assert.equal(await scrollOffset(), 0);
+	await press("G");
+	assert.ok(await last.evaluate((el) => el.matches(":focus")));
+	assert.equal(await page.evaluate(() => window.scrollY), 0);
+	await filter.fill("Scroll objective 2");
+	assert.equal(await rows.getByRole("link").count(), 6);
+	await press("G");
+	assert.ok(await filter.evaluate((el) => el.matches(":focus")));
+	await first.waitFor({ state: "hidden" });
+	await last.click();
+	await page.getByRole("heading", { name: "Scroll objective 24" }).waitFor();
+
 	await page.setViewportSize({ width: 390, height: 700 });
 	await press("?");
 	await page.getByRole("checkbox").uncheck();
