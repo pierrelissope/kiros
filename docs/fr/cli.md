@@ -1,0 +1,43 @@
+# CLI de la factory
+
+Lance Kiros depuis le dépôt du projet ou utilise `kiros -C CHEMIN COMMANDE` depuis un autre dossier. Dans les commandes ci-dessous, `ID` est l’identifiant affiché par `kiros list`. `REVUE` est le numéro indiqué sous **Verification** par `kiros review ID`. La liste complète des commandes est disponible avec `kiros --help`.
+
+## Passer un objectif de la revue à Done
+
+| Quand | Commande | Résultat |
+| --- | --- | --- |
+| L’agent termine une étape | `kiros done ID ETAPE "preuve"` | Le plan affiche l’étape terminée et sa preuve. D’autres étapes peuvent encore être en cours ou bloquées. |
+| Le travail est prêt à être vérifié | `kiros finish ID revue.md` | Kiros vérifie le commit dans une copie propre et affiche le numéro du résultat enregistré. Si les contrôles passent, l’objectif devient `ready`. Un échec le laisse en `needs_attention` et la commande renvoie un code d’erreur. |
+| Tu examines une livraison | `kiros review ID` ou `kiros review ID REVUE` | Lis le rapport, les livrables, le commit et les résultats des contrôles. Sans numéro, tu ouvres la dernière revue. |
+| Tu acceptes la version examinée | `kiros complete ID REVUE` | L’objectif passe à `done`. Ses notes dans `kiros show ID` indiquent la revue acceptée. Le rapport et le patch restent accessibles. |
+| Tu veux demander une modification | `kiros follow-up ID REVUE "Couvrir le cas du fichier vide"` | Une demande sur la dernière revue rouvre l’objectif, y compris après son acceptation. L’agent choisit son mode de travail et la prochaine livraison indique à quelle revue elle répond. |
+
+**Dans le navigateur**, ouvre l’objectif dans **In review**, lis la dernière revue réussie et choisis **Mark as done** en haut de la fiche. Confirme son numéro. Tu retrouves l’objectif dans **Done** dans la barre latérale. **Request follow-up** se trouve sous la revue enregistrée. [Ouvrir la factory](get-started.md#ouvrir-la-factory)
+
+Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si une nouvelle revue a été livrée, lis cette version. Résous les décisions ouvertes et termine les étapes restantes. Si un contrôle a échoué ou que le commit de la copie de travail a changé, corrige le problème et livre une nouvelle revue avec `kiros finish`. Accepter deux fois la même revue conserve une seule note d’acceptation.
+
+## Piloter la file
+
+| Action | Commande |
+| --- | --- |
+| Créer un objectif et demander ses livrables | `kiros add "Corriger les exports vides" patch report` |
+| Voir la progression puis repérer les étapes en cours et bloquées | `kiros list`, puis `kiros show ID` |
+| Lancer l’agent principal ou préparer la copie de travail pour ta session | `kiros run ID codex` ou `kiros start ID` |
+| Consulter les décisions des projets locaux et répondre dans le bon dépôt | `kiros inbox`, puis `kiros -C CHEMIN answer REF "choix" REVISION` |
+| Préciser la demande d’un objectif | `kiros context ID "Le fichier reçu peut être vide"` |
+| Exporter le dernier patch vérifié | `kiros patch ID > changement.patch` |
+| Publier ou actualiser la PR en brouillon si une PR a été demandée | `kiros publish ID` |
+
+L’acceptation enregistre ta décision de revue. La publication d’une PR et sa fusion dans Git sont deux actions distinctes. Un résultat accepté satisfait un prérequis de résultat vérifié. Un prérequis d’intégration exige aussi que le commit vérifié figure dans l’historique Git de départ de l’objectif dépendant. [Piloter les objectifs](coordination.md)
+
+## Lancer et mettre à jour le client
+
+| Commande | Effet |
+| --- | --- |
+| `kiros web` | Sert la factory du projet à l’adresse locale indiquée dans le terminal. Garde ce terminal ouvert pendant l’utilisation. |
+| `kiros web --port 8080` | Utilise le port local choisi. Si tu omets le port ou indiques 0, Kiros choisit un port disponible. |
+| `kiros update` ou `kiros upgrade` | Met à jour la CLI installée, son client web et les skills depuis la branche officielle main. |
+| `kiros update --auto` / `kiros update --no-auto` | Active ou désactive la recherche quotidienne de mises à jour déclenchée par l’usage de la CLI. Elle est désactivée par défaut. |
+| `kiros api` / `kiros serve` | Lit une requête JSON sur l’entrée standard ou expose l’API du projet sur un socket Unix local pour un autre client. |
+
+Lance la mise à jour depuis l’installation qui sert le client web. Après une mise à jour réussie, le serveur termine les requêtes en cours puis sert la nouvelle version à la même adresse. Un onglet ouvert conserve le brouillon en cours et recharge l’interface après fermeture du formulaire. Si le serveur utilisait une version antérieure à la mise à jour à chaud, relance `kiros web` une fois après la mise à niveau. Pour une copie de développement, mets les sources à jour avec Git puis relance ta version. [Référence API](api.md) · [Construire un client](build.md)

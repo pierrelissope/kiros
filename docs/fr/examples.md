@@ -18,6 +18,15 @@ kiros finish ID "$report"
 kiros review ID
 ```
 
+Lis le rapport et les vérifications. Si tu acceptes le résultat, remplace `REVUE` par le numéro de **Verification** imprimé par la dernière commande.
+
+```sh
+kiros complete ID REVUE
+kiros show ID
+```
+
+La première ligne de la fiche indique `done` et les notes conservent le numéro accepté. Ouvre **Done** dans `kiros web` pour retrouver le même rapport. Si tu souhaites une correction, **Request follow-up** sur cette revue rouvre l’objectif. [Commandes de revue](cli.md)
+
 ## Livrer une PR et un benchmark
 
 Demande « Accélère les exports, ouvre une PR et donne-moi un benchmark avant/après ». Au cadrage, l’agent annonce `["pr","report"]`. Une fois le changement committé et le benchmark mesuré, il enregistre les deux dans une seule revue.

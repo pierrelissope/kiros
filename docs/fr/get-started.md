@@ -38,7 +38,7 @@ Choisis où conserver `.kiros/`.
 
 Si Git suit déjà le dossier, lance `git rm -r --cached -- .kiros` et committe le retrait avant d’activer le mode local. Les fichiers restent sur disque. Leurs anciennes versions restent dans l’historique Git. Pour partager à nouveau le dossier, lance `kiros setup --versioned`, relis les fichiers et committe ceux que tu souhaites partager.
 
-La commande `kiros --help` liste les commandes disponibles.
+La commande `kiros --help` liste les commandes disponibles. [Commandes de revue, de clôture et de suivi](cli.md)
 
 ## Ouvrir la factory
 
