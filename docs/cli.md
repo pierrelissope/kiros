@@ -26,6 +26,8 @@ If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer v
 | Link an existing Herdr worker to the objective | `kiros attach ID NAME herdr TERMINAL` |
 | Resume the owner or a registered worker in your terminal | `kiros open ID` or `kiros open ID NAME` |
 | Read pending decisions across local projects and reply in the owning project | `kiros inbox`, then `kiros -C PATH answer REF "choice" REVISION` |
+| Resolve a decision in your own words | `kiros answer REF "Use JSON for new exports" REVISION --custom` |
+| Keep the work blocked and record your reason | `kiros reject REF "Wait for partner approval" REVISION` |
 | Append information to an objective | `kiros context ID "The input can be empty"` |
 | Export the latest verified patch | `kiros patch ID > change.patch` |
 | Publish or update the draft PR for a requested PR delivery | `kiros publish ID` |

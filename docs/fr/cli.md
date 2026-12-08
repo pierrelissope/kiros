@@ -26,6 +26,8 @@ Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si un
 | Rattacher un terminal Herdr existant à l’objectif | `kiros attach ID NOM herdr TERMINAL` |
 | Reprendre le terminal de l’agent principal ou d’un worker rattaché | `kiros open ID` ou `kiros open ID NOM` |
 | Consulter les décisions des projets locaux et répondre dans le bon dépôt | `kiros inbox`, puis `kiros -C CHEMIN answer REF "choix" REVISION` |
+| Répondre à une décision dans tes propres mots | `kiros answer REF "Utilise JSON pour les nouveaux exports" REVISION --custom` |
+| Maintenir le blocage et motiver le refus | `kiros reject REF "Attends la validation du partenaire" REVISION` |
 | Préciser la demande d’un objectif | `kiros context ID "Le fichier reçu peut être vide"` |
 | Exporter le dernier patch vérifié | `kiros patch ID > changement.patch` |
 | Publier ou actualiser la PR en brouillon si une PR a été demandée | `kiros publish ID` |
