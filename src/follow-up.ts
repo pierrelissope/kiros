@@ -57,9 +57,8 @@ export function requestFollowUp(
 		.immediate();
 }
 
-export function routingPrompt(runtime: "codex" | "claude", f: FollowUp) {
-	const invocation = runtime === "codex" ? "$poteto-mode" : "/poteto-mode";
-	return `${invocation} Select the playbook anew for this Kiros follow-up. Read kiros show ${f.objective} and kiros review ${f.objective} ${f.review} in the objective checkout. The previous playbook (${f.previousPlaybook ?? "none"}) is context only. You may select it again. Record the router's actual selection via objective.plan with id ${f.objective}, followUpOf ${f.review}, playbook, current revision and the updated steps. If the router cannot run, report the blocker and stop before execution. Follow-up request: ${JSON.stringify(f.text)}`;
+export function routingPrompt(f: FollowUp) {
+	return `Read the router file printed by kiros skill poteto-mode and follow its runtime adapter. Select the playbook anew for this Kiros follow-up. Read kiros show ${f.objective} and kiros review ${f.objective} ${f.review} in the objective checkout. The previous playbook (${f.previousPlaybook ?? "none"}) is context only. You may select it again. Record the router's actual selection via objective.plan with id ${f.objective}, followUpOf ${f.review}, playbook, current revision and the updated steps. If the router cannot run, report the blocker and stop before execution. Follow-up request: ${JSON.stringify(f.text)}`;
 }
 
 export function requireRoute(f: FollowUp | null) {

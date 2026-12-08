@@ -77,7 +77,27 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		const installedGuide = join(temp, ".claude", "skills", "kiros", "SKILL.md");
 		const nextSkill = `${readFileSync(guide, "utf8")}\nSecond revision\n`;
 		writeFileSync(guide, nextSkill);
-		const next = commit("Update skill");
+		const feature = "skills/pstack/skills/poteto-mode/playbooks/feature.md";
+		const originalPath = run(temp, exe, "playbook", "feature");
+		const original = readFileSync(originalPath, "utf8");
+		expect(original).toBe(readFileSync(join(upstream, feature), "utf8"));
+		const router = run(temp, exe, "skill", "poteto-mode");
+		for (const guide of ["codex", "claude-code", "portable"])
+			expect(
+				existsSync(resolve(router, "../../../docs/harness", `${guide}.md`)),
+			).toBe(true);
+		expect(run(temp, exe, "skill").split("\n")).toContain(
+			"kiros-feature-review",
+		);
+		expect(run(temp, exe, "playbook").split("\n")).toContain("investigation");
+		expect(() => run(temp, exe, "playbook", "../feature")).toThrow();
+		for (const dir of [".agents", ".claude"])
+			expect(existsSync(join(temp, dir, "skills/poteto-mode"))).toBe(false);
+		writeFileSync(
+			join(upstream, feature),
+			`${original}\nUpdated feature playbook.\n`,
+		);
+		const next = commit("Update skill and playbook");
 		run(temp, exe, "update", "--auto");
 		expect(run(temp, exe, "--version")).toMatch(/^\d/);
 		for (
@@ -88,6 +108,10 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 			await Bun.sleep(50);
 		expect(readFileSync(marker, "utf8").trim()).toBe(next);
 		expect(readFileSync(installedGuide, "utf8")).toBe(nextSkill);
+		expect(
+			readFileSync(run(temp, exe, "playbook", "feature"), "utf8"),
+		).toContain("Updated feature playbook.");
+		expect(readFileSync(originalPath, "utf8")).toBe(original);
 		expect(run(temp, exe, "upgrade")).toContain("up to date");
 
 		run(temp, exe, "update", "--no-auto");
