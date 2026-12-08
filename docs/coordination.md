@@ -59,7 +59,7 @@ In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommenda
 
 ## Verify and improve
 
-For a feature, the `kiros-feature-review` skill prepares a review for someone new to the objective. A two-to-three-minute skim should cover the problem, observable change, evidence and decision. The review groups changed files by responsibility, explains customer impact and identifies any outstanding migration or communication. Link detailed evidence, the preview and the PR when available. A ChatGPT Site or Claude Artifact can present the same review when supported.
+For a feature, the `kiros-feature-review` skill prepares a review for someone new to the objective. A two-to-three-minute skim should cover the problem, observable change, evidence and decision. The review groups changed files by responsibility, explains customer impact and identifies any outstanding migration or communication. When a change crosses components or alters what two worktrees share, the skill calls for a small diagram of the affected path alongside the test that verifies the behavior. Link detailed evidence, the preview and the PR when available. A ChatGPT Site or Claude Artifact can present the same review when supported.
 
 `kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. For PR delivery, `kiros publish ID` puts it in the draft PR description. An objective can request several deliverables. Repeat `--as` for additional kinds or attach Markdown with `--report FILE` and `--artifact FILE`.
 
@@ -69,6 +69,6 @@ Use `kiros improvements` to see recurring causes, proposals and their observed p
 
 ## Follow up on a review
 
-Run `kiros follow-up ID NUMBER "Show that B still works after removing A"` with the saved review number shown by `kiros review ID`. Kiros retains the request, review and checkout. Every new follow-up sends an explicit `poteto-mode` invocation to the owner. The router can choose the previous playbook again. The objective stays in `routing` until the owner records the selected playbook for this review with `objective.plan`. If the skill is unavailable, the follow-up remains blocked.
+Run `kiros follow-up ID NUMBER "Show that B still works after removing A"` with the saved review number shown by `kiros review ID`. Kiros retains the request, review and checkout. For each new follow-up, Kiros sends `$poteto-mode` to Codex or `/poteto-mode` to Claude Code with the request, review reference and previous playbook name. The router can choose the previous playbook again. The objective stays in `routing` until the owner records the selected playbook for this review with `objective.plan`. If the skill is unavailable, the follow-up remains blocked.
 
 Repeating the same request for the same review reuses the dispatch. For `pending`, retry after restoring runtime access. For `unconfirmed`, inspect the terminal before using a handoff to recover. The next delivery names the review it answers. Use `kiros review ID NUMBER` to read the earlier version.

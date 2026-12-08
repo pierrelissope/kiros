@@ -35,6 +35,16 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 
 [Run a client against the socket](build.md) · [Follow an objective](how-it-works.md)
 
+## Track a review follow-up
+
+Send `{"method":"objective.followUp","params":{"id":"exports","review":12,"text":"Show the result with an empty CSV."}}`. Replace `12` with the latest saved review’s `number`. Each review accepts one follow-up request. Repeating the same text reuses the recorded request.
+
+Read the `followUp` object returned by `objective.get` to track progress.
+
+- `dispatch` reports delivery to the runtime. After `sent`, playbook selection may still be pending.
+- `previousPlaybook` records the earlier choice. The owner submits `playbook` and `followUpOf: 12` via `objective.plan`. The chosen name appears in `followUp.playbook`, even when the router selects the same playbook again.
+- `answer` holds the number of the first review delivered in response. Pass this number to `result.get` to read it. Its `followUpOf` points back to review 12.
+
 ## Coordination
 
 | Method | Parameters | Result |
