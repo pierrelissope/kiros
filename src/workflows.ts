@@ -11,11 +11,11 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { packSkills } from "./pack-skills" with { type: "macro" };
 
-const bundle = packSkills();
-
-function workflowRoot() {
+async function workflowRoot() {
+	if (!Bun.main.startsWith("/$bunfs/"))
+		return resolve(import.meta.dir, "../skills");
+	const { bundle } = await import("./embedded-workflows");
 	const base = resolve(
 		process.env.KIROS_SKILL_HOME ?? homedir(),
 		".local/share/kiros/workflows",
@@ -45,8 +45,8 @@ function workflowRoot() {
 	return root;
 }
 
-export function workflows(kind: "skill" | "playbook", args: string[]) {
-	const root = workflowRoot();
+export async function workflows(kind: "skill" | "playbook", args: string[]) {
+	const root = await workflowRoot();
 	const skills = join(root, "pstack/skills");
 	const playbooks = join(skills, "poteto-mode/playbooks");
 	const files = new Map<string, string>();
@@ -73,9 +73,9 @@ export function workflows(kind: "skill" | "playbook", args: string[]) {
 	return path;
 }
 
-export function installSkills() {
+export async function installSkills() {
 	const home = process.env.KIROS_SKILL_HOME ?? homedir();
-	const root = workflowRoot();
+	const root = await workflowRoot();
 	const files = ["kiros", "kiros-feature-review"].flatMap((name) => {
 		const content = readFileSync(join(root, name, "SKILL.md"), "utf8");
 		return [".agents", ".claude"].map((dir) => ({

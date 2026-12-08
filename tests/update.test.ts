@@ -66,6 +66,16 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 			`url.file://${upstream}.insteadOf`,
 			"https://github.com/pierrelissope/kiros.git",
 		);
+		const consumer = join(temp, "consumer/node_modules/kiros");
+		for (const f of ["src", "skills"])
+			cpSync(join(upstream, f), join(consumer, f), { recursive: true });
+		const packagedCli = join(consumer, "src/cli.ts");
+		expect(
+			run(temp, process.execPath, packagedCli, "playbook", "feature"),
+		).toBe(
+			join(consumer, "skills/pstack/skills/poteto-mode/playbooks/feature.md"),
+		);
+		run(temp, process.execPath, packagedCli, "install-skills");
 		const initial = commit("Initial CLI");
 		run(upstream, "sh", "./install.sh");
 		expect(readFileSync(marker, "utf8").trim()).toBe(initial);
