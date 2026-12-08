@@ -52,6 +52,8 @@ Choisis **New objective**, décris le résultat attendu et clique sur **Add to q
 
 L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Pour accepter la dernière revue dont les contrôles ont réussi, choisis **Mark as done** en haut de la fiche. L’objectif passe dans **Done** et ses livrables restent accessibles. Cette acceptation est indépendante de la fusion d’une pull request.
 
+Pour entendre une alerte quand un agent demande une décision, ouvre **Settings** et coche **Play a sound for new escalations**. Clique sur **Test sound** pour écouter le son. Garde l’onglet ouvert. Si tu le rouvres, clique une fois dans la page pour autoriser la lecture audio. Ton navigateur garde ce réglage pour la même adresse et le même port.
+
 Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et leurs terminaux enfants actifs dans Herdr. **View terminal** affiche la sortie en lecture seule, actualisée toutes les quatre secondes tant que la fenêtre est visible. **Open in Herdr** ouvre le même terminal pour interagir avec l’agent. Un worker rattaché avec le fournisseur `web` possède un lien **Open session**.
 
 Les icônes de la file et de la fiche utilisent les mêmes repères. L’ambre indique une décision ou un blocage, le bleu une activité en cours, le violet une revue à lire, le vert une étape terminée ou un contrôle réussi et le rouge un échec.
