@@ -17,6 +17,7 @@ const phases = {
 	routing: "Routing",
 	waiting: "Waiting",
 	ready: "Ready for review",
+	done: "Done",
 	needs_attention: "Verification failed",
 };
 
@@ -32,15 +33,25 @@ const labels = {
 	friction: "Reported friction",
 };
 
-function detailHeader(objective) {
+function detailHeader(objective, review) {
 	const pendingDecision = objective.inbox.some(
 		(entry) => entry.kind === "decision" && entry.answer === null,
 	);
-	const phase = pendingDecision
-		? "Needs decision"
-		: (phases[objective.phase] ?? objective.phase);
+	const phase =
+		objective.status === "done"
+			? "Done"
+			: pendingDecision
+				? "Needs decision"
+				: (phases[objective.phase] ?? objective.phase);
 	const owner = objective.owner;
 	const runtime = { codex: "Codex", claude: "Claude" }[owner?.runtime];
+	const canComplete =
+		objective.status === "ready" &&
+		!pendingDecision &&
+		objective.gate.open &&
+		review &&
+		review.number === objective.results.at(-1)?.number &&
+		review.stale === false;
 	const canLaunch =
 		!owner?.address &&
 		objective.gate.open &&
@@ -52,6 +63,7 @@ function detailHeader(objective) {
 		${objective.intent !== objective.title ? `<p class="objective-intent">${esc(objective.intent)}</p>` : ""}
 		<div class="facts">${icon("terminal")}${esc(runtime ?? "No agent assigned")}
 			${objective.deliverables.length ? `<i></i>${icon("file-text")}${objective.deliverables.map((kind) => esc(kinds[kind] ?? kind)).join(" · ")}` : ""}
+			${canComplete ? '<button class="btn primary" data-action="complete">Mark as done</button>' : ""}
 			${canLaunch ? '<button class="btn" data-action="run">Launch agent</button>' : ""}
 		</div>
 	</div>`;
@@ -230,6 +242,6 @@ function executionFeed(objective, review) {
 
 export function objectiveView(objective, { filter, step, review }) {
 	const steps = objective.plan?.steps ?? [];
-	return `${detailHeader(objective)}${pipeline(steps, step)}
+	return `${detailHeader(objective, review)}${pipeline(steps, step)}
 		<div class="split">${executionFeed(objective, review)}${stepInspector(objective, steps, filter, step)}</div>`;
 }

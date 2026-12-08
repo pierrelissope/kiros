@@ -17,7 +17,7 @@ Run `kiros --version` to confirm your shell can find it. If needed, add the dire
 
 ## Update Kiros
 
-Run `kiros update` (or `kiros upgrade`) from any directory to install the latest commit on the official `main` branch and refresh the Claude Code and Codex skills.
+Run `kiros update` (or `kiros upgrade`) from any directory to install the latest commit on the official `main` branch with its bundled web client and the Claude Code and Codex skills. A running installed web server switches to the new version on the same local address after active requests finish. An open tab picks up the new interface on its next refresh after you close any open dialog.
 
 Opt in with `kiros update --auto`. Using the CLI then triggers a background check at most once every 24 hours. Subsequent commands use the updated installation. Automatic updates start disabled. Turn them off with `kiros update --no-auto`.
 
@@ -46,7 +46,7 @@ Run `kiros web` from the project and open the displayed address on the same mach
 
 Choose **New objective** to describe the outcome and select any required deliverables. Open the queued objective and choose **Launch agent** to start a Codex or Claude session through Herdr. The pipeline and step list show the plan as the owner updates it. Filter the list by state to inspect work in parallel, outstanding decisions and prerequisites.
 
-**Inbox** collects decisions, notices and proposed practices for this project. A reply is recorded in Kiros with its revision and the client displays the notification outcome. Return to the objective for its updated plan. For delivered work, open a review version to read its report, expand a check, download its patch or request a follow-up. Visible pages refresh as other clients update the project.
+**Inbox** collects decisions, notices and proposed practices for this project. A reply is recorded in Kiros with its revision and the client displays the notification outcome. Return to the objective for its updated plan. For delivered work, open a review version to read its report, expand a check, download its patch or request a follow-up. When you accept the latest passing review, choose **Mark as done** in the objective header. The objective moves to **Done** and its deliverables remain accessible. Acceptance records your decision in Kiros independently of merging a pull request.
 
 ## Get your first result
 

@@ -15,8 +15,15 @@ import type { Review } from "./review";
 import { runApi } from "./server";
 import { renderWebReview } from "./web-review";
 
+const instance = crypto.randomUUID();
 const assets = new Map<string, [string, string | Blob]>([
-	["/", ["text/html; charset=utf-8", String(html)]],
+	[
+		"/",
+		[
+			"text/html; charset=utf-8",
+			String(html).replace("KIROS_WEB_INSTANCE", instance),
+		],
+	],
 	["/app.js", ["text/javascript", app]],
 	["/ui.js", ["text/javascript", ui]],
 	["/objective.js", ["text/javascript", objective]],
@@ -35,6 +42,7 @@ const parameters = new Map<string, string[]>([
 	["objective.add", ["id", "intent", "deliverables"]],
 	["objective.run", ["id", "runtime"]],
 	["objective.context", ["id", "text"]],
+	["objective.complete", ["id", "review"]],
 	["objective.followUp", ["id", "review", "text"]],
 	["result.get", ["id", "number"]],
 	["inbox.resolve", ["ref", "revision", "answer", "outcome", "commit"]],
@@ -122,7 +130,7 @@ export function serveWeb(core: Kiros, port = 0) {
 					};
 					return Response.json(
 						{ project: basename(core.root), objectives, items },
-						{ headers },
+						{ headers: { ...headers, "X-Kiros-Web-Instance": instance } },
 					);
 				}
 				if (

@@ -9,6 +9,7 @@ const groups = {
 	review: ["In review", "file-text"],
 	waiting: ["Waiting", "clock-counter-clockwise"],
 	queued: ["Queued", "circle-dashed"],
+	done: ["Done", "check-circle"],
 };
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
@@ -37,6 +38,16 @@ async function api(method, params = {}) {
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ method, params }),
 	});
+	const instance = response.headers.get("X-Kiros-Web-Instance");
+	if (
+		instance &&
+		instance !== document.documentElement.dataset.instance &&
+		!modal.open &&
+		!busy &&
+		document.activeElement?.id !== "query"
+	) {
+		location.reload();
+	}
 	const result = await response.json();
 	if (!response.ok) throw Error(result.error || "The factory is unavailable.");
 	return result;
@@ -58,6 +69,7 @@ function question(job) {
 	);
 }
 function group(job) {
+	if (job.status === "done") return "done";
 	if (question(job)) return "decision";
 	if (job.phase === "waiting") return "waiting";
 	if (job.phase === "queued") return "queued";
@@ -65,6 +77,7 @@ function group(job) {
 	return "running";
 }
 function signal(job) {
+	if (job.status === "done") return "Review accepted";
 	const decision = question(job);
 	if (decision) return decision.text;
 	if (job.phase === "waiting")
@@ -347,7 +360,20 @@ function newObjective() {
 function objectiveAction(action, retry) {
 	const id = objective.id,
 		number = review?.number;
-	if (action === "context") {
+	if (action === "complete") {
+		form(
+			{
+				title: "Mark objective as done?",
+				description: `Accept review ${number} and move this objective to Done. Its review and deliverables will stay available.`,
+				fields: [],
+				submit: "Mark as done",
+			},
+			async () => {
+				await api("objective.complete", { id, review: number });
+				return "Objective marked as done.";
+			},
+		);
+	} else if (action === "context") {
 		form(
 			{
 				title: "Add context",

@@ -177,6 +177,10 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 		expect(artifact).toContain('href="https://example.org/guide"');
 		expect(artifact).not.toContain("file:");
 		expect(artifact).not.toContain("<img");
+		expect(
+			(await api("objective.complete", { id, review: review.number })).status,
+		).toBe("done");
+		expect((await api("web.overview")).objectives[0].phase).toBe("done");
 	} finally {
 		await server.stop(true);
 		core.close();

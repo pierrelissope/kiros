@@ -7,6 +7,8 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
+	writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -59,6 +61,41 @@ function installation(cwd: string) {
 	return { revision, binDir, globalCli };
 }
 
+// Key the update signal by the installed command so independent installations stay isolated.
+function webUpdateFile(command: string) {
+	return join(stateDir, `web-${Bun.hash(command).toString(16)}.revision`);
+}
+
+export function followWebUpdates(port: number, drain: () => Promise<void>) {
+	const execve = process.execve;
+	if (!execve) return;
+	let command: string;
+	try {
+		command = installation(process.cwd()).globalCli ?? cli;
+	} catch {
+		// Checkouts and unregistered standalone builds are managed by their developer.
+		return;
+	}
+	const file = webUpdateFile(command);
+	const modified = () => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+	const initial = modified();
+	const timer = setInterval(async () => {
+		const current = modified();
+		if (current === undefined || current === initial) return;
+		clearInterval(timer);
+		await drain();
+		const argv = [
+			process.execPath,
+			...(compiled ? [] : [command]),
+			"web",
+			"--port",
+			String(port),
+		];
+		execve(process.execPath, argv, process.env);
+	}, 1500);
+	timer.unref();
+}
+
 function installUpdate(cwd: string) {
 	const { revision, binDir, globalCli } = installation(cwd);
 	const remote = run(
@@ -103,7 +140,8 @@ function installUpdate(cwd: string) {
 		}
 		run("sh", ["./install.sh"], cwd, { ...process.env, KIROS_BIN_DIR: binDir });
 	}
-	return `Updated Kiros and its skills to ${remote.slice(0, 7)}.`;
+	writeFileSync(webUpdateFile(globalCli ?? cli), remote);
+	return `Updated Kiros, its web client and its skills to ${remote.slice(0, 7)}.`;
 }
 
 export function update(args: string[]) {
