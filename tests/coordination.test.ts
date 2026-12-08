@@ -438,8 +438,8 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 		).toThrow("changed");
 		const rows = JSON.parse(readFileSync(registry, "utf8"));
 		expect(rows).toHaveLength(2);
-		expect(rows[0].argv.at(-1)).toContain("/poteto-mode");
-		expect(rows[1].argv.at(-1)).toContain("$poteto-mode");
+		expect(rows[0].argv.at(-1)).toStartWith("/poteto-mode ");
+		expect(rows[1].argv.at(-1)).toStartWith("$poteto-mode ");
 		expect(rows[0]).toMatchObject({
 			state: "finished",
 			argv: [

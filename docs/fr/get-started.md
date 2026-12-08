@@ -13,6 +13,10 @@ kiros install-skills
 
 Vérifie avec `kiros --version`. Si le terminal ne trouve pas la commande, ajoute à ton PATH le dossier indiqué par `bun pm bin -g`. Si tu utilises npm et préfères un exécutable autonome, clone le dépôt Kiros et lance `./install.sh` dans cette copie.
 
+L’installation enregistre `poteto-mode` comme skill natif dans Codex et Claude Code. Au démarrage d’un nouvel objectif, Kiros commence son message par `$poteto-mode` ou `/poteto-mode` selon le runtime. Les deux entrées pointent vers le routeur livré avec Kiros.
+
+Kiros inclut les skills et playbooks pstack. Lance `kiros skill` ou `kiros playbook` pour voir les noms disponibles. Une commande comme `kiros playbook feature` affiche le chemin absolu du fichier Markdown, même hors du dépôt. Dans un autre runtime capable de lire un fichier, demande à l’agent de lire le fichier indiqué par `kiros skill kiros`, puis celui de `kiros skill poteto-mode`. Le routeur inclut des adaptateurs Codex, Claude Code et un guide portable. Une mise à jour de Kiros fournit la version correspondante du catalogue.
+
 **Si tu veux que Kiros lance l’agent**, installe Herdr Core et vérifie que `hc --version` fonctionne. `kiros run`, la connexion à ce terminal avec `kiros open` et le passage de relais avec `kiros handoff` utilisent `hc`. Il te faut aussi la CLI Claude Code ou Codex de ton choix, déjà connectée. Si ton agent est déjà ouvert, `kiros start ID` prépare sa copie de travail. La file, les plans, l’inbox et la revue fonctionnent sans Herdr Core. [Installer Herdr Core](https://herdr.dev/core/)
 
 ## Mettre Kiros à jour

@@ -6,7 +6,9 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,12 +58,41 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		const source = resolve(import.meta.dir, "..");
 		for (const f of ["install.sh", "src", "skills", "web", "vendor"])
 			cpSync(join(source, f), join(upstream, f), { recursive: true });
+		const external = join(temp, "local-only");
+		mkdirSync(external);
+		writeFileSync(join(external, "SKILL.md"), "Local to the build machine");
+		symlinkSync(external, join(upstream, "skills/local-only"), "dir");
 		git("init", "-q", "-b", "main");
 		git(
 			"config",
 			"--global",
 			`url.file://${upstream}.insteadOf`,
 			"https://github.com/pierrelissope/kiros.git",
+		);
+		const consumer = join(temp, "consumer/node_modules/kiros");
+		for (const f of ["src", "skills", "web", "vendor"])
+			cpSync(join(upstream, f), join(consumer, f), { recursive: true });
+		const packagedCli = join(consumer, "src/cli.ts");
+		expect(
+			run(temp, process.execPath, packagedCli, "playbook", "feature"),
+		).toBe(
+			realpathSync(
+				join(consumer, "skills/pstack/skills/poteto-mode/playbooks/feature.md"),
+			),
+		);
+		run(temp, process.execPath, packagedCli, "install-skills");
+		const separate = join(temp, "custom-profile");
+		const custom = join(separate, ".claude/skills/poteto-mode");
+		mkdirSync(custom, { recursive: true });
+		writeFileSync(join(custom, "SKILL.md"), "My own router");
+		expect(() =>
+			execFileSync(process.execPath, [packagedCli, "install-skills"], {
+				env: { ...env, KIROS_SKILL_HOME: separate },
+				stdio: "pipe",
+			}),
+		).toThrow();
+		expect(readFileSync(join(custom, "SKILL.md"), "utf8")).toBe(
+			"My own router",
 		);
 		const initial = commit("Initial CLI");
 		run(upstream, "sh", "./install.sh");
@@ -114,7 +145,30 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		const installedGuide = join(temp, ".claude", "skills", "kiros", "SKILL.md");
 		const nextSkill = `${readFileSync(guide, "utf8")}\nSecond revision\n`;
 		writeFileSync(guide, nextSkill);
-		const next = commit("Update skill");
+		const feature = "skills/pstack/skills/poteto-mode/playbooks/feature.md";
+		const originalPath = run(temp, exe, "playbook", "feature");
+		const original = readFileSync(originalPath, "utf8");
+		expect(original).toBe(readFileSync(join(upstream, feature), "utf8"));
+		const router = run(temp, exe, "skill", "poteto-mode");
+		for (const guide of ["codex", "claude-code", "portable"])
+			expect(
+				existsSync(resolve(router, "../../../docs/harness", `${guide}.md`)),
+			).toBe(true);
+		expect(run(temp, exe, "skill").split("\n")).toContain(
+			"kiros-feature-review",
+		);
+		expect(run(temp, exe, "skill").split("\n")).not.toContain("local-only");
+		expect(run(temp, exe, "playbook").split("\n")).toContain("investigation");
+		expect(() => run(temp, exe, "playbook", "../feature")).toThrow();
+		for (const dir of [".agents", ".claude"])
+			expect(realpathSync(join(temp, dir, "skills/poteto-mode/SKILL.md"))).toBe(
+				realpathSync(router),
+			);
+		writeFileSync(
+			join(upstream, feature),
+			`${original}\nUpdated feature playbook.\n`,
+		);
+		const next = commit("Update skill and playbook");
 		run(temp, exe, "update", "--auto");
 		expect(run(temp, exe, "--version")).toMatch(/^\d/);
 		for (
@@ -126,6 +180,14 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		expect(readFileSync(marker, "utf8").trim()).toBe(next);
 		expect(readFileSync(installedGuide, "utf8")).toBe(nextSkill);
 		await waitForTitle("Factory v2");
+		expect(
+			readFileSync(run(temp, exe, "playbook", "feature"), "utf8"),
+		).toContain("Updated feature playbook.");
+		expect(readFileSync(originalPath, "utf8")).toBe(original);
+		for (const dir of [".agents", ".claude"])
+			expect(realpathSync(join(temp, dir, "skills/poteto-mode/SKILL.md"))).toBe(
+				realpathSync(run(temp, exe, "skill", "poteto-mode")),
+			);
 		expect(run(temp, exe, "upgrade")).toContain("up to date");
 
 		run(temp, exe, "update", "--no-auto");

@@ -62,9 +62,12 @@ export function requestFollowUp(
 		.immediate();
 }
 
+export function routerInvocation(runtime: "codex" | "claude") {
+	return runtime === "codex" ? "$poteto-mode" : "/poteto-mode";
+}
+
 export function routingPrompt(runtime: "codex" | "claude", f: FollowUp) {
-	const invocation = runtime === "codex" ? "$poteto-mode" : "/poteto-mode";
-	return `${invocation} Select the playbook anew for this Kiros follow-up. Read kiros show ${f.objective} and kiros review ${f.objective} ${f.review} in the objective checkout. The previous playbook (${f.previousPlaybook ?? "none"}) is context only. You may select it again. Record the router's actual selection via objective.plan with id ${f.objective}, followUpOf ${f.review}, playbook, current revision and the updated steps. If the router cannot run, report the blocker and stop before execution. Follow-up request: ${JSON.stringify(f.text)}`;
+	return `${routerInvocation(runtime)} Follow the runtime adapter. Select the playbook anew for this Kiros follow-up. Read kiros show ${f.objective} and kiros review ${f.objective} ${f.review} in the objective checkout. The previous playbook (${f.previousPlaybook ?? "none"}) is context only. You may select it again. Record the router's actual selection via objective.plan with id ${f.objective}, followUpOf ${f.review}, playbook, current revision and the updated steps. If the router cannot run, report the blocker and stop before execution. Follow-up request: ${JSON.stringify(f.text)}`;
 }
 
 export function requireRoute(f: FollowUp | null) {
