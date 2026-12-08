@@ -8,12 +8,12 @@
 	--control-border: #d7d8dd;
 	--muted: #f4f4f5;
 	--ring: #505258;
-	--danger: #a73232;
+	--danger: #ad3035;
 	--control-shadow: 0 1px 2px rgb(22 24 30 / 6%);
-	--amber: #88580c;
-	--blue: #356496;
-	--green: #417157;
-	--violet: #755492;
+	--amber: #8b5104;
+	--blue: #2058aa;
+	--green: #216745;
+	--violet: #70409d;
 	--mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 * {
@@ -797,7 +797,8 @@ button:disabled {
 	background: #eff3f8;
 }
 .step .status {
-	font-size: 10px;
+	font-size: 11px;
+	font-weight: 550;
 	margin-left: auto;
 	white-space: nowrap;
 }
@@ -883,7 +884,7 @@ button:disabled {
 	font-size: 13px;
 	font-weight: 550;
 }
-.field > :is(input:not([type="hidden"]), textarea),
+.field > :where(input:not([type="hidden"]), textarea),
 .field .select > button {
 	min-height: 36px;
 	width: 100%;
@@ -892,8 +893,11 @@ button:disabled {
 	padding: 7px 10px;
 }
 .field > textarea {
-	min-height: 100px;
-	resize: vertical;
+	field-sizing: content;
+	min-height: min(4.5rem, 30dvh);
+	max-height: min(15rem, 35dvh);
+	overflow-y: auto;
+	resize: none;
 }
 .dialog .select > [data-popover] {
 	position: static;
@@ -1229,6 +1233,8 @@ a {
 	font-weight: 550;
 }
 .signal {
+	font-size: 12px;
+	font-weight: 550;
 	display: -webkit-box;
 	-webkit-line-clamp: 2;
 	-webkit-box-orient: vertical;

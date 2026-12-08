@@ -188,7 +188,7 @@ function queueRow(job) {
 		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
 		: "—";
 	return `<a class="queueRow" href="${href(job.id)}"><span class="queueTitle"><span class="id">${esc(job.id)}</span>
- <b>${esc(job.title)}</b></span><span class="signal" title="${text}">${statusIcon(state, "activity-icon")}${text}</span>
+ <b>${esc(job.title)}</b></span><span class="signal tone-${state}" title="${text}">${statusIcon(state, "activity-icon")}${text}</span>
  <span class="agent">${runtime}</span><span class="mini">${miniProgress(job)}</span></a>`;
 }
 function updateRows() {
@@ -354,6 +354,25 @@ function fieldControl(field) {
 	}
 	return `<div class="field"${field.required ? ` data-required="${name}"` : ""}><label for="${id}">${label}</label>${control}<p id="error-${name}" class="field-error" hidden></p></div>`;
 }
+// Older browsers need an explicit height to follow wrapped or prefilled text.
+function fitTextarea(field) {
+	const border = field.offsetHeight - field.clientHeight;
+	const scrollTop = field.scrollTop;
+	field.style.height = "auto";
+	field.style.height = `${field.scrollHeight + border}px`;
+	field.scrollTop = scrollTop;
+}
+const needsTextareaSizing = !CSS.supports("field-sizing", "content");
+function fitOpenTextareas() {
+	if (needsTextareaSizing && modal.open)
+		modal.querySelectorAll("textarea").forEach(fitTextarea);
+}
+if (needsTextareaSizing) {
+	modal.addEventListener("input", ({ target }) => {
+		if (target instanceof HTMLTextAreaElement) fitTextarea(target);
+	});
+	window.addEventListener("resize", fitOpenTextareas);
+}
 function form(config, callback) {
 	submitForm = callback;
 	const confirmation = !config.fields.length;
@@ -365,6 +384,7 @@ function form(config, callback) {
 		confirmation ? "confirm" : "form",
 		config.description,
 	);
+	fitOpenTextareas();
 	const first = $("#fields").querySelector(
 		'textarea,button,input:not([type="hidden"])',
 	);
