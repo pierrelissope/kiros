@@ -12,6 +12,7 @@ import interFont from "../web/inter.woff2" with { type: "file" };
 import keyboard from "../web/keyboard.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
+import sounds from "../web/sounds.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
 import workers from "../web/workers.js" with { type: "text" };
 import type { Request as ApiRequest, Kiros } from "./core";
@@ -36,6 +37,7 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/basecoat.js", ["text/javascript", basecoat]],
 	["/app.js", ["text/javascript", app]],
 	["/keyboard.js", ["text/javascript", keyboard]],
+	["/sounds.js", ["text/javascript", sounds]],
 	["/ui.js", ["text/javascript", ui]],
 	["/workers.js", ["text/javascript", workers]],
 	["/objective.js", ["text/javascript", objective]],

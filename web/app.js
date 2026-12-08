@@ -1,6 +1,15 @@
 import { inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
 import { downloadPatch, objectiveView } from "./objective.js";
+import {
+	loadSoundPreference,
+	observeEscalations,
+	setSoundsEnabled,
+	settingsView,
+	soundsEnabled,
+	testSound,
+	unlockSound,
+} from "./sounds.js";
 import { esc, icon, objectiveGroup, selectControl, statusIcon } from "./ui.js";
 
 import { previewWorker } from "./workers.js";
@@ -15,6 +24,7 @@ const groups = {
 	done: "Done",
 	stopped: "Stopped",
 };
+const pages = { inbox: "Inbox", settings: "Settings" };
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
 let objective = null;
@@ -47,6 +57,7 @@ let busy = false;
 let sidebarAfterSubmit = false;
 let toastTimer;
 const modal = $("dialog");
+loadSoundPreference();
 
 async function api(method, params = {}) {
 	const response = await fetch("/api", {
@@ -73,7 +84,8 @@ function route() {
 	if (hash.startsWith("objective/"))
 		return { screen: "objective", id: hash.slice(10) };
 	return {
-		screen: Object.hasOwn(groups, hash) || hash === "inbox" ? hash : "all",
+		screen:
+			Object.hasOwn(groups, hash) || Object.hasOwn(pages, hash) ? hash : "all",
 	};
 }
 function href(id) {
@@ -108,7 +120,7 @@ function signal(job) {
 function navLink(key, label, glyph, count) {
 	const active = route().screen === key;
 	return `<a class="nav ${active ? "active" : ""}" ${count === 0 ? 'data-empty="true"' : ""} ${active ? 'aria-current="page"' : ""} href="#${key}">
-   ${glyph}<span>${label}</span><small>${count}</small></a>`;
+   ${glyph}<span>${label}</span>${count === undefined ? "" : `<small>${count}</small>`}</a>`;
 }
 function updateNav() {
 	const counts = Object.fromEntries(Object.keys(groups).map((key) => [key, 0]));
@@ -131,7 +143,8 @@ function updateNav() {
 	);
 	const html = `<div class="label">Workspace</div>
    ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
-   ${navLink("inbox", "Inbox", icon("tray"), overview.items.length)}
+   ${navLink("inbox", pages.inbox, icon("tray"), overview.items.length)}
+   ${navLink("settings", pages.settings, icon("sliders"))}
    <div class="label">Work queue</div>
    ${sections.map(([key, label]) => navLink(key, label, statusIcon(key), counts[key])).join("")}
    ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}`;
@@ -243,13 +256,11 @@ function render() {
 	$("#path").textContent =
 		(overview.project || "Factory") +
 		" / " +
-		(screen === "objective" ? id : screen === "inbox" ? "Inbox" : "Work queue");
+		(screen === "objective" ? id : pages[screen] || "Work queue");
 	document.title = `${
 		screen === "objective"
 			? objective?.title || id
-			: screen === "inbox"
-				? "Inbox"
-				: groups[screen] || "Factory"
+			: pages[screen] || groups[screen] || "Factory"
 	} · Kiros`;
 	let html;
 	if (screen === "objective") {
@@ -264,6 +275,8 @@ function render() {
 				: `<p class="empty" role="status">${icon("circle-notch", "spin inline-spinner")}Loading objective…</p>`;
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
+	} else if (screen === "settings") {
+		html = settingsView();
 	} else {
 		html = toolbar(screen);
 	}
@@ -272,7 +285,7 @@ function render() {
 		if (
 			!lastContent ||
 			screen === "objective" ||
-			screen === "inbox" ||
+			Object.hasOwn(pages, screen) ||
 			!$("#query") ||
 			(document.activeElement !== $("#query") &&
 				!document.querySelector('.toolbar [aria-expanded="true"]'))
@@ -288,6 +301,7 @@ function render() {
 			lastContent = html;
 		}
 	}
+	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
 	if ($("#rows")) updateRows();
 	if (focus && !active.isConnected) {
 		const replacement = view.querySelectorAll(focus)[occurrence];
@@ -300,13 +314,21 @@ function render() {
 	}
 }
 // A navigation or a more recent read supersedes every older response.
-async function refresh() {
+async function refresh(soundsOnly = false) {
 	const version = ++requestVersion;
 	const { screen, id } = route();
 	reading = true;
 	try {
+		const overviewRead = api("web.overview").then((factory) => {
+			if (version === requestVersion) observeEscalations(factory.items);
+			return factory;
+		});
+		if (soundsOnly) {
+			await overviewRead;
+			return;
+		}
 		const [factory, detail, sessions] = await Promise.all([
-			api("web.overview"),
+			overviewRead,
 			screen === "objective" ? api("objective.get", { id }) : null,
 			screen === "objective" ? api("web.workers", { id }) : null,
 		]);
@@ -335,7 +357,7 @@ async function refresh() {
 		$("#network").hidden = true;
 		render();
 	} catch (error) {
-		if (version !== requestVersion) return;
+		if (soundsOnly || version !== requestVersion) return;
 		if (screen === "objective" && error.message === "Unknown objective.") {
 			recent.delete(id);
 			location.hash = "#all";
@@ -703,6 +725,9 @@ $("#menu").onclick = () =>
 $("#search").innerHTML =
 	`${icon("magnifying-glass")}<span>Search</span><kbd>⌘ K</kbd>`;
 $("#search").onclick = search;
+document.addEventListener("keydown", (e) => {
+	if (soundsEnabled && e.isTrusted) unlockSound();
+});
 installKeyboard({
 	search,
 	newObjective,
@@ -729,12 +754,22 @@ document.addEventListener("input", (e) => {
 	}
 });
 document.addEventListener("change", (e) => {
+	if (e.target.id === "escalation-sounds") {
+		if (!setSoundsEnabled(e.target.checked))
+			tell("Your browser could only save this setting for this tab.");
+		if (soundsEnabled)
+			unlockSound().then((ready) => {
+				if (!ready)
+					tell("Sound is unavailable. Check your browser’s audio settings.");
+			});
+	}
 	if (e.target.matches('.select[data-name="owner"]')) {
 		agent = e.detail.value;
 		updateRows();
 	}
 });
 document.addEventListener("click", (event) => {
+	if (soundsEnabled && event.isTrusted) unlockSound();
 	if (event.target.closest(".skip")) {
 		event.preventDefault();
 		$("#view").focus();
@@ -748,7 +783,12 @@ document.addEventListener("click", (event) => {
 	const button = event.target.closest("[data-action]");
 	if (!button) return;
 	const { action, id } = button.dataset;
-	if (action === "new") newObjective();
+	if (action === "test-sound") {
+		testSound().then((played) => {
+			if (!played)
+				tell("Sound is unavailable. Check your browser’s audio settings.");
+		});
+	} else if (action === "new") newObjective();
 	else if (action === "queue") location.hash = "#all";
 	else if (action.startsWith("inbox-")) {
 		const entry =
@@ -797,10 +837,16 @@ window.addEventListener("hashchange", () => {
 	window.scrollTo(0, 0);
 	refresh();
 });
+window.addEventListener("storage", () => {
+	loadSoundPreference();
+	if (route().screen === "settings") render();
+});
 document.addEventListener("visibilitychange", () => {
 	if (!document.hidden && !busy && !modal.open) refresh();
 });
 setInterval(() => {
-	if (!document.hidden && !busy && !reading && !modal.open) refresh();
+	if (reading) return;
+	if (!document.hidden && !busy && !modal.open) refresh();
+	else if (soundsEnabled) refresh(true);
 }, 6000);
 refresh();
