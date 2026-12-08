@@ -50,6 +50,7 @@
 .saved-review .btn,
 .saved-review > a {
 	margin: 8px 8px 0 0;
+	vertical-align: middle;
 }
 .saved-review summary svg {
 	vertical-align: middle;
