@@ -83,6 +83,9 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | Method | Parameters (optional in brackets) |
 | --- | --- |
 | `web.overview` | None |
+| `web.workers` | `id` |
+| `web.workerScreen` | `id`, `session` |
+| `web.openWorker` | `id`, `session` |
 | `objective.get` | `id` |
 | `objective.add` | `intent`, [`id`], [`deliverables`] |
 | `objective.run` | `id`, [`runtime`] |
@@ -94,6 +97,8 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists. Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` to the stored review fields.
+
+The three session methods are browser-server operations. `web.workers` returns `{sessions, available}`. Each session has a `key`, `name`, `role`, `provider`, `address`, `status` and `terminal` flag. For a session with `terminal: true`, pass its `key` as `session`. `web.workerScreen` returns `{text, status}` for a read-only preview. `web.openWorker` focuses the existing terminal in Herdr and returns `{opened: true}`. Each request resolves the session against the objective again.
 
 Send one JSON object with `method` and an optional `params` object. The request body limit is 1 MiB. The server requires its own host and origin and accepts `Sec-Fetch-Site` only when absent or `same-origin`. It returns 403 for a host or origin mismatch, 405 for a different HTTP method on `/api`, and 415 for a content type other than `application/json`. Unsupported API methods, extra parameter keys and application errors return 400 with a JSON `error` string. [Call the browser API](build.md#read-the-built-in-web-client)
 

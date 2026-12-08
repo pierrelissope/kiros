@@ -21,6 +21,22 @@ export function icon(name, cssClass = "") {
 	);
 }
 
+const statusSymbols = {
+	decision: "circle-half",
+	blocked: "circle-half",
+	running: "circle-notch",
+	review: "file-text",
+	done: "check-circle",
+	failed: "x",
+	queued: "circle-dashed",
+	ready: "circle-dashed",
+	waiting: "clock-counter-clockwise",
+};
+
+export function statusIcon(state, extraClass = "") {
+	return icon(statusSymbols[state], `tone-${state} ${extraClass}`.trim());
+}
+
 export function selectControl({
 	name,
 	label,

@@ -150,7 +150,7 @@ aside {
 .nav:focus-visible {
 	outline-offset: -2px;
 }
-.nav svg {
+.nav svg:where(:not([class*="tone-"])) {
 	color: #71747d;
 }
 .local {
@@ -289,6 +289,11 @@ h1 {
 .btn:where(:hover:not(:disabled)),
 .select > button[role="combobox"]:where(:hover) {
 	background: var(--muted);
+}
+.workers-panel .btn {
+	font-size: 11px;
+	min-height: 28px;
+	padding: 4px 8px;
 }
 .btn:active:not(:disabled) {
 	box-shadow: none;
@@ -492,6 +497,12 @@ button:disabled {
 	gap: 6px;
 	align-items: center;
 }
+.activity-icon {
+	width: 13px;
+	height: 13px;
+	margin-inline-end: 6px;
+	vertical-align: -2px;
+}
 .agent svg {
 	width: 13px;
 	height: 13px;
@@ -525,13 +536,15 @@ button:disabled {
 .point.blocked {
 	background: #ca9a51;
 }
+.bars .waiting,
 .seg.waiting,
 .point.waiting {
 	background: #c9cbd0;
 }
+.bars .ready,
 .seg.ready,
 .point.ready {
-	background: #b3b0c6;
+	background: #a4a8ae;
 }
 .tone-decision,
 .tone-blocked {
@@ -540,13 +553,16 @@ button:disabled {
 .tone-running {
 	color: var(--blue);
 }
-.tone-review,
+.tone-review {
+	color: var(--violet);
+}
+.tone-failed {
+	color: var(--danger);
+}
 .tone-done {
 	color: var(--green);
 }
-.tone-ready {
-	color: var(--violet);
-}
+.tone-ready,
 .tone-queued,
 .tone-waiting {
 	color: var(--soft);
@@ -974,7 +990,6 @@ dialog[data-mode="search"] .dialog-head {
 }
 .hit > svg {
 	justify-self: center;
-	color: var(--soft);
 }
 .hit .return-key {
 	opacity: 0;
@@ -1310,4 +1325,68 @@ aside {
 	.toolbar .lookup input {
 		width: 100%;
 	}
+}
+
+.nav[data-empty] :where(svg) {
+	color: #71747d;
+}
+.workers-panel {
+	border-bottom: 1px solid var(--edge);
+	padding-bottom: 16px;
+	margin-bottom: 18px;
+}
+.workers-panel ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.workers-panel li {
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px;
+	padding-block: 6px;
+}
+.workers-panel li > svg {
+	width: 15px;
+	height: 15px;
+}
+.workers-panel li b,
+.workers-panel li small {
+	display: block;
+	overflow-wrap: anywhere;
+}
+.workers-panel li b {
+	font-size: 13px;
+	font-weight: 550;
+}
+.workers-panel li small,
+.terminal-meta {
+	color: var(--soft);
+	font-size: 11px;
+}
+
+#factoryDialog[data-mode="terminal"] {
+	width: min(800px, calc(100vw - 32px));
+}
+.worker-output {
+	white-space: pre;
+	overflow: auto;
+	overscroll-behavior: contain;
+	max-height: 48dvh;
+	min-height: 10em;
+	margin: 8px 0 16px;
+	padding: 14px;
+	border: 1px solid var(--edge);
+	border-radius: 8px;
+	background: #f7f7f9;
+	color: var(--ink);
+	font:
+		12px / 1.5 ui-monospace,
+		monospace;
+}
+.terminal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
 }

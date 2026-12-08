@@ -1,5 +1,6 @@
 import { inboxItem } from "./inbox.js";
 import { esc, icon, statusIcon } from "./ui.js";
+import { workersPanel } from "./workers.js";
 
 const stepStates = {
 	done: ["Done", "check-circle"],
@@ -128,7 +129,7 @@ function stepInspector(objective, steps, filter, selected) {
 			<span class="status tone-${s.state}">${label}</span>
 		</div>`;
 	});
-	return `<section class="inspector"><div class="asideTitle"><h2>Steps</h2><small>${steps.length} total</small></div>
+	return `<section><div class="asideTitle"><h2>Steps</h2><small>${steps.length} total</small></div>
 		<div class="filters">${counts.join("")}</div>${rows.join("") || '<p class="fine">No steps to display.</p>'}
 	</section>`;
 }
@@ -235,11 +236,6 @@ function executionFeed(objective, review) {
 		(signal) =>
 			`<div class="evt"><b>${esc(signal.name)}</b><p>${esc(signal.evidence)}</p></div>`,
 	);
-	const workers = objective.workers.map(
-		(w) =>
-			`<p><b>${esc(w.name)}</b> · ${esc(w.provider)} · <code>${esc(w.address)}</code></p>`,
-	);
-	const owner = objective.owner;
 	const reasons = objective.gate.reasons.filter(
 		(reason) =>
 			!pending.some((item) => reason === `Decision pending: ${item.ref}`),
@@ -253,12 +249,11 @@ function executionFeed(objective, review) {
 		<button class="btn note" data-action="context">${icon("plus")}Add context</button>
 		${decisions.length ? `<details class="feed-details"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${esc(d.answer)}</p></div>`).join("")}</details>` : ""}
 		${signals.length ? `<details class="feed-details"><summary>Signals · ${signals.length}</summary>${signals.join("")}</details>` : ""}
-		${owner || workers.length ? `<details class="feed-details"><summary>Agent sessions</summary>${owner ? `<p>${esc(owner.runtime)} · ${esc(owner.address ?? "Awaiting terminal address")}</p>` : ""}${workers.join("")}</details>` : ""}
 	</section>`;
 }
 
-export function objectiveView(objective, { filter, step, review }) {
+export function objectiveView(objective, { filter, step, review, workerList }) {
 	const steps = objective.plan?.steps ?? [];
 	return `${detailHeader(objective, review)}${pipeline(steps, step)}
-		<div class="split">${executionFeed(objective, review)}${stepInspector(objective, steps, filter, step)}</div>`;
+		<div class="split">${executionFeed(objective, review)}<aside class="inspector">${workersPanel(workerList)}${stepInspector(objective, steps, filter, step)}</aside></div>`;
 }
