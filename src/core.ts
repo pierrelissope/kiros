@@ -34,7 +34,13 @@ import {
 } from "./inbox";
 import { metrics, observeCause, suggestPractices } from "./learning";
 import { captureConfig, localConfig } from "./local-config";
-import { dispatchFollowUp, launch, notifyDecision, owner } from "./owner";
+import {
+	dispatchFollowUp,
+	launch,
+	notifyDecision,
+	owner,
+	retireOwners,
+} from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import {
 	git,
@@ -147,11 +153,17 @@ export class Kiros {
 	close() {
 		this.db.close();
 	}
-	private objective(id: unknown) {
+	private objective(
+		id: unknown,
+		access: "write" | "read" | "delete" = "write",
+	) {
 		const row = this.db
 			.query<Objective, [string]>("SELECT * FROM objectives WHERE id=?")
 			.get(required(id, "objective id"));
-		if (!row) throw Error("Unknown objective.");
+		if (!row || (row.status === "deleted" && access !== "delete"))
+			throw Error("Unknown objective.");
+		if (row.status === "stopped" && access === "write")
+			throw Error("Objective is stopped.");
 		return row;
 	}
 	private openObjective(id: unknown) {
@@ -175,6 +187,7 @@ export class Kiros {
 		const reasons = open
 			.filter((d) => !d.blocks.length || allHeld)
 			.map((d) => `Decision pending: ${d.ref}`);
+		if (row.status === "stopped") reasons.unshift("Objective is stopped.");
 		const check =
 			!row.base && edges.length
 				? blockers(this.db, edges, this.root, base ?? "HEAD")
@@ -201,7 +214,8 @@ export class Kiros {
 		const gate = this.gate(row, undefined, open, plan);
 		const followUp = currentFollowUp(this.db, row.id);
 		let phase = row.status;
-		if (!gate.open) phase = "waiting";
+		if (row.status === "stopped") phase = "stopped";
+		else if (!gate.open) phase = "waiting";
 		else if (followUp && !followUp.playbook) phase = "routing";
 		else if (row.status === "active")
 			phase = plan?.steps.length ? "executing" : "framing";
@@ -227,7 +241,7 @@ export class Kiros {
 	private deliveries(row: Objective, plan: ReturnType<typeof readPlan>) {
 		const requested = plan?.requestedDeliverables ?? this.requested(row);
 		let kinds = plan?.deliverables ?? requested;
-		if (["ready", "needs_attention", "done"].includes(row.status)) {
+		if (["ready", "needs_attention", "done", "stopped"].includes(row.status)) {
 			const items = this.db
 				.query<
 					{ kind: Kind },
@@ -510,6 +524,41 @@ export class Kiros {
 			})
 			.immediate();
 	}
+	private retireObjective(id: string, status: "stopped" | "deleted") {
+		retireOwners(this.db, id);
+		this.db.query("UPDATE objectives SET status=? WHERE id=?").run(status, id);
+		this.db
+			.query(
+				`DELETE FROM measured_practices WHERE proposal IN
+				(SELECT ref FROM inbox WHERE objective=? AND answer IS NULL)`,
+			)
+			.run(id);
+	}
+	private stop(id: unknown) {
+		const row = this.objective(id, "read");
+		if (row.status === "done") throw Error("Objective is done.");
+		if (row.status !== "stopped") this.retireObjective(row.id, "stopped");
+		return this.view({ ...row, status: "stopped" });
+	}
+	private delete(id: unknown) {
+		const row = this.objective(id, "delete");
+		const receipt = { id: row.id, status: "deleted" };
+		if (row.status === "deleted") return receipt;
+		if (!["queued", "stopped", "done"].includes(row.status))
+			throw Error("Stop the objective before deleting it.");
+		const linked = this.db
+			.query<{ id: string }, [string, string]>(
+				`SELECT id FROM objectives WHERE status!='deleted' AND (source=? OR id IN
+			(SELECT objective FROM dependencies WHERE prerequisite=?)) LIMIT 1`,
+			)
+			.get(row.id, row.id);
+		if (linked)
+			throw Error(
+				`Objective is referenced by ${linked.id}. Remove that reference before deleting it.`,
+			);
+		this.retireObjective(row.id, "deleted");
+		return receipt;
+	}
 	private latest(id: string) {
 		return this.db
 			.query<{ number: number; data: string }, [string]>(
@@ -536,7 +585,9 @@ export class Kiros {
 						const intent = required(p.intent, "objective");
 						const input = inputDeliverables(p);
 						const requested = requestedKinds(input === undefined ? [] : input);
-						const source = p.source ? this.objective(p.source).id : null;
+						const source = p.source
+							? this.objective(p.source, "read").id
+							: null;
 						const id = p.id === undefined ? randomUUID() : required(p.id, "id");
 						if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}$/.test(id))
 							throw Error("Invalid objective id.");
@@ -551,7 +602,7 @@ export class Kiros {
 								source,
 								JSON.stringify(requested),
 							);
-						const row = this.objective(id);
+						const row = this.objective(id, "read");
 						if (
 							row.intent !== intent ||
 							((row.requested !== null || input !== undefined) &&
@@ -687,7 +738,9 @@ export class Kiros {
 			}
 			case "objective.list":
 				return this.db
-					.query<Objective, []>("SELECT * FROM objectives ORDER BY rowid")
+					.query<Objective, []>(
+						"SELECT * FROM objectives WHERE status!='deleted' ORDER BY rowid",
+					)
 					.all()
 					.map((row) => {
 						const { phase, plan, gate, title } = this.progress(row);
@@ -712,7 +765,11 @@ export class Kiros {
 						};
 					});
 			case "objective.get":
-				return this.view(this.objective(p.id));
+				return this.view(this.objective(p.id, "read"));
+			case "objective.stop":
+				return this.db.transaction(() => this.stop(p.id)).immediate();
+			case "objective.delete":
+				return this.db.transaction(() => this.delete(p.id)).immediate();
 			case "objective.start":
 				return this.start(p.id);
 			case "objective.complete":
@@ -738,7 +795,7 @@ export class Kiros {
 				return launch(this.db, row.id, workspace, p.runtime, transfer);
 			}
 			case "result.get": {
-				const row = this.objective(p.id);
+				const row = this.objective(p.id, "read");
 				const saved =
 					p.number === undefined
 						? this.latest(row.id)
@@ -925,7 +982,7 @@ export class Kiros {
 			case "improvement.list":
 				return this.db
 					.query(
-						"SELECT text,count(*) AS occurrences,group_concat(objective) AS objectives FROM notes WHERE kind='friction' GROUP BY text ORDER BY occurrences DESC,text",
+						"SELECT text,count(*) AS occurrences,group_concat(objective) AS objectives FROM notes JOIN objectives ON objectives.id=notes.objective WHERE kind='friction' AND status!='deleted' GROUP BY text ORDER BY occurrences DESC,text",
 					)
 					.all();
 			default:

@@ -44,7 +44,11 @@ export function setDependencies(db: Database, id: string, edges: Dependency[]) {
 		throw Error("Cannot change dependencies after emitting a signal.");
 	db.query("DELETE FROM dependencies WHERE objective=?").run(id);
 	for (const edge of edges) {
-		if (!db.query("SELECT id FROM objectives WHERE id=?").get(edge.id))
+		if (
+			!db
+				.query("SELECT id FROM objectives WHERE id=? AND status!='deleted'")
+				.get(edge.id)
+		)
 			throw Error(`Unknown prerequisite: ${edge.id}`);
 		const cycle = db
 			.query(`WITH RECURSIVE parents(id) AS (
@@ -67,14 +71,18 @@ export function blockers(
 	const blocked: string[] = [];
 	const proofs: { id: string; when: string; proof: string }[] = [];
 	for (const edge of edges) {
-		if (
-			db
-				.query(
-					"SELECT 1 FROM inbox WHERE objective=? AND kind='decision' AND answer IS NULL",
-				)
-				.get(edge.id)
-		) {
-			blocked.push(`${edge.id}: decision pending`);
+		const prerequisite = db
+			.query<{ status: string; pending: number }, [string]>(
+				`SELECT status, EXISTS(SELECT 1 FROM inbox WHERE objective=objectives.id AND kind='decision' AND answer IS NULL) AS pending
+			FROM objectives WHERE id=?`,
+			)
+			.get(edge.id);
+		const stopped =
+			prerequisite?.status === "stopped"
+				? `${edge.id}: prerequisite is stopped`
+				: null;
+		if (prerequisite?.pending) {
+			blocked.push(stopped ?? `${edge.id}: decision pending`);
 			continue;
 		}
 		if (edge.when.startsWith("signal:")) {
@@ -84,7 +92,7 @@ export function blockers(
 				)
 				.get(edge.id, edge.when.slice(7));
 			if (signal) proofs.push({ ...edge, proof: signal.evidence });
-			else blocked.push(`${edge.id}: waiting for ${edge.when}`);
+			else blocked.push(stopped ?? `${edge.id}: waiting for ${edge.when}`);
 			continue;
 		}
 		const result = db
@@ -95,7 +103,7 @@ export function blockers(
       FROM objectives o JOIN results r ON r.objective=o.id WHERE o.id=? ORDER BY r.number DESC LIMIT 1`)
 			.get(edge.id);
 		if (!result || (result.status !== "ready" && result.status !== "done")) {
-			blocked.push(`${edge.id}: no passing result`);
+			blocked.push(stopped ?? `${edge.id}: no passing result`);
 			continue;
 		}
 		const current = Bun.spawnSync([

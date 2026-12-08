@@ -12,6 +12,46 @@ import { Kiros } from "../src/core";
 import { git } from "../src/project";
 import { serve } from "../src/server";
 
+test("the CLI stops an objective and deletes it without discarding local edits", () => {
+	const root = mkdtempSync(join(tmpdir(), "kiros-cli-"));
+	const entry = resolve(import.meta.dir, "../src/cli.ts");
+	const cli = (...args: string[]) =>
+		Bun.spawnSync([process.execPath, entry, ...args], { cwd: root });
+	try {
+		git(root, "init", "-q");
+		git(
+			root,
+			"-c",
+			"user.name=Tester",
+			"-c",
+			"user.email=t@localhost",
+			"commit",
+			"-qm",
+			"base",
+			"--allow-empty",
+		);
+		expect(cli("setup", "--local").exitCode).toBe(0);
+		const id = cli("add", "Keep my edits").stdout.toString().split(" ")[0];
+		const started = cli("start", id);
+		expect(started.exitCode).toBe(0);
+		const workspace = started.stdout.toString().match(/^Checkout: (.+)$/m)?.[1];
+		if (!workspace) throw Error("Missing checkout in kiros start output.");
+		const edit = join(workspace, "in-progress.txt");
+		writeFileSync(edit, "unfinished work");
+		expect(cli("delete", id).exitCode).toBe(1);
+		expect(cli("stop", id).stdout.toString()).toContain(`${id}  stopped`);
+		expect(cli("wait", id).exitCode).toBe(1);
+		expect(cli("delete", id).stdout.toString()).toContain(
+			`Deleted objective ${id}.`,
+		);
+		expect(cli("list").stdout.toString().trim()).toBe("No objectives yet.");
+		expect(cli("show", id).exitCode).toBe(1);
+		expect(readFileSync(edit, "utf8")).toBe("unfinished work");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("the skill transport and a frontend share a report, patch and PR artifact", async () => {
 	const temp = mkdtempSync(join(tmpdir(), "ki-"));
 	const root = join(temp, "r");

@@ -36,6 +36,14 @@ export function requestFollowUp(
 	const text = required(message, "follow-up request");
 	return db
 		.transaction(() => {
+			if (
+				db
+					.query(
+						"SELECT 1 FROM objectives WHERE id=? AND status IN ('stopped','deleted')",
+					)
+					.get(id)
+			)
+				throw Error("Objective is stopped or deleted.");
 			const old = db
 				.query<FollowUp, [number, string]>(
 					"SELECT * FROM follow_ups WHERE review=? AND objective=?",
