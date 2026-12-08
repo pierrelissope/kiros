@@ -209,3 +209,175 @@ case "$2" in list) echo '[{"url":"https://github.com/example/kiros-test/pull/1",
 		rmSync(temp, { recursive: true, force: true });
 	}
 });
+
+test("the CLI keeps PR delivery local and publishes a titled draft only on request", () => {
+	const temp = mkdtempSync(join(tmpdir(), "kiros-publish-"));
+	try {
+		const root = join(temp, "project");
+		const remote = join(temp, "remote.git");
+		const origin = "https://github.com/example/kiros-test.git";
+		const ghCalls = join(temp, "gh-calls");
+		const ownerPrompt = join(temp, "owner-prompt");
+		const url = "https://github.com/example/kiros-test/pull/1";
+		const entry = resolve(import.meta.dir, "../src/cli.ts");
+		mkdirSync(root);
+		git(root, "init", "-q", "-b", "main");
+		git(root, "config", "user.name", "Reviewer");
+		git(root, "config", "user.email", "kiros@localhost");
+		git(root, "commit", "-qm", "base", "--allow-empty");
+		git(temp, "init", "-q", "--bare", remote);
+		git(root, "remote", "add", "origin", origin);
+		writeFileSync(
+			join(temp, "git"),
+			'#!/bin/sh\nif [ "$1" = push ]; then shift 2; exec "$TEST_GIT" push "$TEST_REMOTE" "$@"; fi\nexec "$TEST_GIT" "$@"\n',
+			{ mode: 0o755 },
+		);
+		writeFileSync(
+			join(temp, "hc"),
+			`#!${process.execPath}
+import { writeFileSync } from "node:fs";
+const [command, ...args] = process.argv.slice(2);
+if (command === "get") {
+	console.error(JSON.stringify({ error: { kind: "not_found" } }));
+	process.exit(1);
+}
+if (command !== "run") process.exit(2);
+writeFileSync(process.env.TEST_OWNER_PROMPT, args.at(-1));
+console.log(JSON.stringify({ address: "t1", state: "live" }));
+`,
+			{ mode: 0o755 },
+		);
+		writeFileSync(
+			join(temp, "gh"),
+			`#!${process.execPath}
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const calls = process.env.TEST_GH_CALLS;
+const head = args[args.indexOf("--head") + 1];
+const created = existsSync(calls) && readFileSync(calls, "utf8").trim().split("\\n")
+	.map((line) => JSON.parse(line))
+	.some((call) => call[1] === "create" && call[call.indexOf("--head") + 1] === head);
+appendFileSync(calls, JSON.stringify(args) + "\\n");
+if (args[1] === "list") console.log(JSON.stringify(created ? [{ url: "${url}", isCrossRepository: false }] : []));
+else if (args[1] === "create" || args[1] === "edit") {
+	await Bun.stdin.text();
+	if (args[1] === "create") console.log("${url}");
+} else process.exit(2);
+`,
+			{ mode: 0o755 },
+		);
+		function run(args: string[], input?: unknown) {
+			return Bun.spawnSync([process.execPath, entry, ...args], {
+				cwd: root,
+				env: {
+					...Bun.env,
+					PATH: `${temp}:${Bun.env.PATH}`,
+					KIROS_HOME: join(temp, "catalog"),
+					GIT_ALLOW_PROTOCOL: "file",
+					TEST_GIT: String(Bun.which("git")),
+					TEST_REMOTE: remote,
+					TEST_OWNER_PROMPT: ownerPrompt,
+					TEST_GH_CALLS: ghCalls,
+				},
+				stdin:
+					input === undefined ? undefined : Buffer.from(JSON.stringify(input)),
+			});
+		}
+		function cli(args: string[], input?: unknown) {
+			const result = run(args, input);
+			if (result.exitCode) throw Error(result.stderr.toString());
+			return result.stdout.toString();
+		}
+		const api = (method: string, params: object) =>
+			JSON.parse(cli(["api"], { method, params }));
+		const expectNoRemoteWrites = () => {
+			expect(git(remote, "for-each-ref")).toBe("");
+			expect(Bun.file(ghCalls).size).toBe(0);
+		};
+		cli(["setup", "--local"]);
+		const intent = "Handle empty exports and include a PR for review.";
+		const ids = [
+			cli(["add", intent, "pr"]).split(" ")[0],
+			cli(["add", intent]).split(" ")[0],
+		];
+		expectNoRemoteWrites();
+		const prTitle = "fix(export): handle empty exports";
+		for (const [index, id] of ids.entries()) {
+			expect(api("objective.get", { id }).requestedDeliverables).toEqual(
+				index === 0 ? ["pr"] : [],
+			);
+			cli(["run", id, "codex"]);
+			expectNoRemoteWrites();
+			expect(readFileSync(ownerPrompt, "utf8")).toContain("authorized");
+			if (index === 0) {
+				api("objective.plan", {
+					id,
+					title: "Handle empty CSV exports",
+					playbook: "bug-fix",
+					steps: [{ id: "change", title: "Handle empty results" }],
+				});
+				api("step.start", { id, step: "change" });
+				api("step.done", { id, step: "change", evidence: "Fixture commit" });
+			}
+			const { workspace } = api("objective.get", { id });
+			writeFileSync(join(workspace, "export.txt"), "empty export");
+			git(workspace, "add", "export.txt");
+			git(
+				workspace,
+				"commit",
+				"-qm",
+				index === 0 ? "fix(export): write empty export" : intent,
+			);
+			const body = "Empty exports return an empty result.";
+			const review = join(temp, "review.md");
+			writeFileSync(review, body);
+			cli(["finish", id, review, "--as", "pr"]);
+			expectNoRemoteWrites();
+			api("objective.finish", {
+				id,
+				body,
+				deliverables: [{ kind: "pr", title: index === 0 ? prTitle : intent }],
+			});
+			expectNoRemoteWrites();
+		}
+		const [id, legacy] = ids;
+		expect(cli(["publish", id]).trim()).toBe(url);
+		const calls = () =>
+			readFileSync(ghCalls, "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line) as string[]);
+		const create = calls().find((args) => args[1] === "create") ?? [];
+		expect(create[create.indexOf("--title") + 1]).toBe(prTitle);
+		expect(cli(["publish", id]).trim()).toBe(url);
+		expect(calls().map((args) => args[1])).toEqual([
+			"list",
+			"create",
+			"list",
+			"edit",
+		]);
+		expect(calls()[3]).not.toContain("--title");
+		const rejected = run(["publish", legacy]);
+		expect(rejected.stderr.toString()).toContain("PR title");
+		expect(rejected.exitCode).toBe(1);
+		expect(git(remote, "for-each-ref", "--format=%(refname)")).toBe(
+			`refs/heads/kiros/${id}\n`,
+		);
+		expect(
+			calls()
+				.slice(4)
+				.every((args) => args[1] === "list"),
+		).toBe(true);
+
+		const { workspace } = api("objective.get", { id: legacy });
+		const subject = "fix(export): return an empty result";
+		git(workspace, "commit", "--amend", "-qm", subject);
+		cli(["finish", legacy, join(temp, "review.md"), "--as", "pr"]);
+		expect(cli(["publish", legacy]).trim()).toBe(url);
+		const legacyCreate = calls().at(-1) ?? [];
+		expect(legacyCreate[1]).toBe("create");
+		expect(legacyCreate[legacyCreate.indexOf("--title") + 1]).toBe(subject);
+	} finally {
+		rmSync(temp, { recursive: true, force: true });
+	}
+});
