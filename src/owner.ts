@@ -202,8 +202,13 @@ export function launch(
 		throw Error(
 			"Install Herdr Core (hc) to launch a session, or use objective.start with an existing agent.",
 		);
+	const isDone = () =>
+		db.query("SELECT 1 FROM objectives WHERE id=? AND status='done'").get(id);
+	const closed =
+		"Objective is done. Request a follow-up before launching an owner.";
 	const reserved = db
 		.transaction(() => {
+			if (isDone()) throw Error(closed);
 			const current = owner(db, id);
 			const selected =
 				runtime ??
@@ -251,8 +256,15 @@ export function launch(
 	const claimed = db
 		.query("UPDATE owners SET attempted=1 WHERE token=? AND attempted=0")
 		.run(reserved.token).changes;
-	return db
+	const launched = db
 		.transaction(() => {
+			if (isDone()) {
+				if (claimed)
+					db.query("UPDATE owners SET attempted=0 WHERE token=?").run(
+						reserved.token,
+					);
+				return null;
+			}
 			if (owner(db, id)?.token !== reserved.token)
 				throw Error("Owner changed before launch.");
 			const existing = lookup(reserved);
@@ -335,4 +347,6 @@ export function launch(
 			return owner(db, id);
 		})
 		.immediate();
+	if (!launched) throw Error(closed);
+	return launched;
 }

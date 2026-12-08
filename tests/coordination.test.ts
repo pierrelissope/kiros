@@ -1068,6 +1068,17 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		expect(
 			api("objective.complete", { id, review: first.number }),
 		).toMatchObject({ phase: "done" });
+		expect(() => api("objective.run", { id })).toThrow("follow-up");
+		const acceptedOwner = api("objective.get", { id }).owner;
+		expect(() =>
+			api("objective.handoff", {
+				id,
+				from: acceptedOwner.token,
+				runtime: "codex",
+				checkpoint: "Resume",
+			}),
+		).toThrow("follow-up");
+		expect(api("objective.get", { id }).owner).toEqual(acceptedOwner);
 		const follow = {
 			id,
 			review: first.number,
