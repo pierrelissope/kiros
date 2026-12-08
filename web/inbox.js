@@ -78,7 +78,7 @@ export function inboxItem(entry, objective, showLink = true) {
 			entry.expiresAt ? new Date(entry.expiresAt).toLocaleString("en") : "",
 		],
 	];
-	return `<section class="inbox-entry">
+	return `<section class="inbox-entry" id="entry-${esc(entry.ref)}">
 		<div class="inbox-byline">${cueState ? statusIcon(cueState) : icon(glyph)} <span>${kind}</span>
 			${entry.priority === "critical" ? '<strong class="tone-decision">Critical</strong>' : ""}
 			${status ? `<span>· ${status}</span>` : ""}${link}
@@ -90,7 +90,7 @@ export function inboxItem(entry, objective, showLink = true) {
 		${entry.reason ? `<p class="inbox-copy"><b>Reason</b> · ${esc(entry.reason)}</p>` : ""}
 		${entry.answer != null ? `<p class="inbox-copy"><b>Answer</b> · ${esc(entry.answer)}</p>` : ""}
 		<div class="respond">${itemActions(entry)}</div>
-		<details><summary>Request details</summary><dl class="inbox-facts">
+		<details id="request-${esc(entry.ref)}"><summary>Request details</summary><dl class="inbox-facts">
 			${facts
 				.filter(([, value]) => value)
 				.map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`)

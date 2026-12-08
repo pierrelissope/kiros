@@ -56,6 +56,8 @@ Choose **New objective**, describe the desired outcome and select **Add to queue
 
 Status icons use the same cues in the queue and objective view. Amber marks decisions and blocks, blue marks active work, violet marks reviews, green marks completion or passing checks, and red marks failures.
 
+Browse the queue with `j` and `k`. Press `gg` to jump to the first objective or `G` for the last. Press Enter to open the focused objective. On its detail page, use `j` and `k` to move between controls. Press `g` then `i` to visit the inbox, or `g` then `q` to return to the queue. Press `?` for the shortcut list.
+
 Press **⌘K** on macOS or **Ctrl+K** to search objectives. Use the arrow keys and Enter to open a result or choose a dropdown option. In **Recently opened**, revisiting an objective keeps its link in place. In **Current activity**, a blue spinner appears while Kiros selects a playbook and while an objective runs. The same indicator appears on the objective and respects your device’s reduced-motion preference.
 
 ## Get your first result

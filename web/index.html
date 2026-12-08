@@ -23,7 +23,7 @@
       <div class="local"><i></i><span id="projectName">Local factory</span></div>
     </aside>
     <div class="work">
-      <header><button type="button" id="menu" aria-label="Navigation" aria-controls="rail" aria-expanded="false"></button><span id="path">Factory</span><button type="button" id="search" aria-label="Search objectives"></button></header>
+      <header><button type="button" id="menu" aria-label="Navigation" aria-controls="rail" aria-expanded="false"></button><span id="path">Factory</span><button type="button" id="search" aria-label="Search objectives"></button><button type="button" id="shortcuts" class="btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button></header>
       <div id="network" role="alert" hidden></div>
       <main id="view" tabindex="-1"><p class="empty" role="status"><svg class="spin inline-spinner" aria-hidden="true"><use href="/icons.svg#i-circle-notch"></use></svg>Loading factory…</p></main>
     </div>
@@ -35,5 +35,22 @@
       <footer><button type="button" class="btn" id="cancel">Cancel</button><button type="submit" class="btn primary" id="ok">Save</button></footer>
     </form>
   </dialog>
+  <template id="shortcutReference">
+    <dl class="shortcut-list">
+      <dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Focus the next or previous item</dd>
+      <dt><kbd>g</kbd> <kbd>g</kbd> / <kbd>G</kbd></dt><dd>Focus the first or last item</dd>
+      <dt><kbd>h</kbd></dt><dd>Focus the sidebar</dd>
+      <dt><kbd>l</kbd> or <kbd>Enter</kbd></dt><dd>Open the focused item</dd>
+      <dt><kbd>Ctrl D</kbd> / <kbd>Ctrl U</kbd></dt><dd>Scroll down or up half a page</dd>
+      <dt><kbd>g</kbd> <kbd>q</kbd> / <kbd>g</kbd> <kbd>i</kbd></dt><dd>Go to the work queue or inbox</dd>
+      <dt><kbd>/</kbd> or <kbd>⌘/Ctrl K</kbd></dt><dd>Search objectives</dd>
+      <dt><kbd>n</kbd></dt><dd>Create an objective</dd>
+      <dt><kbd>?</kbd> or <kbd>⌘ /</kbd></dt><dd>Show keyboard shortcuts</dd>
+      <dt><kbd>Tab</kbd> / <kbd>Shift Tab</kbd></dt><dd>Focus the next or previous control</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close a dialog or menu</dd>
+    </dl>
+    <label class="shortcut-setting"><input type="checkbox" id="singleKeys"> Enable single-key shortcuts outside text fields and dialogs</label>
+    <button class="btn shortcut-close" type="button" data-close>Close</button>
+  </template>
   <div id="message" role="status"></div>
 </body></html>
