@@ -74,6 +74,9 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | Méthode | Paramètres (optionnels entre crochets) |
 | --- | --- |
 | `web.overview` | Aucun |
+| `web.workers` | `id` |
+| `web.workerScreen` | `id`, `session` |
+| `web.openWorker` | `id`, `session` |
 | `objective.get` | `id` |
 | `objective.add` | `intent`, [`id`], [`deliverables`] |
 | `objective.run` | `id`, [`runtime`] |
@@ -85,6 +88,8 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides. Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` aux champs de la revue enregistrée.
+
+Les trois méthodes de session sont propres au serveur web. `web.workers` renvoie `{sessions, available}`. Chaque session indique `key`, `name`, `role`, `provider`, `address`, `status` et `terminal`. Pour une session dont `terminal` vaut `true`, transmets sa `key` comme paramètre `session`. `web.workerScreen` renvoie `{text, status}` pour un aperçu en lecture seule. `web.openWorker` place le terminal existant au premier plan dans Herdr et renvoie `{opened: true}`. Le serveur vérifie à chaque appel que le terminal appartient toujours à l’objectif.
 
 Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le corps est limité à 1 Mio. Le serveur exige son propre hôte et sa propre origine. Il accepte `Sec-Fetch-Site` si l’en-tête est absent ou vaut `same-origin`. Il renvoie 403 si l’hôte ou l’origine diffère, 405 pour une autre méthode HTTP sur `/api` et 415 pour un type de contenu autre que `application/json`. Une méthode API inconnue, un paramètre supplémentaire ou une erreur du moteur donnent un statut 400 avec le message dans le champ JSON `error`. [Interroger le client web intégré](build.md#interroger-le-client-web-integre)
 

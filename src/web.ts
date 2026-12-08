@@ -12,10 +12,16 @@ import interFont from "../web/inter.woff2" with { type: "file" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
+import workers from "../web/workers.js" with { type: "text" };
 import type { Request as ApiRequest, Kiros } from "./core";
 import type { Review } from "./review";
 import { runApi } from "./server";
 import { renderWebReview } from "./web-review";
+import {
+	type WorkerObjective,
+	workerAction,
+	workerSessions,
+} from "./web-workers";
 
 const instance = crypto.randomUUID();
 const assets = new Map<string, [string, string | Blob]>([
@@ -29,6 +35,7 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/basecoat.js", ["text/javascript", basecoat]],
 	["/app.js", ["text/javascript", app]],
 	["/ui.js", ["text/javascript", ui]],
+	["/workers.js", ["text/javascript", workers]],
 	["/objective.js", ["text/javascript", objective]],
 	["/inbox.js", ["text/javascript", inbox]],
 	["/factory.css", ["text/css", `${factoryCss}\n${controlsCss}`]],
@@ -41,6 +48,9 @@ const assets = new Map<string, [string, string | Blob]>([
 
 const parameters = new Map<string, string[]>([
 	["web.overview", []],
+	["web.workers", ["id"]],
+	["web.workerScreen", ["id", "session"]],
+	["web.openWorker", ["id", "session"]],
 	["objective.get", ["id"]],
 	["objective.add", ["id", "intent", "deliverables"]],
 	["objective.run", ["id", "runtime"]],
@@ -123,6 +133,23 @@ export function serveWeb(core: Kiros, port = 0) {
 				)
 					return errorResponse("Unsupported factory request.", 400);
 
+				if (
+					["web.workers", "web.workerScreen", "web.openWorker"].includes(method)
+				) {
+					const objective = core.call({
+						method: "objective.get",
+						params: { id: params.id },
+					}) as WorkerObjective;
+					const data =
+						method === "web.workers"
+							? await workerSessions(objective)
+							: await workerAction(
+									objective,
+									params.session,
+									method === "web.openWorker",
+								);
+					return Response.json(data, { headers });
+				}
 				if (method === "web.overview") {
 					const objectives = core.call({
 						method: "objective.list",

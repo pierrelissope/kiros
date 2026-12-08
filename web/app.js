@@ -1,20 +1,23 @@
 import { inboxAction, inboxView } from "./inbox.js";
 import { downloadPatch, objectiveView } from "./objective.js";
-import { esc, icon, selectControl } from "./ui.js";
+import { esc, icon, selectControl, statusIcon } from "./ui.js";
+
+import { previewWorker } from "./workers.js";
 
 const $ = (selector) => document.querySelector(selector);
 const groups = {
-	decision: ["Needs you", "circle-half"],
-	running: ["In progress", "circle-notch"],
-	review: ["In review", "file-text"],
-	waiting: ["Waiting", "clock-counter-clockwise"],
-	queued: ["Queued", "circle-dashed"],
-	done: ["Done", "check-circle"],
+	decision: "Needs you",
+	running: "In progress",
+	review: "In review",
+	waiting: "Waiting",
+	queued: "Queued",
+	done: "Done",
 };
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
 let objective = null;
 let review = null;
+let workerList = { sessions: [], available: true };
 let reviewNumber = null;
 let reviewReadAt = 0;
 let selectedStep = "";
@@ -103,10 +106,10 @@ function signal(job) {
 		return "All steps complete";
 	return job.steps.find((s) => s.state === "ready")?.title || "Planning";
 }
-function navLink(key, label, symbol, count, spin = false) {
+function navLink(key, label, glyph, count) {
 	const active = route().screen === key;
-	return `<a class="nav ${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""} href="#${key}">
-   ${icon(symbol, spin ? "spin" : "")}<span>${label}</span><small>${count}</small></a>`;
+	return `<a class="nav ${active ? "active" : ""}" ${count === 0 ? 'data-empty="true"' : ""} ${active ? 'aria-current="page"' : ""} href="#${key}">
+   ${glyph}<span>${label}</span><small>${count}</small></a>`;
 }
 function updateNav() {
 	const counts = Object.fromEntries(Object.keys(groups).map((key) => [key, 0]));
@@ -126,10 +129,10 @@ function updateNav() {
    ${icon("clock-counter-clockwise")}<span>${esc(j.title)}</span></a>`,
 	);
 	const html = `<div class="label">Workspace</div>
-   ${navLink("all", "All objectives", "stack", overview.objectives.length)}
-   ${navLink("inbox", "Inbox", "tray", overview.items.length)}
+   ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
+   ${navLink("inbox", "Inbox", icon("tray"), overview.items.length)}
    <div class="label">Work queue</div>
-   ${sections.map(([key, [label, symbol]]) => navLink(key, label, symbol, counts[key], key === "running" && overview.objectives.some(hasRunningStep))).join("")}
+   ${sections.map(([key, label]) => navLink(key, label, statusIcon(key, key === "running" && overview.objectives.some(hasRunningStep) ? "spin" : ""), counts[key])).join("")}
    ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}`;
 	if (lastNav !== html) {
 		const focusHref =
@@ -164,7 +167,7 @@ function toolbar(screen) {
 			...runtimes.map((value) => ({ value, label: names[value] || value })),
 		],
 	});
-	return `<div class="head"><h1>${groups[screen]?.[0] || "All objectives"}</h1><span class="total" id="count"></span>
+	return `<div class="head"><h1>${groups[screen] || "All objectives"}</h1><span class="total" id="count"></span>
  <button class="btn primary" data-action="new">${icon("plus")}New objective</button></div>
  <div class="toolbar"><label class="lookup">${icon("magnifying-glass")}
  <input type="search" id="query" aria-label="Filter objectives" placeholder="Filter by title or ID" value="${esc(query)}"></label>
@@ -177,13 +180,20 @@ function hasRunningStep(job) {
 		job.steps.some((step) => step.state === "running")
 	);
 }
+function activityState(job) {
+	const category = group(job);
+	return category === "review" && job.phase === "needs_attention"
+		? "failed"
+		: category;
+}
 function queueRow(job) {
 	const text = esc(signal(job));
+	const state = activityState(job);
 	const runtime = job.ownerRuntime
 		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
 		: "—";
 	return `<a class="queueRow" href="${href(job.id)}"><span class="queueTitle"><span class="id">${esc(job.id)}</span>
- <b>${esc(job.title)}</b></span><span class="signal" title="${text}">${hasRunningStep(job) && !question(job) ? icon("circle-notch", "spin inline-spinner tone-running") : ""}${text}</span>
+ <b>${esc(job.title)}</b></span><span class="signal" title="${text}">${statusIcon(state, hasRunningStep(job) && state === "running" ? "activity-icon spin" : "activity-icon")}${text}</span>
  <span class="agent">${runtime}</span><span class="mini">${miniProgress(job)}</span></a>`;
 }
 function updateRows() {
@@ -196,10 +206,10 @@ function updateRows() {
 			`${j.id} ${j.title} ${signal(j)}`.toLocaleLowerCase().includes(needle),
 	);
 	$("#count").textContent = visible.length;
-	const sections = Object.entries(groups).map(([key, [label, symbol]]) => {
+	const sections = Object.entries(groups).map(([key, label]) => {
 		const jobs = visible.filter((j) => group(j) === key);
 		if (!jobs.length) return "";
-		return `<div class="group ${key}">${icon(symbol, `tone-${key}${key === "running" && jobs.some(hasRunningStep) ? " spin" : ""}`)}${label}<small>${jobs.length}</small></div>${jobs.map(queueRow).join("")}`;
+		return `<div class="group ${key}">${statusIcon(key, key === "running" && jobs.some(hasRunningStep) ? "spin" : "")}${label}<small>${jobs.length}</small></div>${jobs.map(queueRow).join("")}`;
 	});
 	const html =
 		sections.join("") ||
@@ -221,13 +231,14 @@ function render() {
 			? objective?.title || id
 			: screen === "inbox"
 				? "Inbox"
-				: groups[screen]?.[0] || "Factory"
+				: groups[screen] || "Factory"
 	} · Kiros`;
 	let html;
 	if (screen === "objective") {
 		html =
 			objective?.id === id
 				? objectiveView(objective, {
+						workerList,
 						filter: stepFilter,
 						step: selectedStep,
 						review,
@@ -269,9 +280,10 @@ async function refresh() {
 	const { screen, id } = route();
 	reading = true;
 	try {
-		const [factory, detail] = await Promise.all([
+		const [factory, detail, sessions] = await Promise.all([
 			api("web.overview"),
 			screen === "objective" ? api("objective.get", { id }) : null,
+			screen === "objective" ? api("web.workers", { id }) : null,
 		]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
@@ -293,6 +305,7 @@ async function refresh() {
 		overview = factory;
 		if (detail && objective?.id !== id) rememberObjective(id);
 		objective = detail;
+		workerList = sessions;
 		review = saved;
 		$("#network").hidden = true;
 		render();
@@ -518,10 +531,11 @@ function objectiveAction(action, retry) {
 }
 function search() {
 	submitForm = null;
-	const hits = overview.objectives.map(
-		(job) =>
-			`<a class="hit" role="option" aria-selected="false" href="${href(job.id)}" data-filter="${esc(`${job.title} ${job.id}`)}">${icon(groups[group(job)][1])}<span>${esc(job.title)}<small>${esc(job.id)}</small></span><span class="return-key" aria-hidden="true">↵</span></a>`,
-	);
+	const hits = overview.objectives.map((job) => {
+		const state = activityState(job);
+		const label = state === "failed" ? "Verification failed" : groups[state];
+		return `<a class="hit" role="option" aria-selected="false" href="${href(job.id)}" data-filter="${esc(`${job.title} ${job.id}`)}">${statusIcon(state)}<span>${esc(job.title)}<small>${esc(job.id)} · ${label}</small></span><span class="return-key" aria-hidden="true">↵</span></a>`;
+	});
 	$("#fields").hidden = false;
 	$("#fields").innerHTML =
 		`<div class="command"><header class="command-search">${icon("magnifying-glass")}
@@ -652,7 +666,13 @@ document.addEventListener("click", (event) => {
 			objective?.inbox.find((i) => i.ref === id);
 		if (entry) inboxAction(action, entry, { api, form });
 	} else if (objective) {
-		if (action === "filter") {
+		if (action === "worker") {
+			const session = workerList.sessions.find((s) => s.key === id);
+			if (session) {
+				submitForm = null;
+				previewWorker(session, objective.id, { api, modal, openDialog });
+			}
+		} else if (action === "filter") {
 			stepFilter = stepFilter === id ? "" : id;
 			render();
 			Array.from(document.querySelectorAll('[data-action="filter"]'))
@@ -673,6 +693,7 @@ document.addEventListener("click", (event) => {
 	}
 });
 window.addEventListener("hashchange", () => {
+	if (modal.open && modal.dataset.mode === "terminal") modal.close();
 	stepFilter = "";
 	selectedStep = "";
 	reviewNumber = null;

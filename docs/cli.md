@@ -23,6 +23,8 @@ If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer v
 | Create an objective with the requested deliverables | `kiros add "Fix empty exports" patch report` |
 | Read queue progress, then inspect running and blocked steps | `kiros list`, then `kiros show ID` |
 | Launch the owner, or prepare the checkout for your current session | `kiros run ID codex` or `kiros start ID` |
+| Link an existing Herdr worker to the objective | `kiros attach ID NAME herdr TERMINAL` |
+| Resume the owner or a registered worker in your terminal | `kiros open ID` or `kiros open ID NAME` |
 | Read pending decisions across local projects and reply in the owning project | `kiros inbox`, then `kiros -C PATH answer REF "choice" REVISION` |
 | Append information to an objective | `kiros context ID "The input can be empty"` |
 | Export the latest verified patch | `kiros patch ID > change.patch` |

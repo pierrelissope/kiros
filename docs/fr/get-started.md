@@ -48,6 +48,10 @@ Depuis le dépôt, lance `kiros web` et ouvre l’adresse affichée sur la même
 
 L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Pour accepter la dernière revue dont les contrôles ont réussi, choisis **Mark as done** en haut de la fiche. L’objectif passe dans **Done** et ses livrables restent accessibles. Cette acceptation est indépendante de la fusion d’une pull request.
 
+Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et leurs terminaux enfants actifs dans Herdr. **View terminal** affiche la sortie en lecture seule, actualisée toutes les quatre secondes tant que la fenêtre est visible. **Open in Herdr** ouvre le même terminal pour interagir avec l’agent. Un worker rattaché avec le fournisseur `web` possède un lien **Open session**.
+
+Les icônes de la file et de la fiche utilisent les mêmes repères. L’ambre indique une décision ou un blocage, le bleu une activité en cours, le violet une revue à lire, le vert une étape terminée ou un contrôle réussi et le rouge un échec.
+
 Appuie sur **⌘K** sur macOS ou **Ctrl+K** pour rechercher un objectif. Utilise les flèches et Entrée pour ouvrir un résultat ou choisir une option dans un menu. Dans **Recently opened**, un objectif déjà consulté garde sa place quand tu y retournes. Les indicateurs animés signalent les étapes en cours et respectent le réglage de réduction des animations de ton appareil.
 
 ## Obtenir un premier résultat
