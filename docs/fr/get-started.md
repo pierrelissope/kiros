@@ -4,7 +4,7 @@ Pars d’une question sur ton projet et retrouve le rapport dans ton terminal. C
 
 ## Installer Kiros
 
-La première commande installe la CLI depuis GitHub. La seconde ajoute les instructions qui permettent à Codex et Claude Code de piloter Kiros.
+La première commande installe la CLI depuis GitHub. La seconde installe les skills qui permettent à Codex et Claude Code de piloter Kiros et de préparer la revue d’une feature.
 
 ```sh title="Terminal"
 bun add --global github:pierrelissope/kiros
@@ -17,7 +17,7 @@ Vérifie avec `kiros --version`. Si le terminal ne trouve pas la commande, ajout
 
 ## Mettre Kiros à jour
 
-Lance `kiros update` (ou `kiros upgrade`) depuis n’importe quel dossier. La CLI récupère le dernier commit de la branche `main` officielle et met à jour le skill pour Claude Code et Codex.
+Lance `kiros update` (ou `kiros upgrade`) depuis n’importe quel dossier. La CLI récupère le dernier commit de la branche `main` officielle et met à jour les skills Kiros et de revue de feature pour Claude Code et Codex.
 
 Avec `kiros update --auto`, l’utilisation de la CLI déclenche une vérification en arrière-plan au plus une fois par 24 heures. La nouvelle version sert aux prochaines commandes. Cette option est désactivée par défaut. Utilise `kiros update --no-auto` pour la désactiver.
 
