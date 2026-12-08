@@ -879,8 +879,7 @@ button:disabled {
 .field {
 	gap: 6px;
 }
-.field > label,
-.choices legend {
+.field > label {
 	font-size: 13px;
 	font-weight: 550;
 }
@@ -909,43 +908,7 @@ button:disabled {
 #factoryDialog [hidden] {
 	display: none;
 }
-.choices {
-	min-width: 0;
-	padding: 0;
-	border: 0;
-	margin: 0;
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 6px;
-}
-.choices legend {
-	padding: 0;
-	margin-bottom: 6px;
-}
-.choices label {
-	display: flex;
-	align-items: center;
-	gap: 9px;
-	min-height: 36px;
-	padding: 6px 10px;
-	border: 1px solid var(--edge);
-	border-radius: 6px;
-	cursor: pointer;
-}
-.choices label:hover,
-.choices label:has(:checked) {
-	background: var(--muted);
-	border-color: var(--control-border);
-}
-.choices input {
-	width: 16px;
-	height: 16px;
-	flex: none;
-	margin: 0;
-	accent-color: var(--ink);
-}
-.field :is(input, textarea, button)[aria-invalid="true"],
-.choices[aria-invalid="true"] label {
+.field :is(input, textarea, button)[aria-invalid="true"] {
 	--focus-color: var(--danger);
 	border-color: var(--danger);
 }
@@ -1342,7 +1305,6 @@ aside {
 		min-height: 32px;
 	}
 	.dialog footer > .btn,
-	.choices label,
 	.select [role="option"],
 	.select > button[role="combobox"] {
 		min-height: 40px;

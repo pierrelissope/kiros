@@ -44,7 +44,7 @@ Use `kiros --help` for the full command list. [Review, acceptance and follow-up 
 
 Run `kiros web` from the project and open the displayed address on the same machine. For a stable bookmark use `kiros web --port 8080`. Keep that terminal open while using the client. Ctrl+C stops the web server. The project keeps its objectives and reviews.
 
-Choose **New objective** to describe the outcome and select any required deliverables. Open the queued objective and choose **Launch agent** to start a Codex or Claude session through Herdr. The pipeline and step list show the plan as the owner updates it. Filter the list by state to inspect work in parallel, outstanding decisions and prerequisites.
+Choose **New objective** to describe the outcome. Open the queued objective and choose **Launch agent** to start a Codex or Claude session through Herdr. The pipeline and step list show the plan as the owner updates it. Filter the list by state to inspect work in parallel, outstanding decisions and prerequisites.
 
 **Inbox** collects decisions, notices and proposed practices for this project. A reply is recorded in Kiros with its revision and the client displays the notification outcome. Return to the objective for its updated plan. For delivered work, open a review version to read its report, expand a check, download its patch or request a follow-up. When you accept the latest passing review, choose **Mark as done** in the objective header. The objective moves to **Done** and its deliverables remain accessible. Acceptance records your decision in Kiros independently of merging a pull request.
 
