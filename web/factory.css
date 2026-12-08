@@ -1439,3 +1439,40 @@ aside {
 	justify-content: flex-end;
 	gap: 8px;
 }
+
+.project-rules {
+	display: grid;
+	justify-items: start;
+	gap: 12px;
+	max-width: 46rem;
+	padding: 24px;
+	border-top: 1px solid var(--edge);
+}
+
+.project-rules h2 {
+	font-size: 15px;
+}
+
+.project-rules h3 {
+	font-size: 14px;
+	margin-top: 8px;
+}
+
+.project-rules p {
+	color: var(--soft);
+}
+
+.project-guides {
+	display: grid;
+	gap: 6px;
+	max-width: 100%;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.project-rules .project-guides .btn {
+	text-align: left;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
