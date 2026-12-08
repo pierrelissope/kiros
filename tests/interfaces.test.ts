@@ -340,7 +340,7 @@ else if (args[1] === "create" || args[1] === "edit") {
 				"An operator request for a PR, as a deliverable at creation or explicitly in prose, authorizes you to publish it.",
 			);
 			expect(prompt).toContain(
-				"After objective.finish saves a passing review, call result.publish without asking again.",
+				"For an authorized PR, call result.publish after objective.finish saves a passing review, without asking again.",
 			);
 			expect(prompt).toContain(
 				"A passing review with an agent-suggested PR or a mere mention of a PR stays local unless the operator authorizes publication.",
@@ -370,6 +370,16 @@ else if (args[1] === "create" || args[1] === "edit") {
 			const body = "Empty exports return an empty result.";
 			const review = join(temp, "review.md");
 			writeFileSync(review, body);
+			if (index === 0) {
+				expect(
+					run(["finish", id, review, "--as", "pr", "--check", "false"])
+						.exitCode,
+				).toBe(1);
+				expect(() => api("result.publish", { id })).toThrow(
+					"Refresh the review and resolve failing checks before publishing.",
+				);
+				expectNoRemoteWrites();
+			}
 			cli(["finish", id, review, "--as", "pr"]);
 			expectNoRemoteWrites();
 			api("objective.finish", {

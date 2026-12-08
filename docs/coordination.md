@@ -2,7 +2,7 @@
 
 > Fix empty exports and open a PR with a review artifact.
 
-Write the request in your own words. The owner uses `poteto-mode` to select the playbook and records its name. If the skill is unavailable or you explicitly choose another workflow, the owner records the reason in the objective notes. A handoff resumes the recorded playbook. An investigation can deliver a report. A code change normally delivers a PR. You can also ask for a patch or a standalone Markdown artifact.
+Write the request in your own words. The owner uses `poteto-mode` to select the playbook and records its name. If the skill is unavailable or you explicitly choose another workflow, the owner records the reason in the objective notes. A handoff resumes the recorded playbook. An investigation can deliver a report. For a code change, ask for a PR, a patch, or a standalone Markdown artifact.
 
 ## Launch and hand off
 
@@ -19,7 +19,7 @@ Launching requires Herdr Core (`hc`) and a signed-in CLI for the selected runtim
 
 On `run` and `handoff`, Kiros launches Codex with `--no-daemon --yolo` or Claude Code with `--dangerously-skip-permissions`. These modes disable the runtime’s command confirmations. Codex also disables its sandbox. The worktree isolates Git changes. Run the owner in an isolated environment to constrain its access.
 
-The owner can record its plan directly. When an action needs your authorization, the owner must call `decision.ask` before proceeding. That request appears in `kiros inbox`. Native prompts such as runtime sign-in stay in the terminal. Existing sessions keep their original launch mode.
+The owner can record its plan directly. For actions still awaiting your authorization, the owner must call `decision.ask` before proceeding. That request appears in `kiros inbox`. Native prompts such as runtime sign-in stay in the terminal. Existing sessions keep their original launch mode.
 
 Hand off from a separate controlling terminal after stopping concurrent edits by helpers and saving a checkpoint. Kiros ends the old owner session and starts the next one in the same checkout. Files, additional context, checkpoint and decisions carry over. Chat history stays with its runtime. To use an already open agent, `kiros start ID` prepares just the checkout.
 
@@ -63,7 +63,9 @@ In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommenda
 
 For a feature, the `kiros-feature-review` skill prepares a review for someone new to the objective. A two-to-three-minute skim should cover the problem, observable change, evidence and decision. One worked example connects a user action to its visible result and the files that implement it. For each new command, the reader can find when to run it, what it changes and how to check the outcome. The review groups changed files by responsibility, explains customer impact and identifies any outstanding migration or communication. When a change crosses components or alters what two worktrees share, the skill calls for a small diagram of the affected path alongside the test that verifies the behavior. Link detailed evidence, the preview and the PR when available. A ChatGPT Site or Claude Artifact can present the same review when supported.
 
-`kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. For PR delivery, `kiros publish ID` puts it in the draft PR description. An objective can request several deliverables. Repeat `--as` for additional kinds or attach Markdown with `--report FILE` and `--artifact FILE`.
+`kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. An objective can request several deliverables. Repeat `--as` for additional kinds or attach Markdown with `--report FILE` and `--artifact FILE`.
+
+If you asked for a PR in the objective text or with `kiros add PROMPT pr`, the owner publishes after the review passes. It calls `result.publish` separately and returns the draft PR link. To publish the review yourself, use `kiros publish ID`.
 
 Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. In Git mode, commit the project practice to share it with other clones. In local mode, the next objective receives the updated file at start. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
 

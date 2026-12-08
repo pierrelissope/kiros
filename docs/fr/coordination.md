@@ -2,7 +2,7 @@
 
 > Corrige l’export vide et ouvre une PR avec un artifact de revue.
 
-Écris cette demande telle quelle. L’agent utilise `poteto-mode` pour choisir le playbook et enregistre son nom. Si le skill est indisponible ou si tu imposes un autre parcours, l’agent en indique la raison dans les notes de l’objectif. Un passage de relais reprend le playbook enregistré. Une enquête peut demander un rapport, une modification de code appelle généralement une PR. Tu peux aussi demander un patch ou un artifact Markdown autonome.
+Écris cette demande telle quelle. L’agent utilise `poteto-mode` pour choisir le playbook et enregistre son nom. Si le skill est indisponible ou si tu imposes un autre parcours, l’agent en indique la raison dans les notes de l’objectif. Un passage de relais reprend le playbook enregistré. Une enquête peut demander un rapport. Pour une modification de code, demande une PR, un patch ou un artifact Markdown autonome.
 
 ## Lancer et reprendre
 
@@ -19,7 +19,7 @@ Le lancement nécessite Herdr Core (`hc`) et la CLI du runtime choisi, déjà co
 
 Lors d’un `run` ou d’un `handoff`, Kiros lance Codex avec `--no-daemon --yolo` ou Claude Code avec `--dangerously-skip-permissions`. Ces modes désactivent les confirmations de commandes du runtime. Codex désactive aussi son sandbox. Le worktree isole les changements Git ; utilise un environnement isolé pour limiter les accès de l’agent.
 
-L’agent peut enregistrer son plan directement. Si une action exige ton autorisation, il doit appeler `decision.ask` avant d’agir. Cette demande apparaît dans `kiros inbox`. Une invite native (par exemple une connexion au runtime) reste dans le terminal. Les sessions déjà ouvertes gardent leur mode de lancement.
+L’agent peut enregistrer son plan directement. Pour une action qui attend encore ton autorisation, il doit appeler `decision.ask` avant d’agir. Cette demande apparaît dans `kiros inbox`. Une invite native (par exemple une connexion au runtime) reste dans le terminal. Les sessions déjà ouvertes gardent leur mode de lancement.
 
 Fais le passage de relais depuis un terminal distinct, après avoir arrêté les écritures des sous-agents et enregistré ce qu’il faut reprendre. Kiros termine l’ancienne session principale et lance la suivante dans le même worktree. Les fichiers, le contexte ajouté, la synthèse de reprise et les décisions sont disponibles. L’historique de chat reste dans son runtime. Pour utiliser un agent déjà ouvert, `kiros start ID` prépare uniquement le checkout.
 
@@ -63,7 +63,9 @@ Dans `.kiros/factory.json`, `"autoDecide": ["format"]` autorise une recommandati
 
 Pour une feature, le skill `kiros-feature-review` prépare une revue pour quelqu’un qui découvre l’objectif. En deux à trois minutes, on doit pouvoir retrouver le problème, le changement observable, la preuve et la décision à prendre. Un exemple suit une action de bout en bout, de la commande ou du geste jusqu’au résultat visible, puis aux fichiers qui le rendent possible. Pour chaque nouvelle commande, le lecteur retrouve quand la lancer, ce qu’elle change et comment vérifier son effet. La revue situe les fichiers modifiés par rôle, explique les impacts clients et signale les migrations ou communications encore nécessaires. Si le changement traverse plusieurs composants ou modifie ce que deux worktrees partagent, le skill recommande un petit schéma du parcours, accompagné du test qui vérifie ce comportement. Les preuves détaillées, la preview et la PR sont accessibles par liens. Si le runtime le permet, un ChatGPT Site ou un Claude Artifact peut présenter cette même revue.
 
-`kiros finish ID revue.md --as report --check 'bun test export.test.ts'` ajoute un contrôle spécifique aux contrôles obligatoires du projet. Kiros exécute ces commandes dans une copie propre du commit et conserve leurs sorties. L’agent décrit séparément ses essais manuels, leurs résultats, leurs preuves et les cas encore incertains. Lis l’artifact avec `kiros review ID`. Pour une livraison PR, `kiros publish ID` met cet artifact dans la description de la draft PR. Un objectif peut demander plusieurs livrables. Répète `--as` pour préciser les types ou joins du Markdown avec `--report FICHIER` et `--artifact FICHIER`.
+`kiros finish ID revue.md --as report --check 'bun test export.test.ts'` ajoute un contrôle spécifique aux contrôles obligatoires du projet. Kiros exécute ces commandes dans une copie propre du commit et conserve leurs sorties. L’agent décrit séparément ses essais manuels, leurs résultats, leurs preuves et les cas encore incertains. Lis l’artifact avec `kiros review ID`. Un objectif peut demander plusieurs livrables. Répète `--as` pour préciser les types ou joins du Markdown avec `--report FICHIER` et `--artifact FICHIER`.
+
+Si tu as demandé une PR dans le texte de l’objectif ou avec `kiros add PROMPT pr`, l’agent publie après une revue vérifiée. Il appelle `result.publish` séparément et te donne le lien de la PR en brouillon. Pour publier toi-même la revue, utilise `kiros publish ID`.
 
 Une proposition de pratique arrive dans l’inbox avec `kiros propose ID "Vérifier le CSV vide"`. La réponse `private` l’applique aux prochains objectifs dans ce clone. `project` modifie le fichier de pratiques dans le checkout principal. En mode Git, committe la modification pour la partager. En mode local, le prochain objectif reçoit le fichier mis à jour à son démarrage. `decline` clôt la proposition. SQLite conserve localement les décisions et l’exécution dans le dossier Git commun aux worktrees. [Référence API](api.md)
 
