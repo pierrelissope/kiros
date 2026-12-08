@@ -179,7 +179,7 @@ async function main() {
 	if (cmd === "skill" || cmd === "playbook" || cmd === "install-skills") {
 		const { installSkills, workflows } = await import("./workflows");
 		if (cmd === "install-skills") return installSkills();
-		console.log(workflows(cmd, args));
+		console.log(await workflows(cmd, args));
 		return;
 	}
 	if (cmd === "--help" || cmd === "help" || cmd === "-h") {
