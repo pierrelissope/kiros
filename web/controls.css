@@ -50,37 +50,6 @@
 	max-height: min(13rem, var(--menu-height, 34dvh));
 }
 
-.choices input[type="checkbox"] {
-	appearance: none;
-	display: grid;
-	place-content: center;
-	background: var(--paper);
-	border: 1px solid var(--control-border);
-	border-radius: 4px;
-	color: white;
-}
-.choices input:checked {
-	background: var(--ink);
-	border-color: var(--ink);
-}
-.choices input:checked::after {
-	content: "";
-	width: 8px;
-	height: 5px;
-	margin-top: -2px;
-	border-left: 1.5px solid;
-	border-bottom: 1.5px solid;
-	transform: rotate(-45deg);
-}
-@media (forced-colors: active) {
-	.choices input[type="checkbox"] {
-		appearance: auto;
-	}
-	.choices input:checked::after {
-		content: none;
-	}
-}
-
 :is(
 	.nav,
 	.queueRow,
@@ -95,16 +64,7 @@
 	background-color: var(--muted);
 }
 @media (prefers-reduced-motion: no-preference) {
-	:is(
-		.btn,
-		.back,
-		.filter,
-		.command-close,
-		#menu,
-		#search,
-		.select > button,
-		.choices label
-	) {
+	:is(.btn, .back, .filter, .command-close, #menu, #search, .select > button) {
 		transition:
 			background-color 100ms,
 			border-color 100ms,
@@ -119,8 +79,7 @@
 		#menu,
 		#search,
 		.select > button
-	):active:not(:disabled),
-	.choices label:active {
+	):active:not(:disabled) {
 		scale: 0.975;
 		transition-duration: 55ms;
 	}
@@ -144,7 +103,6 @@
 }
 
 .lookup:focus-within,
-.choices label:has(input:focus-visible),
 .select > button[aria-expanded="true"] {
 	outline: 2px solid var(--focus-color, var(--ring));
 	outline-offset: -2px;
@@ -160,7 +118,4 @@
 .btn.primary:hover:focus-visible:not(:disabled) {
 	background: var(--paper);
 	color: var(--ink);
-}
-.choices input:focus-visible {
-	outline: none;
 }

@@ -335,9 +335,6 @@ function openDialog(title, mode, description = "") {
 function fieldControl(field) {
 	const name = esc(field.name);
 	const label = esc(field.label);
-	if (field.type === "checkboxes") {
-		return `<fieldset class="choices"><legend>${label}</legend>${field.options.map((o) => `<label><input type="checkbox" name="${name}" value="${esc(o.value)}"><span>${esc(o.label)}</span></label>`).join("")}</fieldset>`;
-	}
 	const id = (field.type === "select" ? "select-" : "field-") + name;
 	const attrs = `id="${id}" name="${name}" ${field.required ? "required" : ""}`;
 	let control;
@@ -385,26 +382,11 @@ function newObjective() {
 					type: "textarea",
 					required: true,
 				},
-				{
-					name: "deliverables",
-					label: "Requested deliverables (optional)",
-					type: "checkboxes",
-					options: [
-						{ value: "patch", label: "Patch" },
-						{ value: "pr", label: "Pull request" },
-						{ value: "report", label: "Report" },
-						{ value: "artifact", label: "Artifact" },
-					],
-				},
 			],
 			submit: "Add to queue",
 		},
-		async ({ intent }, data) => {
-			const row = await api("objective.add", {
-				id,
-				intent,
-				deliverables: data.getAll("deliverables"),
-			});
+		async ({ intent }) => {
+			const row = await api("objective.add", { id, intent });
 			location.hash = href(row.id);
 			return "Objective queued.";
 		},
@@ -587,7 +569,7 @@ $("#form").onsubmit = async (event) => {
 	$("#cancel").disabled = true;
 	$("#formError").hidden = true;
 	try {
-		const receipt = await submitForm(values, data);
+		const receipt = await submitForm(values);
 		modal.close();
 		tell(receipt || "Saved.");
 		await refresh();
