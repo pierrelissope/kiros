@@ -251,6 +251,7 @@ exec "$TEST_GIT" "$@"
 `,
 			{ mode: 0o755 },
 		);
+		writeFileSync(join(temp, "codex"), "#!/bin/sh\nexit 0", { mode: 0o755 });
 		writeFileSync(
 			join(temp, "hc"),
 			`#!${process.execPath}
