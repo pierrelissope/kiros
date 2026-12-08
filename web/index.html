@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/factory.css">
   <link rel="stylesheet" href="/objective.css">
   <link rel="stylesheet" href="/inbox.css">
+  <script defer src="/basecoat.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -24,12 +25,14 @@
     <div class="work">
       <header><button type="button" id="menu" aria-label="Navigation" aria-controls="rail" aria-expanded="false"></button><span id="path">Factory</span><button type="button" id="search" aria-label="Search objectives"></button></header>
       <div id="network" role="alert" hidden></div>
-      <main id="view" tabindex="-1"><p class="empty" role="status">Loading factory…</p></main>
+      <main id="view" tabindex="-1"><p class="empty" role="status"><svg class="spin inline-spinner" aria-hidden="true"><use href="/icons.svg#i-circle-notch"></use></svg>Loading factory…</p></main>
     </div>
   </div>
-  <dialog aria-labelledby="modalTitle">
-    <form id="form"><h2 id="modalTitle">Action</h2><div id="fields"></div><p id="formError" role="alert" hidden></p>
-      <footer><button type="button" class="btn" id="cancel">Close</button><button type="submit" class="btn primary" id="ok">Save</button></footer>
+  <dialog id="factoryDialog" class="dialog" aria-labelledby="modalTitle">
+    <form id="form" class="dialog-panel" novalidate>
+      <header class="dialog-head"><h2 id="modalTitle">Action</h2><p id="description" class="description" hidden></p></header>
+      <div id="fields"></div><p id="formError" role="alert" hidden></p>
+      <footer><button type="button" class="btn" id="cancel">Cancel</button><button type="submit" class="btn primary" id="ok">Save</button></footer>
     </form>
   </dialog>
   <div id="message" role="status"></div>

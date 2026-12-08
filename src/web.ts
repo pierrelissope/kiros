@@ -1,5 +1,7 @@
 import { basename } from "node:path";
+import basecoat from "../vendor/basecoat-1.4.5.min.js" with { type: "text" };
 import app from "../web/app.js" with { type: "text" };
+import controlsCss from "../web/controls.css" with { type: "text" };
 import factoryCss from "../web/factory.css" with { type: "text" };
 import interLicense from "../web/Inter-LICENSE.txt" with { type: "text" };
 import icons from "../web/icons.svg" with { type: "text" };
@@ -24,11 +26,12 @@ const assets = new Map<string, [string, string | Blob]>([
 			String(html).replace("KIROS_WEB_INSTANCE", instance),
 		],
 	],
+	["/basecoat.js", ["text/javascript", basecoat]],
 	["/app.js", ["text/javascript", app]],
 	["/ui.js", ["text/javascript", ui]],
 	["/objective.js", ["text/javascript", objective]],
 	["/inbox.js", ["text/javascript", inbox]],
-	["/factory.css", ["text/css", factoryCss]],
+	["/factory.css", ["text/css", `${factoryCss}\n${controlsCss}`]],
 	["/objective.css", ["text/css", objectiveCss]],
 	["/inbox.css", ["text/css", inboxCss]],
 	["/icons.svg", ["image/svg+xml", icons]],

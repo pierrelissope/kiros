@@ -1,6 +1,6 @@
 import { inboxAction, inboxView } from "./inbox.js";
 import { downloadPatch, objectiveView } from "./objective.js";
-import { esc, icon } from "./ui.js";
+import { esc, icon, selectControl } from "./ui.js";
 
 const $ = (selector) => document.querySelector(selector);
 const groups = {
@@ -21,7 +21,17 @@ let selectedStep = "";
 let stepFilter = "";
 let query = "";
 let agent = "";
-let recent = [];
+// Map insertion order keeps existing links stationary. Visit order determines eviction.
+const recent = new Map();
+let visit = 0;
+function rememberObjective(id) {
+	recent.set(id, ++visit);
+	if (recent.size <= 4) return;
+	const oldest = Math.min(...recent.values());
+	for (const [key, seen] of recent) {
+		if (seen === oldest) recent.delete(key);
+	}
+}
 let lastContent = "";
 let lastRows = "";
 let lastNav = "";
@@ -93,10 +103,10 @@ function signal(job) {
 		return "All steps complete";
 	return job.steps.find((s) => s.state === "ready")?.title || "Planning";
 }
-function navLink(key, label, symbol, count) {
+function navLink(key, label, symbol, count, spin = false) {
 	const active = route().screen === key;
 	return `<a class="nav ${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""} href="#${key}">
-   ${icon(symbol)}<span>${label}</span><small>${count}</small></a>`;
+   ${icon(symbol, spin ? "spin" : "")}<span>${label}</span><small>${count}</small></a>`;
 }
 function updateNav() {
 	const counts = Object.fromEntries(Object.keys(groups).map((key) => [key, 0]));
@@ -105,21 +115,31 @@ function updateNav() {
 		([key]) =>
 			key !== "waiting" || counts.waiting || route().screen === "waiting",
 	);
-	const recentJobs = recent
+	const recentJobs = [...recent.keys()]
+		.reverse()
 		.map((id) => overview.objectives.find((j) => j.id === id))
 		.filter(Boolean);
 	const recentLinks = recentJobs.map(
-		(j) => `<a class="nav" href="${href(j.id)}" title="${esc(j.title)}">
+		(
+			j,
+		) => `<a class="nav${route().id === j.id ? " active" : ""}" ${route().id === j.id ? 'aria-current="page"' : ""} href="${href(j.id)}" title="${esc(j.title)}">
    ${icon("clock-counter-clockwise")}<span>${esc(j.title)}</span></a>`,
 	);
 	const html = `<div class="label">Workspace</div>
    ${navLink("all", "All objectives", "stack", overview.objectives.length)}
    ${navLink("inbox", "Inbox", "tray", overview.items.length)}
    <div class="label">Work queue</div>
-   ${sections.map(([key, [label, symbol]]) => navLink(key, label, symbol, counts[key])).join("")}
+   ${sections.map(([key, [label, symbol]]) => navLink(key, label, symbol, counts[key], key === "running" && overview.objectives.some(hasRunningStep))).join("")}
    ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}`;
 	if (lastNav !== html) {
+		const focusHref =
+			$("#nav").contains(document.activeElement) &&
+			document.activeElement.getAttribute("href");
 		$("#nav").innerHTML = html;
+		if (focusHref)
+			[...$("#nav").querySelectorAll("a")]
+				.find((link) => link.getAttribute("href") === focusHref)
+				?.focus({ preventScroll: true });
 		lastNav = html;
 	}
 	$("#projectName").textContent = overview.project || "Local factory";
@@ -135,16 +155,27 @@ function toolbar(screen) {
 		...new Set(overview.objectives.map((j) => j.ownerRuntime).filter(Boolean)),
 	].sort();
 	if (agent && !runtimes.includes(agent)) runtimes.push(agent);
-	const options = runtimes.map(
-		(r) =>
-			`<option value="${esc(r)}" ${agent === r ? "selected" : ""}>${esc(names[r] || r)}</option>`,
-	);
+	const ownerSelect = selectControl({
+		name: "owner",
+		label: "Filter by agent",
+		value: agent,
+		options: [
+			{ value: "", label: "All agents" },
+			...runtimes.map((value) => ({ value, label: names[value] || value })),
+		],
+	});
 	return `<div class="head"><h1>${groups[screen]?.[0] || "All objectives"}</h1><span class="total" id="count"></span>
  <button class="btn primary" data-action="new">${icon("plus")}New objective</button></div>
  <div class="toolbar"><label class="lookup">${icon("magnifying-glass")}
  <input type="search" id="query" aria-label="Filter objectives" placeholder="Filter by title or ID" value="${esc(query)}"></label>
- <select aria-label="Filter by agent" id="owner"><option value="">All agents</option>${options.join("")}</select></div>
+ ${ownerSelect}</div>
  <div class="columns"><span>Objective</span><span>Current activity</span><span>Agent</span><span>Steps</span></div><div id="rows"></div>`;
+}
+function hasRunningStep(job) {
+	return (
+		job.phase === "executing" &&
+		job.steps.some((step) => step.state === "running")
+	);
 }
 function queueRow(job) {
 	const text = esc(signal(job));
@@ -152,7 +183,7 @@ function queueRow(job) {
 		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
 		: "—";
 	return `<a class="queueRow" href="${href(job.id)}"><span class="queueTitle"><span class="id">${esc(job.id)}</span>
- <b>${esc(job.title)}</b></span><span class="signal" title="${text}">${text}</span>
+ <b>${esc(job.title)}</b></span><span class="signal" title="${text}">${hasRunningStep(job) && !question(job) ? icon("circle-notch", "spin inline-spinner tone-running") : ""}${text}</span>
  <span class="agent">${runtime}</span><span class="mini">${miniProgress(job)}</span></a>`;
 }
 function updateRows() {
@@ -168,7 +199,7 @@ function updateRows() {
 	const sections = Object.entries(groups).map(([key, [label, symbol]]) => {
 		const jobs = visible.filter((j) => group(j) === key);
 		if (!jobs.length) return "";
-		return `<div class="group ${key}">${icon(symbol, `tone-${key}`)}${label}<small>${jobs.length}</small></div>${jobs.map(queueRow).join("")}`;
+		return `<div class="group ${key}">${icon(symbol, `tone-${key}${key === "running" && jobs.some(hasRunningStep) ? " spin" : ""}`)}${label}<small>${jobs.length}</small></div>${jobs.map(queueRow).join("")}`;
 	});
 	const html =
 		sections.join("") ||
@@ -201,7 +232,7 @@ function render() {
 						step: selectedStep,
 						review,
 					})
-				: '<p class="empty">Loading objective…</p>';
+				: `<p class="empty" role="status">${icon("circle-notch", "spin inline-spinner")}Loading objective…</p>`;
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
 	} else {
@@ -213,7 +244,8 @@ function render() {
 			screen === "objective" ||
 			screen === "inbox" ||
 			!$("#query") ||
-			document.activeElement !== $("#query")
+			(document.activeElement !== $("#query") &&
+				!document.querySelector('.toolbar [aria-expanded="true"]'))
 		) {
 			const expanded = new Set(
 				Array.from(
@@ -259,10 +291,9 @@ async function refresh() {
 		}
 		if (version !== requestVersion) return;
 		overview = factory;
+		if (detail && objective?.id !== id) rememberObjective(id);
 		objective = detail;
 		review = saved;
-		if (detail)
-			recent = [id, ...recent.filter((old) => old !== id)].slice(0, 4);
 		$("#network").hidden = true;
 		render();
 	} catch (error) {
@@ -281,44 +312,58 @@ function tell(text) {
 	$("#message").textContent = text;
 	toastTimer = setTimeout(() => ($("#message").textContent = ""), 7500);
 }
-function openDialog(title) {
+function openDialog(title, mode, description = "") {
+	modal.dataset.mode = mode;
+	modal.setAttribute("role", mode === "confirm" ? "alertdialog" : "dialog");
 	$("#modalTitle").textContent = title;
+	$("#description").textContent = description;
+	$("#description").hidden = !description;
+	if (description) modal.setAttribute("aria-describedby", "description");
+	else modal.removeAttribute("aria-describedby");
 	$("#formError").hidden = true;
-	$("#ok").hidden = false;
+	$("#form footer").hidden = mode === "search";
 	if (!modal.open) modal.showModal();
 }
 function fieldControl(field) {
 	const name = esc(field.name);
-	const attrs = `name="${name}" ${field.required ? "required" : ""}`;
+	const label = esc(field.label);
 	if (field.type === "checkboxes") {
-		return `<fieldset class="choices"><legend>${esc(field.label)}</legend>${field.options.map((o) => `<label><input type="checkbox" name="${name}" value="${esc(o.value)}"> ${esc(o.label)}</label>`).join("")}</fieldset>`;
+		return `<fieldset class="choices"><legend>${label}</legend>${field.options.map((o) => `<label><input type="checkbox" name="${name}" value="${esc(o.value)}"><span>${esc(o.label)}</span></label>`).join("")}</fieldset>`;
 	}
+	const id = (field.type === "select" ? "select-" : "field-") + name;
+	const attrs = `id="${id}" name="${name}" ${field.required ? "required" : ""}`;
 	let control;
 	if (field.type === "select") {
-		const options = field.options
-			.map(
-				(o) =>
-					`<option value="${esc(o.value)}" ${o.value === field.value ? "selected" : ""}>${esc(o.label)}</option>`,
-			)
-			.join("");
-		control = `<select ${attrs}>${options}</select>`;
+		const placeholder = field.options.find((item) => item.value === "")?.label;
+		const options = field.options.filter((item) => item.value !== "");
+		control = selectControl({
+			...field,
+			options,
+			placeholder,
+			value: field.value ?? (placeholder ? "" : options[0]?.value),
+		});
 	} else if (field.type === "textarea") {
 		control = `<textarea ${attrs}>${esc(field.value)}</textarea>`;
 	} else {
 		control = `<input type="text" ${attrs} value="${esc(field.value)}">`;
 	}
-	return `<label class="field">${esc(field.label)}${control}</label>`;
+	return `<div class="field"${field.required ? ` data-required="${name}"` : ""}><label for="${id}">${label}</label>${control}<p id="error-${name}" class="field-error" hidden></p></div>`;
 }
 function form(config, callback) {
 	submitForm = callback;
-	openDialog(config.title);
+	const confirmation = !config.fields.length;
+	$("#fields").innerHTML = config.fields.map(fieldControl).join("");
+	$("#fields").hidden = confirmation;
 	$("#ok").textContent = config.submit || "Save";
-	const description = config.description
-		? `<p class="description">${esc(config.description)}</p>`
-		: "";
-	$("#fields").innerHTML =
-		description + config.fields.map(fieldControl).join("");
-	(modal.querySelector("textarea,select,input") || $("#ok")).focus();
+	openDialog(
+		config.title,
+		confirmation ? "confirm" : "form",
+		config.description,
+	);
+	const first = $("#fields").querySelector(
+		'textarea,button,input:not([type="hidden"])',
+	);
+	(first || $("#cancel")).focus();
 }
 function newObjective() {
 	const id = crypto.randomUUID();
@@ -473,47 +518,67 @@ function objectiveAction(action, retry) {
 }
 function search() {
 	submitForm = null;
-	openDialog("Search objectives");
-	$("#ok").hidden = true;
+	const hits = overview.objectives.map(
+		(job) =>
+			`<a class="hit" role="option" aria-selected="false" href="${href(job.id)}" data-filter="${esc(`${job.title} ${job.id}`)}">${icon(groups[group(job)][1])}<span>${esc(job.title)}<small>${esc(job.id)}</small></span><span class="return-key" aria-hidden="true">↵</span></a>`,
+	);
+	$("#fields").hidden = false;
 	$("#fields").innerHTML =
-		'<input aria-label="Title or ID" id="lookup" type="search" placeholder="Title or ID"><div class="searchHits"></div>';
-	function hits() {
-		const q = $("#lookup").value.toLocaleLowerCase();
-		$(".searchHits").innerHTML =
-			overview.objectives
-				.filter((j) => `${j.id} ${j.title}`.toLocaleLowerCase().includes(q))
-				.map(
-					(j) =>
-						'<a class="hit" href="' +
-						href(j.id) +
-						'">' +
-						esc(j.title) +
-						"<small>" +
-						esc(j.id) +
-						"</small></a>",
-				)
-				.join("") || '<p class="empty">No matching objectives.</p>';
-	}
-	$("#lookup").oninput = hits;
-	hits();
+		`<div class="command"><header class="command-search">${icon("magnifying-glass")}
+		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title or ID">
+		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
+		<div id="search-results" class="searchHits" role="listbox" aria-label="Objectives">${hits.join("")}</div>
+		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
+	openDialog("Search objectives", "search");
+	$(".command-close").onclick = () => modal.close();
 	$("#lookup").focus();
 }
+function validateFields(data) {
+	for (const field of $("#fields").querySelectorAll("[data-required]")) {
+		const name = field.dataset.required;
+		if (String(data.get(name) ?? "").trim()) continue;
+		const control = field.querySelector(
+			'button,textarea,input:not([type="hidden"])',
+		);
+		const error = field.querySelector(".field-error");
+		error.textContent = control.matches("button")
+			? "Choose an option to continue."
+			: "This field is required.";
+		error.hidden = false;
+		control.setAttribute("aria-invalid", "true");
+		control.setAttribute("aria-describedby", error.id);
+		control.focus();
+		return false;
+	}
+	return true;
+}
+function clearFieldError(event) {
+	const field = event.target.closest(".field");
+	const control = field?.querySelector('[aria-invalid="true"]');
+	if (control) {
+		control.removeAttribute("aria-invalid");
+		control.removeAttribute("aria-describedby");
+		field.querySelector(".field-error").hidden = true;
+	}
+}
+$("#fields").addEventListener("input", clearFieldError);
+$("#fields").addEventListener("change", clearFieldError);
 $("#form").onsubmit = async (event) => {
 	event.preventDefault();
 	if (busy) return;
-	if (!submitForm) {
-		modal.querySelector(".hit")?.click();
-		return;
-	}
+	if (!submitForm) return;
+	const data = new FormData($("#form"));
+	if (!validateFields(data)) return;
 	const values = Object.fromEntries(
-		Array.from(new FormData($("#form")), ([k, v]) => [k, String(v).trim()]),
+		Array.from(data, ([k, v]) => [k, String(v).trim()]),
 	);
 	busy = true;
+	$("#ok").setAttribute("aria-busy", "true");
 	$("#ok").disabled = true;
 	$("#cancel").disabled = true;
 	$("#formError").hidden = true;
 	try {
-		const receipt = await submitForm(values, new FormData($("#form")));
+		const receipt = await submitForm(values, data);
 		modal.close();
 		tell(receipt || "Saved.");
 		await refresh();
@@ -522,12 +587,21 @@ $("#form").onsubmit = async (event) => {
 		$("#formError").hidden = false;
 	} finally {
 		busy = false;
+		$("#ok").removeAttribute("aria-busy");
 		$("#ok").disabled = false;
 		$("#cancel").disabled = false;
 	}
 };
 modal.addEventListener("cancel", (e) => {
 	if (busy) e.preventDefault();
+});
+let backdropPress = false;
+modal.addEventListener("pointerdown", (e) => {
+	backdropPress = e.target === modal;
+});
+modal.addEventListener("click", (e) => {
+	if (!busy && backdropPress && e.target === modal) modal.close();
+	backdropPress = false;
 });
 $("#cancel").onclick = () => modal.close();
 $("#menu").innerHTML = icon("sidebar-simple");
@@ -554,8 +628,8 @@ document.addEventListener("input", (e) => {
 	}
 });
 document.addEventListener("change", (e) => {
-	if (e.target.id === "owner") {
-		agent = e.target.value;
+	if (e.target.matches('.select[data-name="owner"]')) {
+		agent = e.detail.value;
 		updateRows();
 	}
 });
