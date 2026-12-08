@@ -432,6 +432,8 @@ function objectiveAction(action, retry) {
 		form(
 			{
 				title: "Add context",
+				description:
+					"Add background for the agents. Any pending decisions stay open.",
 				fields: [
 					{
 						name: "text",
@@ -440,11 +442,15 @@ function objectiveAction(action, retry) {
 						required: true,
 					},
 				],
-				submit: "Add",
+				submit: "Save context",
 			},
 			async ({ text }) => {
-				await api("objective.context", { id, text });
-				return "Context saved.";
+				const updated = await api("objective.context", { id, text });
+				return updated.inbox.some(
+					(entry) => entry.kind === "decision" && entry.status === "pending",
+				)
+					? "Context saved. Open decisions still need an answer."
+					: "Context saved.";
 			},
 		);
 	} else if (action === "follow") {
