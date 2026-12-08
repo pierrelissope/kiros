@@ -41,6 +41,7 @@ export function installKeyboard({
 	search,
 	newObjective,
 	openHelp,
+	focusSidebar,
 	toggleMenu,
 }) {
 	const nav = document.getElementById("nav");
@@ -70,12 +71,6 @@ export function installKeyboard({
 		k: () => moveFocus("previous"),
 		gg: () => moveFocus("first"),
 		G: () => moveFocus("last"),
-		h: () => {
-			if (menu.checkVisibility()) toggleMenu(true);
-			(
-				nav.querySelector('[aria-current="page"]') || nav.querySelector("a")
-			)?.focus();
-		},
 		l: () => {
 			if (document.activeElement.matches(actionSelector))
 				document.activeElement.click();
@@ -101,14 +96,20 @@ export function installKeyboard({
 			event.defaultPrevented ||
 			event.isComposing ||
 			event.key === "Process" ||
-			document.querySelector(
-				'dialog[open], .select > [aria-expanded="true"]',
-			) ||
 			event.altKey ||
 			(event.ctrlKey && event.metaKey)
 		)
 			return;
 		const { key } = event;
+		if (event.ctrlKey && !event.shiftKey && key.toLowerCase() === "h") {
+			event.preventDefault();
+			if (!event.repeat) focusSidebar();
+			return;
+		}
+		if (
+			document.querySelector('dialog[open], .select > [aria-expanded="true"]')
+		)
+			return;
 		const modified = event.ctrlKey || event.metaKey;
 		if (modified && key.toLowerCase() === "k" && !event.shiftKey) {
 			event.preventDefault();
