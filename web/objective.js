@@ -1,5 +1,5 @@
 import { inboxItem } from "./inbox.js";
-import { esc, icon } from "./ui.js";
+import { esc, icon, statusIcon } from "./ui.js";
 
 const stepStates = {
 	done: ["Done", "check-circle"],
@@ -7,6 +7,9 @@ const stepStates = {
 	blocked: ["Blocked", "circle-half"],
 	waiting: ["Waiting", "clock-counter-clockwise"],
 	ready: ["Ready", "circle-dashed"],
+	review: ["In review", "file-text"],
+	failed: ["Failed", "x"],
+	queued: ["Queued", "circle-dashed"],
 };
 
 const phases = {
@@ -43,6 +46,20 @@ function detailHeader(objective, review) {
 			: pendingDecision
 				? "Needs decision"
 				: (phases[objective.phase] ?? objective.phase);
+	const phaseState =
+		objective.status === "done"
+			? "done"
+			: pendingDecision
+				? "decision"
+				: objective.phase === "needs_attention"
+					? "failed"
+					: objective.phase === "ready"
+						? "review"
+						: objective.phase === "waiting"
+							? "waiting"
+							: objective.status === "queued" || objective.phase === "queued"
+								? "queued"
+								: "running";
 	const owner = objective.owner;
 	const runtime = { codex: "Codex", claude: "Claude" }[owner?.runtime];
 	const canComplete =
@@ -58,7 +75,7 @@ function detailHeader(objective, review) {
 		["active", "queued"].includes(objective.status);
 	return `<div class="detailHead">
 		<button class="back" data-action="queue">${icon("arrow-left")}Work queue</button>
-		<div class="topline"><span class="id">${esc(objective.id)}</span><span class="signal${pendingDecision ? " tone-decision" : ""}">${esc(phase)}</span></div>
+		<div class="topline"><span class="id">${esc(objective.id)}</span><span class="signal">${statusIcon(phaseState)}${esc(phase)}</span></div>
 		<h1>${esc(objective.title)}</h1>
 		${objective.intent !== objective.title ? `<p class="objective-intent">${esc(objective.intent)}</p>` : ""}
 		<div class="facts">${icon("terminal")}${esc(runtime ?? "No agent assigned")}
@@ -97,12 +114,12 @@ function stepInspector(objective, steps, filter, selected) {
 		(s) => !stepStates[filter] || s.state === filter,
 	);
 	const rows = visible.map((s) => {
-		const [label, symbol] = stepStates[s.state];
+		const [label] = stepStates[s.state];
 		const prerequisites = s.waitingFor
 			.map((id) => esc(names.get(id) ?? id))
 			.join(", ");
 		return `<div class="step ${s.id === selected ? "sel" : ""}" id="step-${esc(s.id)}" tabindex="-1">
-			${icon(symbol, `tone-${s.state}${s.state === "running" ? " spin" : ""}`)}
+			${statusIcon(s.state, s.state === "running" ? "spin" : "")}
 			<div class="step-body">${esc(s.title)}
 				${s.evidence ? `<p>${esc(s.evidence)}</p>` : ""}
 				${prerequisites ? `<p>Waiting for · ${prerequisites}</p>` : ""}
@@ -122,7 +139,7 @@ function checkResults(checks) {
 	return `<div class="review-checks">${checks
 		.map(
 			(check) => `<details>
-		<summary>${icon(check.passed ? "check-circle" : "x", check.passed ? "tone-done" : "tone-blocked")} ${check.passed ? "Passed" : "Failed"} · <code>${esc(check.command)}</code></summary>
+		<summary>${statusIcon(check.passed ? "done" : "failed")} ${check.passed ? "Passed" : "Failed"} · <code>${esc(check.command)}</code></summary>
 		<pre>${esc(check.output || "No output.")}</pre>
 	</details>`,
 		)

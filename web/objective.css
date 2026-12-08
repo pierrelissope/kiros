@@ -17,6 +17,15 @@
 .facts .btn {
 	margin-left: auto;
 }
+.detailHead .signal {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+.signal svg {
+	width: 14px;
+	height: 14px;
+}
 .back {
 	min-height: 32px;
 	padding-inline: 8px;

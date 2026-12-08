@@ -1,4 +1,4 @@
-import { esc, icon } from "./ui.js";
+import { esc, icon, statusIcon } from "./ui.js";
 
 const kinds = {
 	decision: ["Decision", "chat-circle-dots"],
@@ -56,7 +56,14 @@ export function inboxItem(entry, objective, showLink = true) {
 		rejected: "Rejected",
 		answered: "Handled",
 	}[entry.status];
-	const tone = entry.kind === "decision" ? "tone-decision" : "";
+	const cueState =
+		entry.kind === "decision"
+			? entry.answer != null
+				? "done"
+				: entry.status === "expired" || entry.status === "rejected"
+					? "failed"
+					: "decision"
+			: "";
 	const scope = decisionScope(entry, objective);
 	const link = showLink
 		? `<a href="#objective/${esc(encodeURIComponent(entry.objective))}">${esc(objective?.title || entry.objective)} ${icon("arrow-up-right")}</a>`
@@ -72,7 +79,7 @@ export function inboxItem(entry, objective, showLink = true) {
 		],
 	];
 	return `<section class="inbox-entry">
-		<div class="inbox-byline">${icon(glyph, tone)} <span>${kind}</span>
+		<div class="inbox-byline">${cueState ? statusIcon(cueState) : icon(glyph)} <span>${kind}</span>
 			${entry.priority === "critical" ? '<strong class="tone-decision">Critical</strong>' : ""}
 			${status ? `<span>· ${status}</span>` : ""}${link}
 		</div>
