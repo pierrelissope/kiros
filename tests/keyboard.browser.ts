@@ -45,10 +45,17 @@ try {
 	const page = await browser.newPage();
 	const press = (key: string) => page.keyboard.press(key);
 	await page.goto(address);
-	const row = page.getByRole("link", { name: /Review release notes/ });
+	const row = page
+		.locator("#rows")
+		.getByRole("link", { name: /Review release notes/ });
 	await row.waitFor();
 	await press("j");
 	assert.ok(await row.evaluate((el) => el === document.activeElement));
+	await press("h");
+	assert.ok(
+		await row.evaluate((el) => el === document.activeElement),
+		"h leaves focus on the objective",
+	);
 	await press("?");
 	await page.getByRole("heading", { name: "Keyboard shortcuts" }).waitFor();
 	await press("Escape");
@@ -82,6 +89,42 @@ try {
 	await press("g");
 	await press("i");
 	await page.getByRole("heading", { name: "Inbox" }).waitFor();
+	const currentNav = page.locator('#nav a[aria-current="page"]');
+	const focusSidebar = async () => {
+		await press("Control+h");
+		assert.ok(
+			await currentNav.evaluate((el) => el.matches(":focus")),
+			"Ctrl+H focuses the current sidebar link",
+		);
+	};
+	await focusSidebar();
+	await press("n");
+	await page.keyboard.type("keep this h literal");
+	assert.equal(await input.inputValue(), "keep this h literal");
+	await focusSidebar();
+	assert.equal(await page.locator("dialog[open]").count(), 0);
+
+	await press("g");
+	await press("q");
+	await row.waitFor();
+	const filter = page.getByRole("searchbox", { name: "Filter objectives" });
+	await filter.fill("Review");
+	await focusSidebar();
+	assert.equal(await filter.inputValue(), "Review");
+	const owners = page.getByRole("combobox", { name: "Filter by agent" });
+	await owners.press("Enter");
+	assert.equal(await owners.getAttribute("aria-expanded"), "true");
+	await focusSidebar();
+	assert.equal(await owners.getAttribute("aria-expanded"), "false");
+
+	await page.setViewportSize({ width: 390, height: 700 });
+	await press("?");
+	await page.getByRole("checkbox").uncheck();
+	await focusSidebar();
+	assert.equal(
+		await page.locator("#menu").getAttribute("aria-expanded"),
+		"true",
+	);
 	console.log(
 		"Passed keyboard navigation, form editing and review focus after a live update.",
 	);
