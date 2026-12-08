@@ -1,5 +1,5 @@
 // Bun evaluates this macro when it builds the executable.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -8,12 +8,13 @@ export function packSkills() {
 	const files: [string, string, number][] = [];
 	function visit(dir: string) {
 		for (const name of readdirSync(join(root, dir)).sort()) {
+			if (name === "node_modules" || name.startsWith(".")) continue;
 			const path = dir ? `${dir}/${name}` : name;
 			const full = join(root, path);
-			const stat = statSync(full);
+			const stat = lstatSync(full);
 			if (stat.isDirectory()) {
-				if (name !== "node_modules" && !name.startsWith(".")) visit(path);
-			} else if (stat.isFile() && !name.startsWith(".")) {
+				visit(path);
+			} else if (stat.isFile()) {
 				files.push([
 					path,
 					readFileSync(full).toString("base64"),

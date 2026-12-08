@@ -7,6 +7,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,6 +55,10 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		const source = resolve(import.meta.dir, "..");
 		for (const f of ["install.sh", "src", "skills"])
 			cpSync(join(source, f), join(upstream, f), { recursive: true });
+		const external = join(temp, "local-only");
+		mkdirSync(external);
+		writeFileSync(join(external, "SKILL.md"), "Local to the build machine");
+		symlinkSync(external, join(upstream, "skills/local-only"), "dir");
 		git("init", "-q", "-b", "main");
 		git(
 			"config",
@@ -89,6 +94,7 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		expect(run(temp, exe, "skill").split("\n")).toContain(
 			"kiros-feature-review",
 		);
+		expect(run(temp, exe, "skill").split("\n")).not.toContain("local-only");
 		expect(run(temp, exe, "playbook").split("\n")).toContain("investigation");
 		expect(() => run(temp, exe, "playbook", "../feature")).toThrow();
 		for (const dir of [".agents", ".claude"])
