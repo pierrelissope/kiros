@@ -26,6 +26,16 @@ Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résulta
 
 La publication exige des vérifications réussies, une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Après une modification, termine à nouveau l’objectif pour vérifier le nouveau commit. [Construire un client](build.md)
 
+## Suivre une réponse à une revue
+
+Pour demander une suite, envoie `{"method":"objective.followUp","params":{"id":"exports","review":12,"text":"Montre le résultat avec un CSV vide."}}`. Remplace `12` par le `number` de la dernière revue. Chaque revue accepte une demande de suite. Répéter le même texte réutilise la demande enregistrée.
+
+Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le travail.
+
+- `dispatch` indique si la demande a été transmise au runtime. Avec `sent`, le playbook peut encore être en attente de sélection.
+- `previousPlaybook` rappelle le choix précédent. Le worker publie son nouveau choix avec `objective.plan`, en passant `playbook` et `followUpOf: 12`. Le champ `followUp.playbook` contient alors le nom retenu, même si le routeur a choisi le même.
+- `answer` contient le numéro de la première revue livrée en réponse. Passe ce numéro à `result.get` pour la lire. Son champ `followUpOf` renvoie à la revue 12.
+
 ## Coordination
 
 | Méthode | Paramètres | Résultat |
