@@ -89,7 +89,7 @@ export function inboxItem(entry, objective, showLink = true) {
 		${entry.recommendation ? `<p class="inbox-copy"><b>Recommendation</b> · ${esc(entry.recommendation)}</p>` : ""}
 		${entry.reason ? `<p class="inbox-copy"><b>Reason</b> · ${esc(entry.reason)}</p>` : ""}
 		${entry.answer != null ? `<p class="inbox-copy"><b>Answer</b> · ${esc(entry.answer)}</p>` : ""}
-		<div class="respond">${itemActions(entry)}</div>
+		${objective?.status === "stopped" ? "" : `<div class="respond">${itemActions(entry)}</div>`}
 		<details><summary>Request details</summary><dl class="inbox-facts">
 			${facts
 				.filter(([, value]) => value)
