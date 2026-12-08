@@ -20,6 +20,7 @@ bun run build
 - `src/core.ts` porte la file, la persistance et les opérations de l’API.
 - `src/project.ts` configure le projet. `src/workspace.ts` gère les copies de travail et les vérifications.
 - `src/review.ts` et `src/github.ts` produisent la revue et publient la PR.
+- `web/` contient l’interface du client local. `src/web.ts` sert les fichiers et l’API du navigateur. `src/web-workers.ts` fournit les aperçus des terminaux.
 - `src/cli.ts`, `src/server.ts` et `skills/kiros/SKILL.md` sont les points d’entrée de la CLI, du socket et de l’agent.
 
 ## Prévisualiser la documentation

@@ -44,7 +44,7 @@ Use `kiros --help` for the full command list. [Review, acceptance and follow-up 
 
 Run `kiros web` from the project and open the displayed address on the same machine. For a stable bookmark use `kiros web --port 8080`. Keep that terminal open while using the client. Ctrl+C stops the web server. The project keeps its objectives and reviews.
 
-Choose **New objective** to describe the outcome. Open the queued objective and choose **Launch agent** to start a Codex or Claude session through Herdr. The pipeline and step list show the plan as the owner updates it. Filter the list by state to inspect work in parallel, outstanding decisions and prerequisites.
+Choose **New objective**, describe the desired outcome and select **Add to queue**. The text field grows as you type and scrolls for longer requests. Open the queued objective and choose **Launch agent** to start a Codex or Claude session through Herdr. The pipeline and step list show the plan as the owner updates it. Filter the list by state to inspect work in parallel, outstanding decisions and prerequisites.
 
 **Inbox** collects decisions, notices and proposed practices for this project. A reply is recorded in Kiros with its revision and the client displays the notification outcome. Return to the objective for its updated plan. For delivered work, open a review version to read its report, expand a check, download its patch or request a follow-up. When you accept the latest passing review, choose **Mark as done** in the objective header. The objective moves to **Done** and its deliverables remain accessible. Acceptance records your decision in Kiros independently of merging a pull request.
 
@@ -52,7 +52,7 @@ Choose **New objective** to describe the outcome. Open the queued objective and 
 
 Status icons use the same cues in the queue and objective view. Amber marks decisions and blocks, blue marks active work, violet marks reviews, green marks completion or passing checks, and red marks failures.
 
-Press **⌘K** on macOS or **Ctrl+K** to search objectives. Use the arrow keys and Enter to open a result or choose a dropdown option. In **Recently opened**, revisiting an objective keeps its link in place. Spinning indicators show running steps; the client respects your device’s reduced-motion preference.
+Press **⌘K** on macOS or **Ctrl+K** to search objectives. Use the arrow keys and Enter to open a result or choose a dropdown option. In **Recently opened**, revisiting an objective keeps its link in place. In **Current activity**, a blue spinner appears while Kiros selects a playbook and while an objective runs. The same indicator appears on the objective and respects your device’s reduced-motion preference.
 
 ## Get your first result
 
