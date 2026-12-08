@@ -79,6 +79,19 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 			),
 		);
 		run(temp, process.execPath, packagedCli, "install-skills");
+		const separate = join(temp, "custom-profile");
+		const custom = join(separate, ".claude/skills/poteto-mode");
+		mkdirSync(custom, { recursive: true });
+		writeFileSync(join(custom, "SKILL.md"), "My own router");
+		expect(() =>
+			execFileSync(process.execPath, [packagedCli, "install-skills"], {
+				env: { ...env, KIROS_SKILL_HOME: separate },
+				stdio: "pipe",
+			}),
+		).toThrow();
+		expect(readFileSync(join(custom, "SKILL.md"), "utf8")).toBe(
+			"My own router",
+		);
 		const initial = commit("Initial CLI");
 		run(upstream, "sh", "./install.sh");
 		expect(readFileSync(marker, "utf8").trim()).toBe(initial);
@@ -111,7 +124,9 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		expect(run(temp, exe, "playbook").split("\n")).toContain("investigation");
 		expect(() => run(temp, exe, "playbook", "../feature")).toThrow();
 		for (const dir of [".agents", ".claude"])
-			expect(existsSync(join(temp, dir, "skills/poteto-mode"))).toBe(false);
+			expect(realpathSync(join(temp, dir, "skills/poteto-mode/SKILL.md"))).toBe(
+				realpathSync(router),
+			);
 		writeFileSync(
 			join(upstream, feature),
 			`${original}\nUpdated feature playbook.\n`,
@@ -131,6 +146,10 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 			readFileSync(run(temp, exe, "playbook", "feature"), "utf8"),
 		).toContain("Updated feature playbook.");
 		expect(readFileSync(originalPath, "utf8")).toBe(original);
+		for (const dir of [".agents", ".claude"])
+			expect(realpathSync(join(temp, dir, "skills/poteto-mode/SKILL.md"))).toBe(
+				realpathSync(run(temp, exe, "skill", "poteto-mode")),
+			);
 		expect(run(temp, exe, "upgrade")).toContain("up to date");
 
 		run(temp, exe, "update", "--no-auto");

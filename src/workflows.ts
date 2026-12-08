@@ -1,11 +1,14 @@
 import {
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	renameSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -76,6 +79,20 @@ export async function workflows(kind: "skill" | "playbook", args: string[]) {
 export async function installSkills() {
 	const home = process.env.KIROS_SKILL_HOME ?? homedir();
 	const root = await workflowRoot();
+	const router = join(root, "pstack/skills/poteto-mode");
+	const native = resolve(home, ".local/share/kiros/native");
+	const current = join(native, "poteto-mode");
+	const links = [".agents", ".claude"].map((dir) =>
+		resolve(home, dir, "skills/poteto-mode"),
+	);
+	for (const link of links) {
+		const existing = lstatSync(link, { throwIfNoEntry: false });
+		if (
+			existing &&
+			!(existing.isSymbolicLink() && readlinkSync(link) === current)
+		)
+			throw Error(`Another poteto-mode skill is already installed: ${link}`);
+	}
 	const files = ["kiros", "kiros-feature-review"].flatMap((name) => {
 		const content = readFileSync(join(root, name, "SKILL.md"), "utf8");
 		return [".agents", ".claude"].map((dir) => ({
@@ -95,6 +112,28 @@ export async function installSkills() {
 					readFileSync(marker, "utf8") !== digest(current))
 			)
 				throw Error(`Existing skill contains custom changes: ${file}`);
+		}
+	}
+	// One shared pointer keeps both runtimes on the same catalog across upgrades.
+	mkdirSync(native, { recursive: true });
+	const stage = mkdtempSync(join(native, ".router-"));
+	try {
+		const next = join(stage, "poteto-mode");
+		symlinkSync(router, next, "dir");
+		renameSync(next, current);
+	} finally {
+		rmSync(stage, { recursive: true, force: true });
+	}
+	for (const link of links) {
+		mkdirSync(dirname(link), { recursive: true });
+		try {
+			symlinkSync(current, link, "dir");
+		} catch (error) {
+			if (
+				(error as NodeJS.ErrnoException).code !== "EEXIST" ||
+				readlinkSync(link) !== current
+			)
+				throw error;
 		}
 	}
 	for (const { file, content } of files) {
