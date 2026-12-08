@@ -24,6 +24,7 @@ const help = `Kiros · a local software factory
   kiros add "objective" [pr patch report artifact ...] [--after ID | --integrated ID | --signal ID NAME] ...
   kiros list                    List objectives
   kiros run ID [codex|claude]     Launch the main agent in its checkout
+  kiros follow-up ID REVIEW "request"   Route a new turn on a saved review
   kiros handoff ID RUNTIME "checkpoint"
   kiros start ID                Get the objective checkout and practices
   kiros show ID                 Read state, notes and result versions
@@ -45,7 +46,7 @@ const help = `Kiros · a local software factory
   kiros applied REF COMMIT      Record the integrated fix for a measured cause
   kiros improvements             Show recurrence before and after adoption
   kiros finish ID FILE [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save Markdown
-  kiros review ID               Read the review artifact or report
+  kiros review ID [REVIEW]               Read the review artifact or report
   kiros patch ID                Write the verified patch to stdout
   kiros publish ID              Open or update the requested GitHub draft PR
   kiros api                     Read one JSON request from stdin
@@ -419,6 +420,14 @@ async function main() {
 			case "run":
 				request = { method: "objective.run", params: { id, runtime: args[1] } };
 				break;
+			case "follow-up":
+				if (args.length !== 3)
+					throw Error('Usage: kiros follow-up ID REVIEW "request"');
+				request = {
+					method: "objective.followUp",
+					params: { id, review: Number(args[1]), text: args[2] },
+				};
+				break;
 			case "handoff": {
 				const view = core.call({ method: "objective.get", params: { id } }) as {
 					owner: { token: string } | null;
@@ -515,7 +524,13 @@ async function main() {
 			}
 			case "review":
 			case "patch":
-				request = { method: "result.get", params: { id } };
+				request = {
+					method: "result.get",
+					params: {
+						id,
+						number: cmd === "review" && args[1] ? Number(args[1]) : undefined,
+					},
+				};
 				break;
 			case "publish":
 				request = { method: "result.publish", params: { id } };
@@ -555,6 +570,12 @@ async function main() {
 					id,
 			);
 			if (review.checks.some((c) => !c.passed)) process.exitCode = 1;
+		} else if (cmd === "follow-up") {
+			const f = result as { review: number; dispatch: string; reason?: string };
+			console.log(
+				`Follow-up to review ${f.review}: ${f.dispatch}${f.reason ? ` · ${f.reason}` : ""}`,
+			);
+			if (f.dispatch !== "sent") process.exitCode = 1;
 		} else if (cmd === "api") console.log(JSON.stringify(result));
 		else if (cmd === "run" || cmd === "handoff") {
 			const session = result as { runtime: string; address: string };
@@ -638,11 +659,21 @@ Connect with kiros open ${id}`);
 					revision: number;
 				}[];
 				notes: { kind: string; text: string }[];
+				followUp: {
+					review: number;
+					text: string;
+					playbook: string | null;
+					answer: number | null;
+				} | null;
 				results: { number: number }[];
 			};
 			console.log(`${row.id}  ${row.phase}  ${row.title}
 Deliverables: ${row.deliverables.join(", ") || "open"}`);
 			if (row.title !== row.intent) console.log(`Request: ${row.intent}`);
+			if (row.followUp)
+				console.log(
+					`Follow-up to review ${row.followUp.review}: ${row.followUp.text} · ${row.followUp.playbook ?? "awaiting poteto-mode"}`,
+				);
 			if (row.plan) {
 				console.log(
 					`Playbook: ${row.plan.playbook} · ${row.plan.done}/${row.plan.steps.length} steps`,

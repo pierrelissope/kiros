@@ -66,3 +66,9 @@ For a feature, the `kiros-feature-review` skill prepares a review for someone ne
 Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. In Git mode, commit the project practice to share it with other clones. In local mode, the next objective receives the updated file at start. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
 
 Use `kiros improvements` to see recurring causes, proposals and their observed pre- and post-fix rates. [Missing fixture example](examples.md)
+
+## Follow up on a review
+
+Run `kiros follow-up ID NUMBER "Show that B still works after removing A"` with the saved review number shown by `kiros review ID`. Kiros retains the request, review and checkout. Every new follow-up sends an explicit `poteto-mode` invocation to the owner. The router can choose the previous playbook again. The objective stays in `routing` until the owner records the selected playbook for this review with `objective.plan`. If the skill is unavailable, the follow-up remains blocked.
+
+Repeating the same request for the same review reuses the dispatch. For `pending`, retry after restoring runtime access. For `unconfirmed`, inspect the terminal before using a handoff to recover. The next delivery names the review it answers. Use `kiros review ID NUMBER` to read the earlier version.

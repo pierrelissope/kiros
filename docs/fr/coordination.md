@@ -66,3 +66,9 @@ Pour une feature, le skill `kiros-feature-review` prépare une revue pour quelqu
 Une proposition de pratique arrive dans l’inbox avec `kiros propose ID "Vérifier le CSV vide"`. La réponse `private` l’applique aux prochains objectifs dans ce clone. `project` modifie le fichier de pratiques dans le checkout principal. En mode Git, committe la modification pour la partager. En mode local, le prochain objectif reçoit le fichier mis à jour à son démarrage. `decline` clôt la proposition. SQLite conserve localement les décisions et l’exécution dans le dossier Git commun aux worktrees. [Référence API](api.md)
 
 Retrouve les propositions issues de blocages récurrents et leurs taux avant et après correction avec `kiros improvements`. [Exemple de fixture manquante](examples.md)
+
+## Demander une suite
+
+Depuis le dépôt, envoie `kiros follow-up ID NUMÉRO "Montre-moi que B fonctionne après la suppression de A"`. Prends le numéro de la revue sauvegardée dans `kiros review ID`. Kiros conserve la remarque, la revue et le checkout. Chaque nouvelle suite envoie une invocation explicite de `poteto-mode` au worker. Le routeur peut sélectionner à nouveau le même playbook. L’objectif reste en phase `routing` jusqu’à ce que le worker enregistre le playbook choisi pour cette revue avec `objective.plan`. Si le skill est indisponible, la suite reste en attente.
+
+Une répétition de la même demande pour cette revue réutilise l’envoi. En cas de statut `pending`, réessaie après avoir rétabli le runtime. En cas de statut `unconfirmed`, inspecte le terminal avant de reprendre par un handoff. La nouvelle livraison indique le numéro de la revue à laquelle elle répond. Utilise `kiros review ID NUMÉRO` pour relire la version précédente.

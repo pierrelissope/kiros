@@ -41,7 +41,8 @@ Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing c
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Launch or find the owner terminal. Runtime is codex or claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Use the current owner token as from. Save the checkpoint and switch sessions. |
-| `objective.plan` | id, [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Send the short objective title with the first steps. Omitting it on revisions keeps the current title. |
+| `objective.followUp` | id, review, text | Reopen the latest saved review, dispatch the request to the router and return its dispatch status. |
+| `objective.plan` | id, [followUpOf], [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Send the short objective title with the first steps. Omitting it on revisions keeps the current title. |
 | `step.start` | id, step | Start a ready step. Multiple independent steps can run. |
 | `step.done` | id, step, evidence | Complete a running step with evidence. |
 | `objective.dependencies` | id, waitsFor | Replace prerequisites before admission. |
