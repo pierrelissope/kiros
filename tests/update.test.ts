@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -73,7 +74,9 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		expect(
 			run(temp, process.execPath, packagedCli, "playbook", "feature"),
 		).toBe(
-			join(consumer, "skills/pstack/skills/poteto-mode/playbooks/feature.md"),
+			realpathSync(
+				join(consumer, "skills/pstack/skills/poteto-mode/playbooks/feature.md"),
+			),
 		);
 		run(temp, process.execPath, packagedCli, "install-skills");
 		const initial = commit("Initial CLI");
