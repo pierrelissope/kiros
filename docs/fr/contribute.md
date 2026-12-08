@@ -15,6 +15,8 @@ bun test
 bun run build
 ```
 
+Si tu modifies les raccourcis du client web, installe Chromium avec `bunx playwright install chromium`, puis lance `bun run test:keyboard`. Le test ouvre une factory locale temporaire et vérifie la navigation, la saisie et le maintien du focus pendant une actualisation.
+
 ## S’orienter dans le code
 
 - `src/core.ts` porte la file, la persistance et les opérations de l’API.
