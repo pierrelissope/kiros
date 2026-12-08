@@ -1,0 +1,166 @@
+.inline-spinner {
+	width: 1em;
+	height: 1em;
+	margin-inline-end: 0.4em;
+	vertical-align: -0.12em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.spin {
+		animation: factory-spin 1.15s linear infinite;
+	}
+	.seg.running {
+		position: relative;
+		overflow: hidden;
+	}
+	.seg.running::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(90deg, transparent, #ffffff7d, transparent);
+		animation: factory-pass 2s ease-in-out infinite;
+	}
+}
+
+@keyframes factory-spin {
+	to {
+		transform: rotate(1turn);
+	}
+}
+@keyframes factory-pass {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(100%);
+	}
+}
+
+/* Keep the trigger and confirmation buttons still while the options float above them. */
+.dialog .select > [data-popover] {
+	position: fixed;
+	z-index: 3;
+	inset: auto;
+	top: var(--menu-top);
+	left: var(--menu-left);
+	width: var(--menu-width);
+	margin: 0;
+}
+.dialog .select [role="listbox"] {
+	max-height: min(13rem, var(--menu-height, 34dvh));
+}
+
+.choices input[type="checkbox"] {
+	appearance: none;
+	display: grid;
+	place-content: center;
+	background: var(--paper);
+	border: 1px solid var(--control-border);
+	border-radius: 4px;
+	color: white;
+}
+.choices input:checked {
+	background: var(--ink);
+	border-color: var(--ink);
+}
+.choices input:checked::after {
+	content: "";
+	width: 8px;
+	height: 5px;
+	margin-top: -2px;
+	border-left: 1.5px solid;
+	border-bottom: 1.5px solid;
+	transform: rotate(-45deg);
+}
+@media (forced-colors: active) {
+	.choices input[type="checkbox"] {
+		appearance: auto;
+	}
+	.choices input:checked::after {
+		content: none;
+	}
+}
+
+:is(
+	.nav,
+	.queueRow,
+	.hit,
+	.filter,
+	.stage,
+	.back,
+	#menu,
+	#search,
+	.command-close
+):active {
+	background-color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+	:is(
+		.btn,
+		.back,
+		.filter,
+		.command-close,
+		#menu,
+		#search,
+		.select > button,
+		.choices label
+	) {
+		transition:
+			background-color 100ms,
+			border-color 100ms,
+			box-shadow 100ms,
+			scale 110ms ease-out;
+	}
+	:is(
+		.btn,
+		.back,
+		.filter,
+		.command-close,
+		#menu,
+		#search,
+		.select > button
+	):active:not(:disabled),
+	.choices label:active {
+		scale: 0.975;
+		transition-duration: 55ms;
+	}
+	:is(.nav, .queueRow, .hit, .stage, .select [role="option"]) {
+		transition:
+			background-color 90ms,
+			color 90ms;
+	}
+	#factoryDialog[open],
+	#message:not(:empty) {
+		animation: factory-appear 120ms ease-out;
+	}
+}
+@keyframes factory-appear {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+.lookup:focus-within,
+.choices label:has(input:focus-visible),
+.select > button[aria-expanded="true"] {
+	outline: 2px solid var(--focus-color, var(--ring));
+	outline-offset: -2px;
+	border-color: var(--focus-color, var(--ring));
+	box-shadow: none;
+}
+:is(.btn, .field > input, .field > textarea, .select > button):focus-visible,
+#search:focus-visible {
+	border-color: var(--focus-color, var(--ring));
+	box-shadow: none;
+}
+.btn.primary:focus-visible,
+.btn.primary:hover:focus-visible:not(:disabled) {
+	background: var(--paper);
+	color: var(--ink);
+}
+.choices input:focus-visible {
+	outline: none;
+}

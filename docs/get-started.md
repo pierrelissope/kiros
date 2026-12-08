@@ -48,6 +48,8 @@ Choose **New objective** to describe the outcome and select any required deliver
 
 **Inbox** collects decisions, notices and proposed practices for this project. A reply is recorded in Kiros with its revision and the client displays the notification outcome. Return to the objective for its updated plan. For delivered work, open a review version to read its report, expand a check, download its patch or request a follow-up. When you accept the latest passing review, choose **Mark as done** in the objective header. The objective moves to **Done** and its deliverables remain accessible. Acceptance records your decision in Kiros independently of merging a pull request.
 
+Press **⌘K** on macOS or **Ctrl+K** to search objectives. Use the arrow keys and Enter to open a result or choose a dropdown option. In **Recently opened**, revisiting an objective keeps its link in place. Spinning indicators show running steps; the client respects your device’s reduced-motion preference.
+
 ## Get your first result
 
 > Use Kiros to find how this project runs its tests. Give me a report with the command and where it is defined.

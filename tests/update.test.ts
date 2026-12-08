@@ -54,7 +54,7 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 	try {
 		mkdirSync(upstream);
 		const source = resolve(import.meta.dir, "..");
-		for (const f of ["install.sh", "src", "skills", "web"])
+		for (const f of ["install.sh", "src", "skills", "web", "vendor"])
 			cpSync(join(source, f), join(upstream, f), { recursive: true });
 		git("init", "-q", "-b", "main");
 		git(

@@ -20,3 +20,68 @@ export function icon(name, cssClass = "") {
 		'"></use></svg>'
 	);
 }
+
+export function selectControl({
+	name,
+	label,
+	options,
+	value,
+	required = false,
+	placeholder = "",
+}) {
+	const id = `select-${esc(name)}`;
+	const selected = options.find((option) => option.value === value);
+	return `<div class="select" data-name="${esc(name)}" data-placeholder="${esc(placeholder)}">
+		<button type="button" id="${id}" role="combobox" aria-label="${esc(label)}" aria-haspopup="listbox"
+			aria-controls="${id}-list" aria-expanded="false"${required ? ' aria-required="true"' : ""}>
+			<span>${esc(selected?.label ?? placeholder)}</span>${icon("caret-down")}
+		</button>
+		<div data-popover aria-hidden="true"><div id="${id}-list" role="listbox" aria-label="${esc(label)}">
+			${options.map((option) => `<div role="option" data-value="${esc(option.value)}" data-label="${esc(option.label)}"${option === selected ? ' aria-selected="true"' : ""}><span>${esc(option.label)}</span>${icon("check")}</div>`).join("")}
+		</div></div>
+		<input type="hidden" name="${esc(name)}" value="${esc(value)}">
+	</div>`;
+}
+
+// Dialogs can scroll on a phone. Keep their menus inside the viewport without resizing the dialog.
+function placeDialogMenu(root) {
+	const trigger = root.querySelector("button");
+	if (trigger.getAttribute("aria-expanded") !== "true") return;
+	const box = trigger.getBoundingClientRect();
+	const menu = root.querySelector("[data-popover]");
+	const list = menu.querySelector('[role="listbox"]');
+	const gap = 4;
+	const below = window.innerHeight - box.bottom - gap - 12;
+	const above = box.top - gap - 12;
+	const height = Math.min(208, list.scrollHeight);
+	const opensUp = below < height + 12 && above > below;
+	menu.style.setProperty("--menu-width", `${box.width}px`);
+	menu.style.setProperty("--menu-left", `${box.left}px`);
+	menu.style.setProperty(
+		"--menu-height",
+		`${Math.max(32, (opensUp ? above : below) - 12)}px`,
+	);
+	menu.style.setProperty(
+		"--menu-top",
+		`${opensUp ? box.top - menu.offsetHeight - gap : box.bottom + gap}px`,
+	);
+}
+document.addEventListener("basecoat:popover", ({ detail }) => {
+	const root = detail?.source;
+	if (root?.matches("dialog .select"))
+		queueMicrotask(() => placeDialogMenu(root));
+});
+function repositionDialogMenu() {
+	const trigger = document.querySelector(
+		'dialog[open] .select > [aria-expanded="true"]',
+	);
+	if (trigger) placeDialogMenu(trigger.parentElement);
+}
+window.addEventListener("resize", repositionDialogMenu);
+document.addEventListener(
+	"scroll",
+	(event) => {
+		if (event.target.matches?.("dialog")) repositionDialogMenu();
+	},
+	true,
+);

@@ -102,7 +102,7 @@ function stepInspector(objective, steps, filter, selected) {
 			.map((id) => esc(names.get(id) ?? id))
 			.join(", ");
 		return `<div class="step ${s.id === selected ? "sel" : ""}" id="step-${esc(s.id)}" tabindex="-1">
-			${icon(symbol, `tone-${s.state}`)}
+			${icon(symbol, `tone-${s.state}${s.state === "running" ? " spin" : ""}`)}
 			<div class="step-body">${esc(s.title)}
 				${s.evidence ? `<p>${esc(s.evidence)}</p>` : ""}
 				${prerequisites ? `<p>Waiting for · ${prerequisites}</p>` : ""}

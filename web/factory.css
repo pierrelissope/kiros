@@ -7,7 +7,7 @@
 	--paper: #fff;
 	--control-border: #d7d8dd;
 	--muted: #f4f4f5;
-	--ring: #526787;
+	--ring: #505258;
 	--danger: #a73232;
 	--control-shadow: 0 1px 2px rgb(22 24 30 / 6%);
 	--amber: #88580c;
@@ -59,8 +59,8 @@ details[open] > summary {
 	color: var(--ink);
 }
 :where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
-	outline: 2px solid var(--ring);
-	outline-offset: 2px;
+	outline: 2px solid var(--focus-color, var(--ring));
+	outline-offset: -2px;
 }
 svg {
 	width: 16px;
@@ -350,10 +350,6 @@ button:disabled {
 	width: 168px;
 	padding: 5px 0;
 	font-size: 12px;
-}
-.lookup:focus-within {
-	outline: 2px solid var(--ring);
-	outline-offset: 1px;
 }
 .lookup input:where(:focus),
 .command-search input:where(:focus) {
@@ -772,26 +768,47 @@ button:disabled {
 }
 
 #factoryDialog {
-	width: min(28rem, calc(100% - 2rem));
+	width: min(38rem, calc(100% - 2rem));
 	max-width: none;
 	max-height: calc(100dvh - 2rem);
 	padding: 0;
 	border: 1px solid var(--control-border);
-	border-radius: 12px;
-	background: var(--paper);
+	border-radius: 17px;
+	background: linear-gradient(
+		150deg,
+		rgb(255 255 255 / 96%),
+		rgb(247 248 251 / 91%)
+	);
 	color: var(--ink);
-	box-shadow: 0 16px 54px rgb(20 22 28 / 18%);
+	box-shadow:
+		0 22px 72px -16px rgb(20 22 28 / 26%),
+		0 4px 16px rgb(20 22 28 / 7%),
+		inset 0 1px 0 rgb(255 255 255 / 85%);
 	overflow: auto;
 	overscroll-behavior: contain;
 }
+#factoryDialog[data-mode="confirm"] {
+	width: min(34rem, calc(100% - 2rem));
+}
 #factoryDialog::backdrop {
-	background: rgb(20 22 28 / 40%);
+	background: rgb(25 29 36 / 16%);
+	-webkit-backdrop-filter: blur(4px);
+	backdrop-filter: blur(4px);
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+	#factoryDialog {
+		background: var(--paper);
+	}
+	#factoryDialog::backdrop {
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
 }
 .dialog-panel {
 	display: grid;
 	gap: 20px;
 	min-width: 0;
-	padding: 24px;
+	padding: 28px;
 }
 .dialog-head h2 {
 	font-size: 19px;
@@ -831,7 +848,7 @@ button:disabled {
 	padding: 7px 10px;
 }
 .field > textarea {
-	min-height: 84px;
+	min-height: 100px;
 	resize: vertical;
 }
 .dialog .select > [data-popover] {
@@ -884,6 +901,7 @@ button:disabled {
 }
 .field :is(input, textarea, button)[aria-invalid="true"],
 .choices[aria-invalid="true"] label {
+	--focus-color: var(--danger);
 	border-color: var(--danger);
 }
 .field-error,
@@ -908,7 +926,7 @@ button:disabled {
 #factoryDialog[data-mode="search"] {
 	margin-block: clamp(16px, 16dvh, 8rem) auto;
 	max-height: 78dvh;
-	width: min(34rem, calc(100% - 2rem));
+	width: min(42rem, calc(100% - 2rem));
 }
 dialog[data-mode="search"] .dialog-panel {
 	padding: 0;
@@ -930,8 +948,8 @@ dialog[data-mode="search"] .dialog-head {
 	color: var(--soft);
 }
 .command-search:has(input:focus-visible) {
-	border-bottom-color: var(--ring);
-	box-shadow: inset 0 -1px var(--ring);
+	border-bottom-color: var(--control-border);
+	color: var(--ink);
 }
 .command-search input {
 	width: 100%;
@@ -940,16 +958,47 @@ dialog[data-mode="search"] .dialog-head {
 	color: var(--ink);
 }
 .searchHits {
-	padding: 5px;
+	padding: 8px;
 	max-height: min(22rem, 50dvh);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
 .hit {
-	display: block;
-	padding: 8px 10px;
-	border-radius: 5px;
+	display: grid;
+	grid-template-columns: 24px minmax(0, 1fr) 20px;
+	align-items: center;
+	column-gap: 8px;
+	padding: 9px 12px;
+	border-radius: 8px;
 	font-size: 13px;
+}
+.hit > svg {
+	justify-self: center;
+	color: var(--soft);
+}
+.hit .return-key {
+	opacity: 0;
+	color: var(--soft);
+}
+.hit.active .return-key {
+	opacity: 1;
+}
+.command-hints {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	border-top: 1px solid var(--edge);
+	padding: 10px 18px;
+	color: var(--soft);
+	font-size: 11px;
+}
+.command-hints kbd {
+	font: inherit;
+}
+@media (pointer: coarse) {
+	.command-hints {
+		display: none;
+	}
 }
 .hit small {
 	display: block;

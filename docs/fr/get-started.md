@@ -48,6 +48,8 @@ Depuis le dépôt, lance `kiros web` et ouvre l’adresse affichée sur la même
 
 L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Pour accepter la dernière revue dont les contrôles ont réussi, choisis **Mark as done** en haut de la fiche. L’objectif passe dans **Done** et ses livrables restent accessibles. Cette acceptation est indépendante de la fusion d’une pull request.
 
+Appuie sur **⌘K** sur macOS ou **Ctrl+K** pour rechercher un objectif. Utilise les flèches et Entrée pour ouvrir un résultat ou choisir une option dans un menu. Dans **Recently opened**, un objectif déjà consulté garde sa place quand tu y retournes. Les indicateurs animés signalent les étapes en cours et respectent le réglage de réduction des animations de ton appareil.
+
 ## Obtenir un premier résultat
 
 > Utilise Kiros pour trouver comment ce projet lance ses tests. Fais-moi un rapport avec la commande et le fichier où elle est définie.
