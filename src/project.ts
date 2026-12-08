@@ -21,16 +21,7 @@ export function git(cwd: string, ...args: string[]) {
 	});
 }
 
-export const formats = ["patch", "pr", "report", "artifact"] as const;
-export type Delivery = (typeof formats)[number];
-export function delivery(value: unknown): Delivery {
-	if (!formats.includes(value as Delivery))
-		throw Error("Choose patch, pr, report or artifact.");
-	return value as Delivery;
-}
-
 export type Practices = {
-	delivery: Delivery;
 	checks: string[];
 	instructions: string;
 	autoDecide?: string[];
@@ -58,7 +49,6 @@ export function validate(value: unknown): Practices {
 	return {
 		...(p.autoDecide ? { autoDecide: p.autoDecide } : {}),
 		...(p.guidance ? { guidance: p.guidance } : {}),
-		delivery: delivery(p.delivery),
 		checks: p.checks,
 		instructions: p.instructions,
 	};
@@ -102,7 +92,6 @@ export function suggested(root: string): Practices {
 	if (!checks.length && existsSync(join(root, "Cargo.toml")))
 		checks = ["cargo test"];
 	return {
-		delivery: "pr",
 		checks,
 		instructions:
 			"Follow the repository instructions and use its playbooks when relevant.",

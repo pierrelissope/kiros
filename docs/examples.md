@@ -18,6 +18,18 @@ kiros finish ID "$report"
 kiros review ID
 ```
 
+## Deliver a PR and a benchmark
+
+Ask “Speed up exports, open a PR and give me a before-and-after benchmark.” The agent plans `["pr","report"]`. Once it has committed the change and measured the benchmark, it records both in one review.
+
+```sh
+kiros finish ID review.md --as pr --report benchmark.md
+kiros review ID
+kiros publish ID
+```
+
+The saved review includes the contents of `benchmark.md`. The last command opens the draft PR with that review as its description.
+
 ## Deliver a fix
 
 > Use Kiros to fix the empty export. Deliver a patch and explain the edge case.

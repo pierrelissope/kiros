@@ -29,7 +29,7 @@ Ouvre ton agent dans **le dépôt du projet sur lequel tu veux travailler**.
 
 > Configure Kiros ici et guide-moi dans les choix.
 
-Choisis les vérifications habituelles, les décisions de routine à déléguer et le type de livraison par défaut. Le setup crée aussi `.kiros/README.md`. Demande à l’agent « Depuis une copie neuve, comment est-ce que je teste une feature ici ? Essaie le parcours local et ajoute les liens utiles à l’index. » Tu peux aussi configurer le projet dans le terminal avec `kiros setup`.
+Choisis les vérifications habituelles et les décisions de routine à déléguer. Le setup crée aussi `.kiros/README.md`. Demande à l’agent « Depuis une copie neuve, comment est-ce que je teste une feature ici ? Essaie le parcours local et ajoute les liens utiles à l’index. » Tu peux aussi configurer le projet dans le terminal avec `kiros setup`.
 
 Choisis où conserver `.kiros/`.
 

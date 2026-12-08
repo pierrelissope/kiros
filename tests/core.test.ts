@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import {
 	mkdirSync,
@@ -176,7 +177,10 @@ test("project setup stays in the repository and API retries preserve the request
 			practices: { ...practices, delivery: "report" },
 			previous: { instructions: "Review", checks: [], delivery: "pr" },
 		});
-		expect(api("objective.add", params)).toMatchObject({ delivery: "pr" });
+		expect(api("objective.add", params)).toMatchObject({
+			requestedDeliverables: [],
+			deliverables: [],
+		});
 		api("objective.add", { ...params, id: "Export" });
 		const lower = api("objective.start", { id: "export" }) as {
 			workspace: string;
@@ -294,6 +298,109 @@ test("storage changes preserve ignore rules and require an untracked directory",
 		expect(configure("git")).toMatchObject({ storage: "git" });
 		expect(readFileSync(rules, "utf8")).toBe("scratch\n");
 		expect(git(root, "status", "--porcelain")).toContain(".kiros/");
+	} finally {
+		core.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("the plan can revise proposed outputs while preserving requested ones and versioned results", () => {
+	const root = fixture();
+	const core = new Kiros(root);
+	const api = (method: string, params = {}) => core.call({ method, params });
+	const p = { id: "changes" };
+	try {
+		api("project.configure", { practices: { instructions: "", checks: [] } });
+		api("objective.add", {
+			...p,
+			intent: "Measure latency and deliver a report",
+		});
+		api("objective.start", p);
+		const plan = {
+			...p,
+			playbook: "measure",
+			steps: [{ id: "measure", title: "Time exports" }],
+		};
+		api("objective.plan", {
+			...plan,
+			requestedDeliverables: ["report"],
+			deliverables: ["pr", "report"],
+		});
+		expect(() =>
+			api("objective.plan", { ...p, revision: 1, requestedDeliverables: [] }),
+		).toThrow("report");
+		expect(() =>
+			api("objective.plan", { ...p, revision: 1, deliverables: ["artifact"] }),
+		).toThrow("report");
+		api("objective.plan", {
+			...p,
+			revision: 1,
+			deliverables: ["report", "artifact"],
+		});
+		api("step.start", { ...p, step: "measure" });
+		api("step.done", {
+			...p,
+			step: "measure",
+			evidence: "Measured the baseline",
+		});
+		const report = { kind: "report", title: "Latency", body: "p50 = 3 ms" };
+		const items = [
+			report,
+			{ kind: "artifact", title: "Dataset", body: "1,2,3" },
+		];
+		const saved = api("objective.finish", {
+			...p,
+			body: "Measurement review",
+			deliverables: items,
+		}) as Review;
+		expect(() => api("result.publish", p)).toThrow("no PR deliverable");
+		api("objective.finish", {
+			...p,
+			body: "Revised review",
+			deliverables: [report, { kind: "artifact", body: "2,3" }],
+		});
+		expect(api("result.get", { ...p, number: saved.number })).toMatchObject({
+			deliverables: items,
+		});
+	} finally {
+		core.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("opening an older database preserves fixed requests, flexible requests and saved reviews", () => {
+	const root = fixture();
+	let core = new Kiros(root);
+	const api = (method: string, params = {}) => core.call({ method, params });
+	try {
+		api("project.configure", { practices: { instructions: "", checks: [] } });
+		api("objective.add", {
+			id: "old",
+			intent: "Investigate",
+			delivery: "report",
+		});
+		api("objective.start", { id: "old" });
+		api("objective.finish", { id: "old", body: "Original report" });
+		api("objective.add", { id: "open", intent: "Investigate" });
+		const dbFile = join(core.state, "core.sqlite3");
+		core.close();
+		const legacy = new Database(dbFile);
+		legacy.exec(`ALTER TABLE objectives DROP COLUMN requested;
+			UPDATE objectives SET delivery='pr' WHERE id='open';
+			INSERT INTO flexible_deliveries VALUES('open');
+			UPDATE results SET data=json_remove(data,'$.deliverables');`);
+		legacy.close();
+		core = new Kiros(root);
+		expect(api("objective.get", { id: "open" })).toMatchObject({
+			requestedDeliverables: [],
+		});
+		expect(api("objective.get", { id: "old" })).toMatchObject({
+			requestedDeliverables: ["report"],
+		});
+		expect(api("result.get", { id: "old" })).toMatchObject({
+			review: "Original report",
+			deliverables: [{ kind: "report" }],
+		});
 	} finally {
 		core.close();
 		rmSync(root, { recursive: true, force: true });

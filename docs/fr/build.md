@@ -18,7 +18,7 @@ curl --unix-socket /chemin/api.sock http://localhost/api \
   -d '{"method":"objective.list"}'
 ```
 
-Tu reçois un tableau JSON. Affiche `title` pour le titre court et `intent` pour la demande complète. Pour suivre le travail, utilise `phase` et `progress` (`done` et `total`, ou null avant la planification). Chaque ligne contient aussi `id`, `delivery`, `status`, `blockedBy` et `source`.
+Tu reçois un tableau JSON. Affiche `title` pour le titre court et `intent` pour la demande complète. Pour suivre le travail, utilise `phase` et `progress` (`done` et `total`, ou null avant la planification). Chaque ligne contient aussi `id`, `deliverables`, `status`, `blockedBy` et `source`.
 
 ## Afficher la file dans le navigateur
 

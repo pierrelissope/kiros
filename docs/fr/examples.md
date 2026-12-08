@@ -18,6 +18,18 @@ kiros finish ID "$report"
 kiros review ID
 ```
 
+## Livrer une PR et un benchmark
+
+Demande « Accélère les exports, ouvre une PR et donne-moi un benchmark avant/après ». Au cadrage, l’agent annonce `["pr","report"]`. Une fois le changement committé et le benchmark mesuré, il enregistre les deux dans une seule revue.
+
+```sh
+kiros finish ID revue.md --as pr --report benchmark.md
+kiros review ID
+kiros publish ID
+```
+
+La revue conserve le contenu de `benchmark.md`. La dernière commande ouvre la draft PR avec cette revue en description.
+
 ## Livrer un correctif
 
 > Utilise Kiros pour corriger l’export vide. Livre un patch et explique le cas limite.

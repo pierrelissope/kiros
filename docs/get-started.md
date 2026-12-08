@@ -29,7 +29,7 @@ Open your agent in **your project's repository** and ask:
 
 > Set up Kiros here. Walk me through the choices.
 
-Choose the checks you already run, which routine decisions the agent may make and your usual delivery. Setup also creates `.kiros/README.md`. Ask the agent “How do I test a feature from a fresh checkout here? Try the local workflow and add the useful links to the index.” You can also configure the project in a terminal with `kiros setup`.
+Choose the checks you already run and which routine decisions the agent may make. Setup also creates `.kiros/README.md`. Ask the agent “How do I test a feature from a fresh checkout here? Try the local workflow and add the useful links to the index.” You can also configure the project in a terminal with `kiros setup`.
 
 Choose where to keep `.kiros/`:
 
