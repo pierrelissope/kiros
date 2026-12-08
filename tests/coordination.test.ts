@@ -345,8 +345,8 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 		).toThrow("changed");
 		const rows = JSON.parse(readFileSync(registry, "utf8"));
 		expect(rows).toHaveLength(2);
-		expect(rows[0].argv.at(-1)).toContain("/poteto-mode");
-		expect(rows[1].argv.at(-1)).toContain("$poteto-mode");
+		expect(rows[0].argv.at(-1)).toContain("kiros skill poteto-mode");
+		expect(rows[1].argv.at(-1)).toContain("kiros skill poteto-mode");
 		expect(rows[0]).toMatchObject({
 			state: "finished",
 			argv: [
@@ -411,7 +411,7 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 		api("objective.handoff", { ...handoff, from: b.token, runtime: "claude" });
 		const resumed = JSON.parse(readFileSync(registry, "utf8"))[2].argv.at(-1);
 		expect(resumed).toContain("Resume the recorded playbook");
-		expect(resumed).not.toContain("/poteto-mode");
+		expect(resumed).not.toContain("kiros skill poteto-mode");
 		const next = api("decision.ask", {
 			id,
 			key: "next",
@@ -984,7 +984,7 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		expect(api("objective.followUp", follow).dispatch).toBe("sent");
 		api("objective.followUp", follow);
 		expect(terminals()[0].messages).toHaveLength(1);
-		expect(terminals()[0].messages[0]).toStartWith("/poteto-mode ");
+		expect(terminals()[0].messages[0]).toContain("kiros skill poteto-mode");
 		expect(terminals()[0].messages[0]).toContain(follow.text);
 		expect(api("objective.get", { id })).toMatchObject({
 			phase: "routing",
@@ -1023,7 +1023,7 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		writeFileSync(registry, JSON.stringify(rows));
 		const next = { id, review: second.number, text: "Explain the backend" };
 		expect(api("objective.followUp", next).dispatch).toBe("sent");
-		expect(terminals()[2].argv.at(-1)).toStartWith("$poteto-mode ");
+		expect(terminals()[2].argv.at(-1)).toContain("kiros skill poteto-mode");
 		expect(terminals()[2].argv.at(-1)).toContain(next.text);
 		expect(terminals()[2].argv.at(-1)).not.toContain(
 			"Resume the recorded playbook",

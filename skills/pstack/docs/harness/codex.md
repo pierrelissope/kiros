@@ -3,7 +3,7 @@
 Use the shared playbook and the runtime mappings below. The user’s request, workspace
 rules and session permissions take precedence over a playbook’s defaults.
 
-- **Skill names.** Refer to explicit invocations as `$name`. To follow a linked
+- **Skill names.** Locate an explicit invocation with `kiros skill NAME`. To follow a linked
   pstack skill during a run, read its real `skills/<name>/SKILL.md` in this
   installation. Use the same rule for its relative references.
 - **Planning and questions.** Use the session's plan and question tools where

@@ -1,13 +1,8 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
-import skill from "../skills/kiros/SKILL.md" with { type: "text" };
-import featureReviewSkill from "../skills/kiros-feature-review/SKILL.md" with {
-	type: "text",
-};
 import { Kiros, type Request } from "./core";
 import { sharedInbox } from "./inbox";
 import type { metrics } from "./learning";
@@ -51,41 +46,9 @@ const help = `Kiros · a local software factory
   kiros publish ID              Open or update the requested GitHub draft PR
   kiros api                     Read one JSON request from stdin
   kiros serve                   Serve the same API on a local Unix socket
+  kiros skill [NAME]             List bundled skills or print a skill file path
+  kiros playbook [NAME]          List bundled playbooks or print a playbook file path
   kiros install-skills          Enable the Kiros skills for Codex and Claude Code`;
-
-function installSkills() {
-	const home = process.env.KIROS_SKILL_HOME ?? homedir();
-	const files = [".agents", ".claude"].flatMap((dir) =>
-		Object.entries({
-			kiros: skill,
-			"kiros-feature-review": featureReviewSkill,
-		}).map(([name, content]) => ({
-			file: join(home, dir, "skills", name, "SKILL.md"),
-			content,
-		})),
-	);
-	const digest = (value: string) =>
-		new Bun.CryptoHasher("sha256").update(value).digest("hex");
-	for (const { file, content } of files) {
-		const marker = join(dirname(file), ".kiros-installed");
-		if (existsSync(file)) {
-			const current = readFileSync(file, "utf8");
-			if (
-				current !== content &&
-				(!existsSync(marker) ||
-					readFileSync(marker, "utf8") !== digest(current))
-			)
-				throw Error(`Existing skill contains custom changes: ${file}`);
-		}
-	}
-	for (const { file, content } of files) {
-		mkdirSync(dirname(file), { recursive: true });
-		const marker = join(dirname(file), ".kiros-installed");
-		writeFileSync(file, content);
-		writeFileSync(marker, digest(content));
-		console.log(file);
-	}
-}
 
 function storageMessage(storage: string) {
 	return storage === "local"
@@ -213,7 +176,12 @@ async function main() {
 			console.error(`Unavailable repository: ${repo}`);
 		return;
 	}
-	if (cmd === "install-skills") return installSkills();
+	if (cmd === "skill" || cmd === "playbook" || cmd === "install-skills") {
+		const { installSkills, workflows } = await import("./workflows");
+		if (cmd === "install-skills") return installSkills();
+		console.log(workflows(cmd, args));
+		return;
+	}
 	if (cmd === "--help" || cmd === "help" || cmd === "-h") {
 		console.log(help);
 		return;

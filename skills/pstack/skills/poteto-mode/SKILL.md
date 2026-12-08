@@ -15,7 +15,10 @@ models, or uses host tools. In Claude Code, read the
 [portable adapter](../../docs/harness/portable.md). Resolve the real path of this
 `SKILL.md` before following relative links from a symlinked skill folder.
 The runtime adapters take precedence over Cursor-specific steps and examples
-in the shared playbooks.
+in the shared playbooks. Resolve bundled skills with `kiros skill NAME` and
+playbooks with `kiros playbook NAME`. For optional host plugins such as deslop
+or control-cli, use the built-in diff review or exercise the real CLI with the
+local shell when the plugin is unavailable.
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 

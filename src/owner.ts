@@ -150,12 +150,7 @@ export function dispatchFollowUp(db: Database, f: FollowUp, workspace: string) {
 	try {
 		const terminal = session && lookup(session);
 		if (session && terminal?.state === "live") {
-			const sent = sendTurn(
-				db,
-				f.objective,
-				session,
-				routingPrompt(session.runtime, f),
-			);
+			const sent = sendTurn(db, f.objective, session, routingPrompt(f));
 			state =
 				sent.state === "unavailable"
 					? "pending"
@@ -290,16 +285,13 @@ export function launch(
 				}
 			}
 			const follow = currentFollowUp(db, id);
-			const reroute =
-				follow && !follow.playbook
-					? routingPrompt(reserved.runtime, follow)
-					: "";
+			const reroute = follow && !follow.playbook ? routingPrompt(follow) : "";
 			const framing = reroute
 				? ""
 				: readPlan(db, id)
-					? "Resume the recorded playbook and plan from objective.get."
-					: `To select the playbook, use ${reserved.runtime === "codex" ? "$poteto-mode" : "/poteto-mode"} unless the operator prescribed another workflow. Open its SKILL.md, runtime adapter and the selected playbook before recording its name with objective.plan. If the skill is missing from the catalog, check the installed skill paths in the Kiros skill.`;
-			const prompt = `${reroute ? `${reroute}\n` : ""}You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. Call result.publish only when PR publication is authorized. Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. For a feature, use the kiros-feature-review skill before delivery. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
+					? "Resume the recorded playbook and plan from objective.get. Locate its file with kiros playbook NAME or kiros skill NAME."
+					: "To select the playbook, read the router file printed by kiros skill poteto-mode and follow its runtime adapter unless the operator prescribed another workflow. Read the selected file with kiros playbook NAME or kiros skill NAME, then record its name with objective.plan.";
+			const prompt = `${reroute ? `${reroute}\n` : ""}You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. Call result.publish only when PR publication is authorized. Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. For a feature, read the file printed by kiros skill kiros-feature-review before delivery. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
 			const term = hc([
 				"run",
 				"--json",
