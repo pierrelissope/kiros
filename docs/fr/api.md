@@ -14,6 +14,8 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `objective.list` | [includeSteps] | File dans l’ordre d’ajout |
 | `objective.get` | id | Objectif, notes, versions des résultats et `memory` (chemin de l’index dans le checkout, ou null si absent du commit de départ ou de la copie locale initiale) |
 | `objective.start` | id | Copie de travail et pratiques retenues |
+| `objective.stop` | id | Arrête le travail et renvoie l’objectif arrêté. Son plan, sa copie de travail et ses revues restent consultables. |
+| `objective.delete` | id | Retire de Kiros un objectif en file, arrêté ou terminé. Renvoie `{id, status: "deleted"}`. |
 | `objective.finish` | id, body, [deliverables], [checks] | Vérifie le commit et enregistre la revue ou le rapport Markdown |
 | `objective.complete` | id, review | Accepte la dernière revue vérifiée et renvoie l’objectif avec `status` et `phase` à `done` |
 | `result.get` | id, [number] | Revue, commits, patch et sorties des vérifications |
@@ -42,7 +44,13 @@ Passe le booléen JSON `true` pour obtenir deux champs supplémentaires. Si tu o
 | `steps` | Tableau de `{title, state}` dans l’ordre du plan, ou `[]` sans étapes. Les états sont `ready` (disponible), `running` (en cours), `waiting` (prérequis en attente), `blocked` (décision en attente) et `done` (terminée). Utilise `objective.get` pour lire les identifiants, les prérequis et les preuves. |
 | `ownerRuntime` | `"codex"`, `"claude"` ou `null` si aucun propriétaire n’est enregistré. |
 
-Le champ `status` d’un objectif vaut `queued`, `active`, `ready`, `needs_attention` ou `done`. Une livraison réussie donne le statut `ready` (**In review** dans le client web). Le champ `phase` précise l’avancement. Il peut aussi valoir `waiting` si l’objectif est bloqué, `routing` si un suivi attend son playbook, ou `framing` ou `executing` pendant le travail.
+Le champ `status` d’un objectif vaut `queued`, `active`, `ready`, `needs_attention`, `stopped` ou `done`. Une livraison réussie donne le statut `ready` (**In review** dans le client web). Le champ `phase` précise l’avancement. Il peut aussi valoir `waiting` si l’objectif est bloqué, `routing` si un suivi attend son playbook, ou `framing` ou `executing` pendant le travail.
+
+## Arrêter ou supprimer un objectif
+
+Envoie `{"method":"objective.stop","params":{"id":"exports"}}` pour arrêter un objectif en file, actif ou en revue. Kiros ferme les sessions Herdr des agents principaux qu’il a lancés. Les workers rattachés séparément continuent de tourner. L’objectif arrêté reste consultable et son travail ne peut pas reprendre. Kiros refuse toute nouvelle publication. Un push Git ou une publication de PR déjà en cours peut aboutir.
+
+Envoie `{"method":"objective.delete","params":{"id":"exports"}}` pour retirer l’objectif de la file et rendre sa fiche et ses revues inaccessibles. Arrête d’abord un objectif actif ou en revue. Kiros refuse la suppression si un autre objectif visible utilise cet identifiant comme source ou prérequis. Kiros marque l’enregistrement comme supprimé et réserve son identifiant. La copie de travail Git et ses fichiers restent sur disque. Répéter une suppression réussie renvoie le même résultat.
 
 ## Accepter une revue
 
@@ -80,6 +88,8 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `objective.get` | `id` |
 | `objective.add` | `intent`, [`id`], [`deliverables`] |
 | `objective.run` | `id`, [`runtime`] |
+| `objective.stop` | `id` |
+| `objective.delete` | `id` |
 | `objective.context` | `id`, `text` |
 | `objective.complete` | `id`, `review` |
 | `objective.followUp` | `id`, `review`, `text` |
