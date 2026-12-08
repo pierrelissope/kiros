@@ -24,8 +24,14 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
+	max-width: 100%;
+	border-radius: 3px;
 	color: inherit;
 	text-underline-offset: 3px;
+}
+.inbox-byline a:hover {
+	color: var(--ink);
+	text-decoration: underline;
 }
 .inbox-copy {
 	margin-top: 6px;
@@ -38,13 +44,18 @@
 	margin-top: 9px;
 	color: var(--soft);
 }
+.inbox-entry .respond:empty {
+	display: none;
+}
 .inbox-facts {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
-	gap: 2px 12px;
+	gap: 4px 12px;
 	width: fit-content;
 	max-width: 100%;
 	margin: 6px 0;
+	border-inline-start: 2px solid var(--edge);
+	padding-inline-start: 12px;
 	font-size: 12px;
 }
 .inbox-facts dd {
@@ -52,8 +63,8 @@
 	color: var(--ink);
 }
 .feed .inbox-entry:has(.tone-decision) {
-	background: #faf7ef;
-	border: 1px solid #e8dfcb;
+	background: var(--paper);
+	border: 1px solid var(--edge);
 	border-radius: 7px;
 	padding: 13px 15px;
 	margin-bottom: 12px;
