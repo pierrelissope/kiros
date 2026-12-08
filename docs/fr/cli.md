@@ -23,6 +23,8 @@ Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si un
 | Créer un objectif et demander ses livrables | `kiros add "Corriger les exports vides" patch report` |
 | Voir la progression puis repérer les étapes en cours et bloquées | `kiros list`, puis `kiros show ID` |
 | Lancer l’agent principal ou préparer la copie de travail pour ta session | `kiros run ID codex` ou `kiros start ID` |
+| Arrêter le travail et garder l’accès à l’objectif et à ses revues | `kiros stop ID` |
+| Retirer de Kiros un objectif en file, arrêté ou terminé | `kiros delete ID` |
 | Rattacher un terminal Herdr existant à l’objectif | `kiros attach ID NOM herdr TERMINAL` |
 | Reprendre le terminal de l’agent principal ou d’un worker rattaché | `kiros open ID` ou `kiros open ID NOM` |
 | Consulter les décisions des projets locaux et répondre dans le bon dépôt | `kiros inbox`, puis `kiros -C CHEMIN answer REF "choix" REVISION` |

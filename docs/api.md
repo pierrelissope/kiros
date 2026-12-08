@@ -17,6 +17,8 @@ For a custom backend, run `kiros serve`. Have your backend send the same JSON vi
 | `objective.list` | [includeSteps] | Read the queue |
 | `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
 | `objective.start` | id | Get a separate checkout and its practices |
+| `objective.stop` | id | End work and return the stopped objective. Its plan, checkout, and saved reviews remain accessible. |
+| `objective.delete` | id | Remove a queued, stopped, or done objective from Kiros. Return `{id, status: "deleted"}`. |
 | `objective.finish` | id, body, [deliverables], [checks] | Check the committed work and save the Markdown review or report |
 | `objective.complete` | id, review | Accept the latest verified review and return the objective with status and phase `done` |
 | `result.get` | id, [number] | Read a saved result, check output and patch |
@@ -51,7 +53,13 @@ Send the JSON boolean `true` to include two additional fields. Omitting `include
 | `steps` | Array of `{title, state}` in plan order, or `[]` without steps. States are `ready`, `running`, `waiting` for a prerequisite, `blocked` by a decision, and `done`. Use `objective.get` for step IDs, prerequisites and evidence. |
 | `ownerRuntime` | `"codex"`, `"claude"` or `null` when no owner is recorded. |
 
-An objective's `status` is `queued`, `active`, `ready`, `needs_attention` or `done`. A successful delivery sets `ready` (**In review** in the web client). `phase` gives the current stage. It can also be `waiting` for a gate, `routing` for follow-up selection, or `framing` or `executing` for active work.
+An objective's `status` is `queued`, `active`, `ready`, `needs_attention`, `stopped`, or `done`. A successful delivery sets `ready` (**In review** in the web client). `phase` gives the current stage. It can also be `waiting` for a gate, `routing` for follow-up selection, or `framing` or `executing` for active work.
+
+## Stop or delete an objective
+
+Send `{"method":"objective.stop","params":{"id":"exports"}}` to end queued work, active work, or work awaiting review. Kiros ends its own Herdr owner sessions. Independently attached workers keep running. A stopped objective stays readable and cannot resume. New publication requests fail. A Git push or PR publication already in progress can finish.
+
+Send `{"method":"objective.delete","params":{"id":"exports"}}` to remove the objective from the queue and make its detail and reviews inaccessible. Stop active work and work awaiting review first. Kiros refuses deletion while another visible objective references the ID as a source or prerequisite. Kiros marks the stored record as deleted and reserves its ID. The Git checkout and its contents stay on disk. Retrying a successful deletion returns the same receipt.
 
 ## Accept a review
 
@@ -89,6 +97,8 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `objective.get` | `id` |
 | `objective.add` | `intent`, [`id`], [`deliverables`] |
 | `objective.run` | `id`, [`runtime`] |
+| `objective.stop` | `id` |
+| `objective.delete` | `id` |
 | `objective.context` | `id`, `text` |
 | `objective.complete` | `id`, `review` |
 | `objective.followUp` | `id`, `review`, `text` |
