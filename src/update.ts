@@ -96,7 +96,7 @@ export function followWebUpdates(port: number, drain: () => Promise<void>) {
 	timer.unref();
 }
 
-function installUpdate(cwd: string) {
+function installUpdate(cwd: string, scheduled: boolean) {
 	const { revision, binDir, globalCli } = installation(cwd);
 	const remote = run(
 		"git",
@@ -131,7 +131,7 @@ function installUpdate(cwd: string) {
 			cwd,
 		);
 		run("git", ["checkout", "--quiet", "--detach", remote], cwd);
-		if (/^[0-9a-f]{40}$/.test(revision)) {
+		if (scheduled && /^[0-9a-f]{40}$/.test(revision)) {
 			try {
 				run("git", ["merge-base", "--is-ancestor", revision, remote], cwd);
 			} catch {
@@ -178,7 +178,7 @@ export function update(args: string[]) {
 			db.query("UPDATE updates SET checked=? WHERE cli=?").run(Date.now(), cli);
 			const temp = mkdtempSync(join(tmpdir(), "kiros-update-"));
 			try {
-				console.log(installUpdate(temp));
+				console.log(installUpdate(temp, option === "--scheduled"));
 			} catch (error) {
 				// Commit the check time even when offline, so ordinary commands don't retry in a loop.
 				console.error(error instanceof Error ? error.message : String(error));

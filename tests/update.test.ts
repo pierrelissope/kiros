@@ -205,6 +205,31 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		expect(run(temp, exe, "upgrade")).toContain(third.slice(0, 7));
 		expect(readFileSync(marker, "utf8").trim()).toBe(third);
 		await waitForTitle("Factory v3");
+
+		writeFileSync(index, initialPage.replace("Factory · Kiros", "Factory v4"));
+		git("add", "web/index.html");
+		git(
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@localhost",
+			"commit",
+			"--amend",
+			"-qm",
+			"fix(web): update factory title",
+		);
+		const rewritten = git("rev-parse", "HEAD");
+		expect(rewritten).not.toBe(third);
+		run(temp, exe, "update", "--auto");
+		expect(run(temp, exe, "update", "--scheduled")).toContain(
+			"Keeping local build",
+		);
+		expect(readFileSync(marker, "utf8").trim()).toBe(third);
+		expect(run(temp, exe, "upgrade")).toContain(
+			`Updated Kiros, its web client and its skills to ${rewritten.slice(0, 7)}.`,
+		);
+		expect(readFileSync(marker, "utf8").trim()).toBe(rewritten);
+		await waitForTitle("Factory v4");
 	} finally {
 		if (web) {
 			web.kill();
