@@ -17,7 +17,7 @@ Vérifie avec `kiros --version`. Si le terminal ne trouve pas la commande, ajout
 
 ## Mettre Kiros à jour
 
-Lance `kiros update` (ou `kiros upgrade`) depuis n’importe quel dossier. La CLI récupère le dernier commit de la branche `main` officielle et met à jour les skills Kiros et de revue de feature pour Claude Code et Codex.
+Lance `kiros update` (ou `kiros upgrade`) depuis n’importe quel dossier. La CLI récupère le dernier commit de la branche `main` officielle avec le client web et les skills pour Claude Code et Codex. Un serveur web lancé depuis cette installation passe à la nouvelle version à la même adresse locale dès que les requêtes en cours sont terminées. Un onglet ouvert recharge l’interface à la prochaine actualisation, après fermeture du formulaire en cours.
 
 Avec `kiros update --auto`, l’utilisation de la CLI déclenche une vérification en arrière-plan au plus une fois par 24 heures. La nouvelle version sert aux prochaines commandes. Cette option est désactivée par défaut. Utilise `kiros update --no-auto` pour la désactiver.
 
@@ -46,7 +46,7 @@ Depuis le dépôt, lance `kiros web` et ouvre l’adresse affichée sur la même
 
 **New objective** permet de décrire le résultat attendu et de choisir les livrables demandés. Ouvre l’objectif en file et choisis **Launch agent** pour démarrer Codex ou Claude via Herdr. Le pipeline affiche le plan publié par l’agent. Clique sur un état pour retrouver les étapes en parallèle, les décisions bloquantes ou les prérequis.
 
-L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Les vues ouvertes s’actualisent quand le CLI ou un agent fait avancer le travail.
+L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Pour accepter la dernière revue dont les contrôles ont réussi, choisis **Mark as done** en haut de la fiche. L’objectif passe dans **Done** et ses livrables restent accessibles. Cette acceptation est indépendante de la fusion d’une pull request.
 
 ## Obtenir un premier résultat
 

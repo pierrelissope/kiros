@@ -10,7 +10,7 @@ To launch Claude or Codex in a persistent terminal, install Herdr Core (`hc`) an
 
 ## Open the factory in a browser
 
-Run `kiros web` in your project and open the local address it prints. The queue, execution plans, Inbox and verified reviews use the same project data as the CLI. See the [operator walkthrough](docs/get-started.md#open-the-factory).
+Run `kiros web` in your project and open the local address it prints. The queue, execution plans, Inbox and verified reviews use the same project data as the CLI. Accept the latest verified review with **Mark as done**. The installed client updates with `kiros update`, including running web sessions. See the [operator walkthrough](docs/get-started.md#open-the-factory).
 
 ## From a request to a review
 

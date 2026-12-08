@@ -15,7 +15,7 @@ import type { PlanView } from "./plan";
 import type { Practices } from "./project";
 import { markdown, type Review } from "./review";
 import { serve } from "./server";
-import { checkForAutomaticUpdate, update } from "./update";
+import { checkForAutomaticUpdate, followWebUpdates, update } from "./update";
 import { serveWeb, webPort } from "./web";
 
 const help = `Kiros · a local software factory
@@ -256,6 +256,11 @@ async function main() {
 			const listener =
 				cmd === "web" ? serveWeb(core, webPort(args)) : serve(core);
 			const { server } = listener;
+			if ("address" in listener) {
+				followWebUpdates(Number(new URL(listener.address).port), () =>
+					server.stop(false),
+				);
+			}
 			console.log("address" in listener ? listener.address : listener.unix);
 			await new Promise<void>((resolve) => {
 				const stop = () => {

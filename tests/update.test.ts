@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-test("the installed CLI updates in the background, honors opt-out and retries a failed manual upgrade", async () => {
+test("manual and automatic Kiros updates refresh the running web client and respect opt-out and failed installs", async () => {
 	const temp = mkdtempSync(join(tmpdir(), "kiros-upgrade-test-"));
 	const upstream = join(temp, "source");
 	const bin = join(temp, "bin");
@@ -23,6 +23,7 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 	const env = {
 		...process.env,
 		KIROS_BIN_DIR: bin,
+		KIROS_HOME: join(temp, "catalog"),
 		KIROS_SKILL_HOME: temp,
 		XDG_STATE_HOME: state,
 		GIT_CONFIG_GLOBAL: config,
@@ -49,6 +50,7 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		);
 		return git("rev-parse", "HEAD");
 	};
+	let web: ReturnType<typeof Bun.spawn> | undefined;
 	try {
 		mkdirSync(upstream);
 		const source = resolve(import.meta.dir, "..");
@@ -73,6 +75,41 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 		run(temp, exe, "--version");
 		expect(existsSync(state)).toBe(false);
 
+		const listener = Bun.spawn([exe, "web"], {
+			cwd: upstream,
+			env,
+			stdout: "pipe",
+			stderr: "inherit",
+		});
+		web = listener;
+		const reader = listener.stdout.getReader();
+		const address = new TextDecoder()
+			.decode((await reader.read()).value)
+			.trim();
+		reader.releaseLock();
+		const index = join(upstream, "web/index.html");
+		const initialPage = readFileSync(index, "utf8");
+		expect(await (await fetch(address)).text()).toContain(
+			"<title>Factory · Kiros</title>",
+		);
+		const pageTitle = async () => {
+			try {
+				return (await (await fetch(address)).text()).match(
+					/<title>(.*?)<\/title>/,
+				)?.[1];
+			} catch {
+				return undefined;
+			} // The same port is briefly rebound during an update.
+		};
+		async function waitForTitle(expected: string) {
+			const deadline = Date.now() + 10000;
+			while (Date.now() < deadline) {
+				if ((await pageTitle()) === expected) return;
+				await Bun.sleep(100);
+			}
+			expect(await pageTitle()).toBe(expected);
+		}
+		writeFileSync(index, initialPage.replace("Factory · Kiros", "Factory v2"));
 		const guide = join(upstream, "skills", "kiros", "SKILL.md");
 		const installedGuide = join(temp, ".claude", "skills", "kiros", "SKILL.md");
 		const nextSkill = `${readFileSync(guide, "utf8")}\nSecond revision\n`;
@@ -88,21 +125,29 @@ test("the installed CLI updates in the background, honors opt-out and retries a 
 			await Bun.sleep(50);
 		expect(readFileSync(marker, "utf8").trim()).toBe(next);
 		expect(readFileSync(installedGuide, "utf8")).toBe(nextSkill);
+		await waitForTitle("Factory v2");
 		expect(run(temp, exe, "upgrade")).toContain("up to date");
 
 		run(temp, exe, "update", "--no-auto");
 		writeFileSync(guide, `${nextSkill}\nThird revision\n`);
-		const third = commit("Another skill change");
+		writeFileSync(index, initialPage.replace("Factory · Kiros", "Factory v3"));
+		const third = commit("Update web client and skill");
 		run(temp, exe, "update", "--scheduled");
 		expect(readFileSync(marker, "utf8").trim()).toBe(next);
 		writeFileSync(installedGuide, "Local customization");
 		expect(() => run(temp, exe, "upgrade")).toThrow();
 		expect(readFileSync(marker, "utf8").trim()).toBe(next);
 		expect(readFileSync(installedGuide, "utf8")).toBe("Local customization");
+		expect(await pageTitle()).toBe("Factory v2");
 		writeFileSync(installedGuide, nextSkill);
 		expect(run(temp, exe, "upgrade")).toContain(third.slice(0, 7));
 		expect(readFileSync(marker, "utf8").trim()).toBe(third);
+		await waitForTitle("Factory v3");
 	} finally {
+		if (web) {
+			web.kill();
+			await web.exited;
+		}
 		rmSync(temp, { recursive: true, force: true });
 	}
 }, 30_000);
