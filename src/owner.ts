@@ -21,7 +21,7 @@ type Owner = {
 export function owner(db: Database, id: string) {
 	return db
 		.query<Owner, [string]>(
-			"SELECT * FROM owners WHERE objective=? ORDER BY rowid DESC LIMIT 1",
+			"SELECT * FROM owners WHERE objective=? AND retired=0 ORDER BY rowid DESC LIMIT 1",
 		)
 		.get(id);
 }
@@ -47,7 +47,10 @@ function hc(argv: string[], allowMissing = false): Terminal | null {
 				"Herdr did not confirm the operation. Inspect the terminal before retrying.",
 		);
 	}
-	return JSON.parse(p.stdout.toString()) as Terminal;
+	const reply = JSON.parse(p.stdout.toString());
+	if (!reply || typeof reply !== "object")
+		throw Error("Herdr returned an invalid response.");
+	return reply as Terminal;
 }
 const terminalName = (token: string) =>
 	`ki-${token.replaceAll("-", "").slice(0, 28)}`;
@@ -56,9 +59,46 @@ function lookup(row: Owner) {
 		["get", "--json", row.address ?? terminalName(row.token)],
 		true,
 	);
+	if (
+		term &&
+		(!["live", "finished"].includes(term.state) ||
+			typeof term.address !== "string" ||
+			!/^t[a-z0-9]+$/i.test(term.address) ||
+			(row.address && term.address !== row.address))
+	)
+		throw Error(
+			"Herdr did not confirm the owner terminal's address and state.",
+		);
 	if (term && term.labels?.["kiros-owner"] !== row.token)
 		throw Error("Terminal ownership changed. Inspect Herdr before continuing.");
 	return term;
+}
+
+export function retireOwners(db: Database, id: string, exceptToken = "") {
+	const sessions = db
+		.query<Owner, [string, string]>(
+			"SELECT * FROM owners WHERE objective=? AND retired=0 AND token<>? ORDER BY rowid",
+		)
+		.all(id, exceptToken);
+	for (const session of sessions) {
+		const terminal =
+			session.attempted || session.address ? lookup(session) : null;
+		if (terminal?.state === "live") {
+			if (
+				!Array.isArray(terminal.argv) ||
+				basename(terminal.argv[0] ?? "") !== session.runtime
+			)
+				throw Error(
+					"The terminal no longer runs its Kiros owner. Inspect Herdr before continuing.",
+				);
+			if (process.env.HC_TERMINAL_ID === terminal.address)
+				throw Error("Run this command from a separate terminal.");
+			hc(["kill", "--json", terminal.address]);
+			if (lookup({ ...session, address: terminal.address })?.state === "live")
+				throw Error("Owner session is still running.");
+		}
+		db.query("UPDATE owners SET retired=1 WHERE token=?").run(session.token);
+	}
 }
 
 // Commit the answer before notifying: the owner's next read must already see the decision.
@@ -207,13 +247,16 @@ export function launch(
 		throw Error(
 			"Install Herdr Core (hc) to launch a session, or use objective.start with an existing agent.",
 		);
-	const isDone = () =>
-		db.query("SELECT 1 FROM objectives WHERE id=? AND status='done'").get(id);
-	const closed =
-		"Objective is done. Request a follow-up before launching an owner.";
+	const isClosed = () =>
+		db
+			.query(
+				"SELECT 1 FROM objectives WHERE id=? AND status IN ('done','stopped','deleted')",
+			)
+			.get(id);
+	const closed = "Objective is closed. Cannot launch an owner.";
 	const reserved = db
 		.transaction(() => {
-			if (isDone()) throw Error(closed);
+			if (isClosed()) throw Error(closed);
 			const current = owner(db, id);
 			const selected =
 				runtime ??
@@ -263,7 +306,7 @@ export function launch(
 		.run(reserved.token).changes;
 	const launched = db
 		.transaction(() => {
-			if (isDone()) {
+			if (isClosed()) {
 				if (claimed)
 					db.query("UPDATE owners SET attempted=0 WHERE token=?").run(
 						reserved.token,
@@ -286,26 +329,7 @@ export function launch(
 				throw Error(
 					"Session not confirmed. Inspect Herdr, then use handoff to start a new session.",
 				);
-			if (reserved.previous) {
-				const priorOwners = db
-					.query<Owner, [string, string]>(
-						"SELECT * FROM owners WHERE objective=? AND token<>? AND retired=0 ORDER BY rowid",
-					)
-					.all(id, reserved.token);
-				for (const prior of priorOwners) {
-					const terminal = lookup(prior);
-					if (terminal?.state === "live") {
-						if (process.env.HC_TERMINAL_ID === terminal.address)
-							throw Error("Run handoff from a separate terminal.");
-						hc(["kill", "--json", terminal.address]);
-						if (lookup(prior)?.state === "live")
-							throw Error("Previous session is still running.");
-					}
-					db.query("UPDATE owners SET retired=1 WHERE token=?").run(
-						prior.token,
-					);
-				}
-			}
+			if (reserved.previous) retireOwners(db, id, reserved.token);
 			const follow = currentFollowUp(db, id);
 			const reroute =
 				follow && !follow.playbook

@@ -466,20 +466,28 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 			category: "authorization",
 			text: "May I continue?",
 			key: "permission",
+			options: ["Yes", "No"],
 		});
 		const refuse = {
 			ref: question.ref,
-			answer: "Not yet",
-			outcome: "rejected",
+			answer: "No",
+			custom: true,
 		};
 		expect(api("inbox.resolve", refuse)).toMatchObject({
 			status: "rejected",
+			answer: null,
+			reason: "No",
 			notification: { state: "sent" },
 		});
 		expect(api("objective.gate", { id }).open).toBe(false);
 		api("inbox.resolve", refuse);
 		api("decision.renew", { ref: question.ref, revision: 0 });
-		const reply = { ref: question.ref, answer: "Use the fixture", revision: 1 };
+		const reply = {
+			ref: question.ref,
+			answer: "Use the fixture",
+			revision: 1,
+			custom: true,
+		};
 		const offline = JSON.parse(readFileSync(registry, "utf8"));
 		offline[1].status = { state: "blocked" };
 		writeFileSync(registry, JSON.stringify(offline));
@@ -873,6 +881,21 @@ test("worker questions replay across clients and stale or rejected decisions nev
 		expect(() => api("inbox.resolve", { ref, answer: "XML" })).toThrow(
 			"recorded options",
 		);
+		const answer = "Use XML for the partner feed.";
+		const missing = cli("answer", ref, "--custom");
+		expect(missing.exitCode).toBe(1);
+		expect(missing.stderr.toString()).toContain("Usage: kiros answer");
+		const context = cli("context", id, answer);
+		expect(context.exitCode).toBe(0);
+		expect(context.stdout.toString()).toContain(
+			"Open decisions still need an answer",
+		);
+		expect(worker("objective.gate", { id, step: "export" })).toMatchObject({
+			open: false,
+		});
+		expect(() => api("inbox.resolve", { ref, answer, custom: "true" })).toThrow(
+			"boolean",
+		);
 		expect(
 			api("inbox.resolve", {
 				ref,
@@ -883,27 +906,63 @@ test("worker questions replay across clients and stale or rejected decisions nev
 		expect(worker("objective.gate", { id, step: "export" })).toMatchObject({
 			open: false,
 		});
-		expect(() => api("inbox.resolve", { ref, answer: "CSV" })).toThrow("Renew");
+		expect(() => api("inbox.resolve", { ref, answer, custom: true })).toThrow(
+			"Renew",
+		);
 		expect(api("decision.renew", { ref, revision: 0 })).toMatchObject({
 			revision: 1,
 			status: "pending",
 		});
-		expect(() => api("inbox.resolve", { ref, answer: "CSV" })).toThrow(
+		expect(cli("answer", ref, answer, "--custom").stderr.toString()).toContain(
 			"revision",
 		);
-		api("inbox.resolve", { ref, answer: "CSV", revision: 1 });
+		const receipt = cli("answer", ref, answer, "1", "--custom");
+		expect(receipt.exitCode).toBe(0);
+		expect(receipt.stdout.toString()).toContain(
+			`answered · revision 1 · ${answer}`,
+		);
+		expect(receipt.stdout.toString()).toContain("No owner session to notify.");
+		expect(
+			api("inbox.resolve", { ref, answer, revision: 1, custom: true }),
+		).toMatchObject({
+			resolution: "human",
+			notification: { state: "no_owner" },
+		});
+		expect(() =>
+			api("inbox.resolve", {
+				ref,
+				answer: "Use YAML",
+				revision: 1,
+				custom: true,
+			}),
+		).toThrow("differently");
 		expect(worker("decision.ask", ask)).toMatchObject({
 			ref,
 			status: "answered",
-			answer: "CSV",
+			answer,
 		});
+		expect(worker("objective.gate", { id, step: "export" })).toMatchObject({
+			open: true,
+		});
+		expect(api("inbox.list", {})).toMatchObject({ items: [] });
+		const practice = worker("improvement.propose", {
+			id,
+			text: "Check partner feeds",
+		}) as { ref: string };
+		expect(() =>
+			api("inbox.resolve", {
+				ref: practice.ref,
+				answer: "project",
+				custom: true,
+			}),
+		).toThrow("Only decisions");
 		const expired = worker("decision.ask", {
 			...ask,
 			key: "timed",
 			expiresAt: "2000-01-01T00:00:00Z",
 		}) as { ref: string };
 		expect(() =>
-			api("inbox.resolve", { ref: expired.ref, answer: "CSV" }),
+			api("inbox.resolve", { ref: expired.ref, answer, custom: true }),
 		).toThrow("expired");
 		expect(cli("show", id).stdout.toString()).toContain("expired");
 		expect(() => worker("step.start", { id, step: "export" })).toThrow(
@@ -1179,3 +1238,238 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		f.close();
 	}
 }, 30000);
+
+test("stopping an objective closes execution and keeps its checkout and reviews until deletion", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("project");
+		const p = { id: "export" };
+		api("objective.add", { ...p, intent: "Export a patch" });
+		const { workspace } = api("objective.start", p) as { workspace: string };
+		const { number } = api("objective.finish", {
+			...p,
+			body: "Reviewed",
+			deliverables: ["report"],
+		}) as {
+			number: number;
+		};
+		const { ref } = api("decision.ask", {
+			...p,
+			text: "Continue?",
+			category: "authorization",
+		}) as { ref: string };
+		expect(() => api("objective.delete", p)).toThrow("Stop the objective");
+		writeFileSync(join(workspace, "draft"), "unfinished edits");
+
+		const second = f.connect(root);
+		expect(second("objective.stop", p)).toMatchObject({
+			status: "stopped",
+			phase: "stopped",
+			deliverables: ["report"],
+			gate: { open: false },
+		});
+		expect(api("objective.stop", p)).toEqual(second("objective.get", p));
+		expect(api("objective.list")).toMatchObject([{ ...p, phase: "stopped" }]);
+		expect(api("result.get", p)).toMatchObject({ number, review: "Reviewed" });
+		expect(api("inbox.list", { scope: "all" })).toMatchObject({ items: [] });
+		expect(() => api("inbox.resolve", { ref, answer: "Yes" })).toThrow(
+			"Unknown inbox item",
+		);
+		for (const method of [
+			"objective.start",
+			"objective.run",
+			"objective.handoff",
+			"objective.finish",
+			"objective.plan",
+			"objective.signal",
+			"objective.followUp",
+			"objective.note",
+			"objective.context",
+			"step.start",
+			"worker.attach",
+			"result.publish",
+			"decision.ask",
+			"objective.gate",
+		]) {
+			expect(() => api(method, p)).toThrow("stopped");
+		}
+
+		const receipt = { ...p, status: "deleted" };
+		expect(second("objective.delete", p)).toEqual(receipt);
+		expect(api("objective.delete", p)).toEqual(receipt);
+		expect(api("objective.list")).toEqual([]);
+		expect(readFileSync(join(workspace, "draft"), "utf8")).toBe(
+			"unfinished edits",
+		);
+		for (const method of [
+			"objective.get",
+			"result.get",
+			"objective.start",
+			"objective.stop",
+		]) {
+			expect(() => api(method, p)).toThrow("Unknown objective");
+		}
+		expect(() =>
+			api("objective.add", { ...p, intent: "Export a patch" }),
+		).toThrow();
+	} finally {
+		f.close();
+	}
+});
+
+test("deletion preserves visible prerequisite and source links and reserves deleted IDs", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("project");
+		const parent = { id: "parent" },
+			child = { id: "child" },
+			related = { id: "related" };
+		api("objective.add", { ...parent, intent: "Parent" });
+		api("objective.add", { ...child, intent: "Child", waitsFor: [parent.id] });
+		expect(() => api("objective.delete", parent)).toThrow(
+			"referenced by child",
+		);
+		api("objective.signal", { ...parent, name: "built", evidence: "Compiled" });
+		api("objective.stop", parent);
+		expect(api("objective.gate", child)).toMatchObject({
+			open: false,
+			reasons: ["parent: prerequisite is stopped"],
+		});
+		api("objective.dependencies", {
+			...child,
+			waitsFor: [{ ...parent, when: "signal:built" }],
+		});
+		expect(api("objective.gate", child)).toMatchObject({
+			open: true,
+			proofs: [{ proof: "Compiled" }],
+		});
+		api("objective.dependencies", { ...child, waitsFor: [] });
+		api("objective.add", {
+			...related,
+			intent: "Based on parent",
+			source: parent.id,
+		});
+		expect(() => api("objective.delete", parent)).toThrow(
+			"referenced by related",
+		);
+		api("objective.delete", related);
+		expect(api("objective.stop", parent)).toMatchObject({ phase: "stopped" });
+		api("objective.delete", parent);
+		expect(() =>
+			api("objective.dependencies", { ...child, waitsFor: [parent.id] }),
+		).toThrow("Unknown prerequisite");
+		expect(() =>
+			api("objective.add", {
+				id: "next",
+				intent: "Based on parent",
+				source: parent.id,
+			}),
+		).toThrow("Unknown objective");
+	} finally {
+		f.close();
+	}
+});
+
+test("stop and delete retire verified owners, recover uncertain launches, and leave linked workers running", () => {
+	const f = fixture();
+	try {
+		const { root } = f.repo("project");
+		const { api, registry } = fakeOwners(f.temp, root);
+		const p = { id: "active" };
+		api("objective.add", { ...p, intent: "Fix export" });
+		expect(() => api("objective.run", { ...p, runtime: "codex" })).toThrow();
+		const sessions = JSON.parse(readFileSync(registry, "utf8"));
+		const original = { ...sessions[0].labels };
+		sessions.push({
+			...sessions[0],
+			address: "t2",
+			name: "worker",
+			labels: {},
+		});
+		sessions[0].labels = {};
+		writeFileSync(registry, JSON.stringify(sessions));
+		api("worker.attach", {
+			...p,
+			name: "worker",
+			provider: "herdr",
+			address: "t2",
+		});
+		expect(() => api("objective.stop", p)).toThrow("ownership changed");
+		expect(api("objective.get", p).status).toBe("active");
+		sessions[0].labels = original;
+		const address = sessions[0].address;
+		sessions[0].state = "unknown";
+		writeFileSync(registry, JSON.stringify(sessions));
+		expect(() => api("objective.stop", p)).toThrow("address and state");
+		sessions[0].state = "live";
+		sessions[0].address = "worker";
+		writeFileSync(registry, JSON.stringify(sessions));
+		expect(() => api("objective.stop", p)).toThrow("address and state");
+		sessions[0].address = address;
+		writeFileSync(registry, JSON.stringify(sessions));
+		expect(api("objective.stop", p)).toMatchObject({
+			status: "stopped",
+			owner: null,
+		});
+		expect(
+			JSON.parse(readFileSync(registry, "utf8")).map(
+				(s: { state: string }) => s.state,
+			),
+		).toEqual(["finished", "live"]);
+
+		const done = { id: "completed" };
+		api("objective.add", { ...done, intent: "Review export" });
+		api("objective.run", { ...done, runtime: "codex" });
+		const review = api("objective.finish", {
+			...done,
+			body: "Accepted change",
+		}).number;
+		api("objective.complete", { ...done, review });
+		expect(api("objective.delete", done)).toMatchObject({ status: "deleted" });
+		expect(
+			JSON.parse(readFileSync(registry, "utf8")).map(
+				(s: { state: string }) => s.state,
+			),
+		).toEqual(["finished", "live", "finished"]);
+	} finally {
+		f.close();
+	}
+});
+
+test("recurring friction can propose a practice again after its objective is deleted", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("factory");
+		function reportFriction(id: string) {
+			api("objective.add", { id, intent: id });
+			api("objective.start", { id });
+			api("objective.plan", { id, playbook: "feature" });
+			api("objective.note", {
+				id,
+				kind: "friction",
+				category: "setup",
+				notify: false,
+				cause: "missing-fixture",
+				text: "Missing fixture",
+				practice: "Seed the fixture",
+			});
+		}
+		reportFriction("first");
+		reportFriction("second");
+		expect(api("inbox.list")).toMatchObject({
+			items: [{ objective: "second", kind: "improvement" }],
+		});
+		api("objective.stop", { id: "second" });
+		api("objective.delete", { id: "second" });
+		reportFriction("third");
+		const { items } = api("inbox.list") as {
+			items: { ref: string; objective: string }[];
+		};
+		expect(items.map((i) => i.objective)).toEqual(["third"]);
+		api("inbox.resolve", { ref: items[0].ref, answer: "private" });
+		api("objective.stop", { id: "third" });
+		expect(api("improvement.metrics")).toMatchObject([{ adoption: "private" }]);
+	} finally {
+		f.close();
+	}
+});
