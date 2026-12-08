@@ -100,7 +100,12 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 			if (format === "pr") {
 				writeFileSync(join(started.workspace, "out"), "fixed");
 				git(started.workspace, "add", "out");
-				git(started.workspace, "commit", "-qm", "fix");
+				git(
+					started.workspace,
+					"commit",
+					"-qm",
+					"fix(export): handle empty exports",
+				);
 			}
 			const body =
 				"## Why\n\nEmpty exports should work.\n\n## How\n\nReturn an empty result.";
@@ -188,7 +193,13 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 				).number,
 			).toBe(result.number);
 			writeFileSync(join(started.workspace, "out"), "amended");
-			git(started.workspace, "commit", "-qam", "amended", "--amend");
+			git(
+				started.workspace,
+				"commit",
+				"-qam",
+				"Investigate exports",
+				"--amend",
+			);
 			await api("objective.finish", { id: row.id, body: "Updated review" });
 			writeFileSync(
 				join(temp, "gh"),
@@ -209,3 +220,230 @@ case "$2" in list) echo '[{"url":"https://github.com/example/kiros-test/pull/1",
 		rmSync(temp, { recursive: true, force: true });
 	}
 });
+
+test("requested PRs stay local through verification and publish via a separate call", () => {
+	const temp = mkdtempSync(join(tmpdir(), "kiros-publish-"));
+	try {
+		const root = join(temp, "project");
+		const remote = join(temp, "remote.git");
+		const origin = "https://github.com/example/kiros-test.git";
+		const ghCalls = join(temp, "gh-calls");
+		const pushes = join(temp, "pushes");
+		const ownerPrompt = join(temp, "owner-prompt");
+		const url = "https://github.com/example/kiros-test/pull/1";
+		const entry = resolve(import.meta.dir, "../src/cli.ts");
+		mkdirSync(root);
+		git(root, "init", "-q", "-b", "main");
+		git(root, "config", "user.name", "Reviewer");
+		git(root, "config", "user.email", "kiros@localhost");
+		git(root, "commit", "-qm", "base", "--allow-empty");
+		git(temp, "init", "-q", "--bare", remote);
+		git(root, "remote", "add", "origin", origin);
+		writeFileSync(
+			join(temp, "git"),
+			`#!/bin/sh
+if [ "$1" = push ]; then
+	printf '%s\\n' "$*" >> "$TEST_PUSHES"
+	shift 2
+	exec "$TEST_GIT" push "$TEST_REMOTE" "$@"
+fi
+exec "$TEST_GIT" "$@"
+`,
+			{ mode: 0o755 },
+		);
+		writeFileSync(
+			join(temp, "hc"),
+			`#!${process.execPath}
+import { writeFileSync } from "node:fs";
+const [command, ...args] = process.argv.slice(2);
+if (command === "get") {
+	console.error(JSON.stringify({ error: { kind: "not_found" } }));
+	process.exit(1);
+}
+if (command !== "run") process.exit(2);
+writeFileSync(process.env.TEST_OWNER_PROMPT, args.at(-1));
+console.log(JSON.stringify({ address: "t1", state: "live" }));
+`,
+			{ mode: 0o755 },
+		);
+		writeFileSync(
+			join(temp, "gh"),
+			`#!${process.execPath}
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const calls = process.env.TEST_GH_CALLS;
+const head = args[args.indexOf("--head") + 1];
+const created = existsSync(calls) && readFileSync(calls, "utf8").trim().split("\\n")
+	.map((line) => JSON.parse(line))
+	.some((call) => call[1] === "create" && call[call.indexOf("--head") + 1] === head);
+appendFileSync(calls, JSON.stringify(args) + "\\n");
+if (args[1] === "list") console.log(JSON.stringify(created ? [{ url: "${url}", isCrossRepository: false }] : []));
+else if (args[1] === "create" || args[1] === "edit") {
+	writeFileSync(calls + ".body", await Bun.stdin.text());
+	if (args[1] === "create") console.log("${url}");
+} else process.exit(2);
+`,
+			{ mode: 0o755 },
+		);
+		function run(args: string[], input?: unknown) {
+			return Bun.spawnSync([process.execPath, entry, ...args], {
+				cwd: root,
+				env: {
+					...Bun.env,
+					PATH: `${temp}:${Bun.env.PATH}`,
+					KIROS_HOME: join(temp, "catalog"),
+					GIT_ALLOW_PROTOCOL: "file",
+					TEST_GIT: String(Bun.which("git")),
+					TEST_REMOTE: remote,
+					TEST_OWNER_PROMPT: ownerPrompt,
+					TEST_GH_CALLS: ghCalls,
+					TEST_PUSHES: pushes,
+				},
+				stdin:
+					input === undefined ? undefined : Buffer.from(JSON.stringify(input)),
+			});
+		}
+		function cli(args: string[], input?: unknown) {
+			const result = run(args, input);
+			if (result.exitCode) throw Error(result.stderr.toString());
+			return result.stdout.toString();
+		}
+		const api = (method: string, params: object) =>
+			JSON.parse(cli(["api"], { method, params }));
+		const expectNoRemoteWrites = () => {
+			expect(git(remote, "for-each-ref")).toBe("");
+			expect(Bun.file(ghCalls).size).toBe(0);
+			expect(Bun.file(pushes).size).toBe(0);
+		};
+		cli(["setup", "--local"]);
+		const intent = "Handle empty exports and open a PR for review.";
+		const ids = [
+			cli(["add", "Handle empty exports", "pr"]).split(" ")[0],
+			cli(["add", intent]).split(" ")[0],
+			cli(["add", "Fix missing CSV headers", "pr"]).split(" ")[0],
+			cli(["add", "Investigate the empty export mentioned in a PR."]).split(
+				" ",
+			)[0],
+		];
+		expectNoRemoteWrites();
+		const prTitle = "fix(export): handle empty exports";
+		const planTitle = "Handle empty CSV exports";
+		for (const [index, id] of ids.entries()) {
+			expect(api("objective.get", { id }).requestedDeliverables).toEqual(
+				index === 0 || index === 2 ? ["pr"] : [],
+			);
+			cli(["run", id, "codex"]);
+			expect(() => api("result.publish", { id })).toThrow("No saved result");
+			expectNoRemoteWrites();
+			const prompt = readFileSync(ownerPrompt, "utf8");
+			expect(prompt).toContain(
+				"An operator request for a PR, as a deliverable at creation or explicitly in prose, authorizes you to publish it.",
+			);
+			expect(prompt).toContain(
+				"For an authorized PR, call result.publish after objective.finish saves a passing review, without asking again.",
+			);
+			expect(prompt).toContain(
+				"A passing review with an agent-suggested PR or a mere mention of a PR stays local unless the operator authorizes publication.",
+			);
+			api("objective.plan", {
+				id,
+				...(index === 0 || index === 2 ? { title: planTitle } : {}),
+				requestedDeliverables: index === 3 ? [] : ["pr"],
+				deliverables: ["pr"],
+				playbook: "bug-fix",
+				steps: [{ id: "change", title: "Handle empty results" }],
+			});
+			const view = api("objective.get", { id });
+			expect(view.deliverables).toEqual(["pr"]);
+			expect(view.requestedDeliverables).toEqual(index === 3 ? [] : ["pr"]);
+			api("step.start", { id, step: "change" });
+			const { workspace } = api("objective.get", { id });
+			writeFileSync(join(workspace, "export.txt"), "empty export");
+			git(workspace, "add", "export.txt");
+			git(
+				workspace,
+				"commit",
+				"-qm",
+				index === 1 ? intent : "fix(export): write empty export",
+			);
+			api("step.done", { id, step: "change", evidence: "Fixture commit" });
+			const body = "Empty exports return an empty result.";
+			const review = join(temp, "review.md");
+			writeFileSync(review, body);
+			if (index === 0) {
+				expect(
+					run(["finish", id, review, "--as", "pr", "--check", "false"])
+						.exitCode,
+				).toBe(1);
+				expect(() => api("result.publish", { id })).toThrow(
+					"Refresh the review and resolve failing checks before publishing.",
+				);
+				expectNoRemoteWrites();
+			}
+			cli(["finish", id, review, "--as", "pr"]);
+			expectNoRemoteWrites();
+			api("objective.finish", {
+				id,
+				body,
+				deliverables: [
+					{
+						kind: "pr",
+						title: [prTitle, intent, "Unusable\nPR title", prTitle][index],
+					},
+				],
+			});
+			expectNoRemoteWrites();
+		}
+		const [id, prose, planned, suggested] = ids;
+		expect(api("result.publish", { id }).url).toBe(url);
+		const calls = () =>
+			readFileSync(ghCalls, "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line) as string[]);
+		const create = calls().find((args) => args[1] === "create") ?? [];
+		expect(create).toContain("--draft");
+		expect(create[create.indexOf("--title") + 1]).toBe(prTitle);
+		const publishedBody = readFileSync(`${ghCalls}.body`, "utf8");
+		expect(cli(["publish", id]).trim()).toBe(url);
+		expect(readFileSync(`${ghCalls}.body`, "utf8")).toBe(publishedBody);
+		expect(calls().map((args) => args[1])).toEqual([
+			"list",
+			"create",
+			"list",
+			"edit",
+		]);
+		expect(calls()[3]).not.toContain("--title");
+		const previousPushes = readFileSync(pushes, "utf8");
+		const rejected = run(["publish", prose]);
+		expect(rejected.stderr.toString()).toContain("PR title");
+		expect(rejected.exitCode).toBe(1);
+		expect(readFileSync(pushes, "utf8")).toBe(previousPushes);
+		expect(git(remote, "for-each-ref", "--format=%(refname)")).toBe(
+			`refs/heads/kiros/${id}\n`,
+		);
+		expect(
+			calls()
+				.slice(4)
+				.every((args) => args[1] === "list"),
+		).toBe(true);
+
+		const { workspace } = api("objective.get", { id: prose });
+		const subject = "fix(export): return an empty result";
+		git(workspace, "commit", "--amend", "-qm", subject);
+		cli(["finish", prose, join(temp, "review.md"), "--as", "pr"]);
+		expect(api("result.publish", { id: prose }).url).toBe(url);
+		const legacyCreate = calls().at(-1) ?? [];
+		expect(legacyCreate[1]).toBe("create");
+		expect(legacyCreate[legacyCreate.indexOf("--title") + 1]).toBe(subject);
+		expect(cli(["publish", planned]).trim()).toBe(url);
+		const plannedCreate = calls().at(-1) ?? [];
+		expect(plannedCreate[1]).toBe("create");
+		expect(plannedCreate[plannedCreate.indexOf("--title") + 1]).toBe(planTitle);
+		expect(git(remote, "for-each-ref", "--format=%(refname)")).not.toContain(
+			`refs/heads/kiros/${suggested}`,
+		);
+	} finally {
+		rmSync(temp, { recursive: true, force: true });
+	}
+}, 15_000);

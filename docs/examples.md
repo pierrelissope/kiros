@@ -29,7 +29,7 @@ The first line now says `done` and the notes record the accepted review number. 
 
 ## Deliver a PR and a benchmark
 
-Ask “Speed up exports, open a PR and give me a before-and-after benchmark.” The agent plans `["pr","report"]`. Once it has committed the change and measured the benchmark, it records both in one review.
+Ask “Speed up exports, open a PR and give me a before-and-after benchmark.” The agent plans `["pr","report"]`. It saves both in one review and publishes the draft PR after the checks pass. To run the same steps yourself, use these commands.
 
 ```sh
 kiros finish ID review.md --as pr --report benchmark.md
@@ -43,7 +43,7 @@ The saved review includes the contents of `benchmark.md`. The last command opens
 
 > Use Kiros to fix the empty export. Deliver a patch and explain the edge case.
 
-After the agent finishes, `kiros patch ID > export.patch` writes a Git patch. To request a draft PR instead, say so when creating the objective. Start from a named branch with a GitHub origin, Git push access and an authenticated `gh`. Read the review in the PR description before opening the diff.
+After the agent finishes, `kiros patch ID > export.patch` writes a Git patch. To have the agent deliver a draft PR, ask for one in the objective. Start from a named branch with a GitHub origin, Git push access and an authenticated `gh`. Read the review in the PR description before opening the diff.
 
 ## Improve a playbook
 

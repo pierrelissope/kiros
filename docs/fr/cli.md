@@ -32,7 +32,9 @@ Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si un
 | Maintenir le blocage et motiver le refus | `kiros reject REF "Attends la validation du partenaire" REVISION` |
 | Préciser la demande d’un objectif | `kiros context ID "Le fichier reçu peut être vide"` |
 | Exporter le dernier patch vérifié | `kiros patch ID > changement.patch` |
-| Publier ou actualiser la PR en brouillon si une PR a été demandée | `kiros publish ID` |
+| Publier ou actualiser la PR en brouillon d’une revue vérifiée avec un livrable PR | `kiros publish ID` |
+
+Demande une PR avec `kiros add PROMPT pr` ou demande à l’agent de l’ouvrir dans le texte de l’objectif. Dans les deux cas, l’agent peut publier dès que la revue passe les vérifications, sans nouvel accord. Les appels de création, de lancement et d’enregistrement de la revue restent locaux. L’agent publie par un appel distinct à `result.publish`. Pour publier toi-même, lance `kiros publish ID` après la vérification. [Choix du titre de PR](api.md)
 
 L’acceptation enregistre ta décision de revue. La publication d’une PR et sa fusion dans Git sont deux actions distinctes. Un résultat accepté satisfait un prérequis de résultat vérifié. Un prérequis d’intégration exige aussi que le commit vérifié figure dans l’historique Git de départ de l’objectif dépendant. [Piloter les objectifs](coordination.md)
 

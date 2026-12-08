@@ -838,7 +838,7 @@ export class Kiros {
 				const url = publish(
 					this.root,
 					row.id,
-					row.intent,
+					{ intent: row.intent, planTitle: readPlan(this.db, row.id)?.title },
 					row.branch ?? "",
 					result,
 					published?.head,
