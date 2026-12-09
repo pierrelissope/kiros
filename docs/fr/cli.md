@@ -38,6 +38,21 @@ Demande une PR avec `kiros add PROMPT pr` ou demande à l’agent de l’ouvrir 
 
 L’acceptation enregistre ta décision de revue. La publication d’une PR et sa fusion dans Git sont deux actions distinctes. Un résultat accepté satisfait un prérequis de résultat vérifié. Un prérequis d’intégration exige aussi que le commit vérifié figure dans l’historique Git de départ de l’objectif dépendant. [Piloter les objectifs](coordination.md)
 
+## Gérer les règles privées
+
+Les règles privées s’appliquent aux prochains objectifs dans ce clone. Tu peux aussi les gérer dans **Settings → Private practices** dans le client web.
+
+Après la mise à jour, redémarre tout processus `kiros serve` ou serveur web de développement qui utilise ce clone. Chaque client qui écrit dans le clone doit utiliser la version mise à jour.
+
+| Action | Commande |
+| --- | --- |
+| Lister les règles avec leur identifiant et leur révision | `kiros private-practice list` |
+| Ajouter une règle | `kiros private-practice add "Utilise les données de test locales"` |
+| Modifier la règle 3 à la révision 1 | `kiros private-practice update 3 1 "Recrée les données de test locales"` |
+| Supprimer la règle 3 à la révision 2 | `kiros private-practice delete 3 2` |
+
+Ces commandes renvoient du JSON. Utilise l’identifiant et la révision de la liste actuelle ou de la dernière modification réussie. Si une modification ou une suppression échoue parce que la révision a changé, relis la règle dans la liste avant de réessayer.
+
 ## Lancer et mettre à jour le client
 
 | Commande | Effet |

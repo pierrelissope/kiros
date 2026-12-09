@@ -13,6 +13,10 @@ For a custom backend, run `kiros serve`. Have your backend send the same JSON vi
 | --- | --- | --- |
 | `project.inspect` | — | Read current or suggested practices and the storage mode (`git` or `local`) |
 | `project.configure` | practices, [previous], [storage] | Select `git` or `local`. Omitting `storage` preserves the current mode. Save practices and initialize a missing memory index. Returns its path in `memory`. Pass the previous practices when updating. |
+| `project.privatePractice.list` | — | List private practices as `{id, text, revision}` objects |
+| `project.privatePractice.add` | text | Add a private practice or return the existing practice with the same text |
+| `project.privatePractice.update` | id, revision, text | Replace the text and return the updated practice |
+| `project.privatePractice.delete` | id, revision | Delete a private practice and return `{deleted: true}` |
 | `objective.add` | intent, [deliverables], [id], [source], [waitsFor] | Queue work. Reuse an ID for retries. |
 | `objective.list` | [includeSteps] | Read the queue |
 | `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
@@ -31,6 +35,12 @@ At creation, `deliverables` lists required kinds, such as `["pr","report"]`. Omi
 Creating, launching, and finishing an objective with a `pr` deliverable keep the work local. When the operator requests a PR, either in `deliverables` at creation or explicitly in the objective text, the agent calls `result.publish` after `objective.finish` saves a passing review. The request supplies approval for that call. A passing review with an agent-proposed PR still needs the operator’s authorization for publication. The same applies to a PR merely mentioned in the request.
 
 Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
+
+## Private practices
+
+Private practices are stored in the clone's Kiros database, including practices adopted through the Inbox. Kiros uses the current rules when it prepares an objective. Objectives with a saved snapshot keep the rules they already captured. `project.inspect` returns the current texts in `privateGuidance`.
+
+Pass `id` and `revision` as JSON integers. Use the revision returned by the list, add, or update method. Update and delete fail if that revision has changed. Text must be nonempty after trimming. An update fails if another practice already has the same text.
 
 ## Results and retries
 

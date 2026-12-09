@@ -10,6 +10,10 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | --- | --- | --- |
 | `project.inspect` | — | Pratiques existantes ou suggérées et mode de stockage (`git` ou `local`) |
 | `project.configure` | practices, [previous], [storage] | Choisis `git` ou `local`. Omettre `storage` conserve le mode actuel. Enregistre les pratiques et initialise l’index manquant. Renvoie son chemin dans `memory`. Pour une mise à jour, fournis les pratiques lues précédemment. |
+| `project.privatePractice.list` | — | Liste les règles privées sous forme d’objets `{id, text, revision}` |
+| `project.privatePractice.add` | text | Ajoute une règle privée ou renvoie la règle qui a déjà le même texte |
+| `project.privatePractice.update` | id, revision, text | Remplace le texte et renvoie la règle modifiée |
+| `project.privatePractice.delete` | id, revision | Supprime une règle privée et renvoie `{deleted: true}` |
 | `objective.add` | intent, [deliverables], [id], [source], [waitsFor] | Ajoute la demande à la file. Réutilise le même ID pour réessayer la même demande. |
 | `objective.list` | [includeSteps] | File dans l’ordre d’ajout |
 | `objective.get` | id | Objectif, notes, versions des résultats et `memory` (chemin de l’index dans le checkout, ou null si absent du commit de départ ou de la copie locale initiale) |
@@ -32,6 +36,12 @@ Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résulta
 La publication exige des vérifications réussies, une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Après une modification, termine à nouveau l’objectif pour vérifier le nouveau commit. [Construire un client](build.md)
 
 Pour une nouvelle PR, Kiros prend le premier titre utilisable parmi les titres des livrables PR, le titre enregistré dans le plan de l’objectif, puis le sujet du commit vérifié. Rédige un titre descriptif sur une ligne, avec 72 caractères au maximum, selon les conventions du dépôt. Kiros exclut le texte de la demande et sa première ligne. Si aucun titre ne convient, la publication échoue avant le push. Enregistre une nouvelle revue avec un titre de livrable PR valide, puis relance la publication. Une PR existante conserve son titre quand Kiros met à jour son commit et sa description.
+
+## Règles privées
+
+La base Kiros du clone stocke les règles privées, y compris celles adoptées depuis l’Inbox. Kiros utilise les règles en vigueur quand il prépare un objectif. Les objectifs dont les pratiques sont déjà enregistrées les conservent. `project.inspect` renvoie les textes actuels dans `privateGuidance`.
+
+Fournis `id` et `revision` comme entiers JSON. Utilise la révision renvoyée par la liste, l’ajout ou la modification. Une modification ou une suppression échoue si la révision a changé. Le texte doit rester non vide après retrait des espaces en début et en fin. La modification échoue si une autre règle a déjà le même texte.
 
 ## Lire la file et ses étapes
 

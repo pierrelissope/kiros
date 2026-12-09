@@ -38,6 +38,21 @@ Request a PR with `kiros add PROMPT pr` or ask the agent to open one in the prom
 
 Acceptance records the human review decision. Publishing a PR and merging its commit are separate actions. An accepted result satisfies a verified-result prerequisite. An integrated prerequisite also needs the verified commit in the dependent objective’s starting Git history. [Coordinate objectives](coordination.md)
 
+## Manage private practices
+
+Private practices apply to future objectives in this clone. You can also manage them in **Settings → Private practices** in the web client.
+
+After upgrading, restart any running `kiros serve` process or development web server that uses this clone. Each client that writes to the clone must use the upgraded version.
+
+| Task | Command |
+| --- | --- |
+| List practices with their IDs and revisions | `kiros private-practice list` |
+| Add a practice | `kiros private-practice add "Use the local test fixture"` |
+| Update practice 3 at revision 1 | `kiros private-practice update 3 1 "Use a fresh local test fixture"` |
+| Delete practice 3 at revision 2 | `kiros private-practice delete 3 2` |
+
+These commands return JSON. Use the ID and revision from the current list or from the last successful change. If an update or deletion reports a stale revision, list the practices again and review the current text before retrying.
+
 ## Serve and update the client
 
 | Command | Effect |
