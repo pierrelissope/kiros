@@ -17,6 +17,7 @@ import sounds from "../web/sounds.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
 import workers from "../web/workers.js" with { type: "text" };
 import type { Request as ApiRequest, Kiros } from "./core";
+import type { PrivatePractice } from "./private-practices";
 import { settings } from "./project";
 import { listGuides, readGuide, saveGuide } from "./project-memory";
 import type { Review } from "./review";
@@ -60,6 +61,9 @@ const parameters = new Map<string, string[]>([
 	["web.saveProjectInstructions", ["instructions", "previous"]],
 	["web.readProjectGuide", ["path"]],
 	["web.saveProjectGuide", ["path", "body", "revision"]],
+	["project.privatePractice.add", ["text"]],
+	["project.privatePractice.update", ["id", "revision", "text"]],
+	["project.privatePractice.delete", ["id", "revision"]],
 	["web.workers", ["id"]],
 	["web.workerScreen", ["id", "session"]],
 	["web.openWorker", ["id", "session"]],
@@ -169,15 +173,17 @@ export function serveWeb(core: Kiros, port = 0) {
 				}
 				switch (method) {
 					case "web.projectRules": {
-						const { practices, storage, privateGuidance } = core.call({
-							method: "project.inspect",
-						}) as ReturnType<typeof settings> & { privateGuidance: string[] };
+						const { practices, storage } = settings(core.root);
+						const privatePractices = core.call({
+							method: "project.privatePractice.list",
+						}) as PrivatePractice[];
 						return Response.json(
 							{
 								instructions: practices.instructions,
 								storage,
 								guides: listGuides(core.root),
-								privateGuidance,
+								privateGuidance: privatePractices.map(({ text }) => text),
+								privatePractices,
 							},
 							{ headers },
 						);

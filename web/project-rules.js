@@ -20,10 +20,23 @@ export function projectRulesView(rules) {
 			<h2 id="private-practices-heading">Private practices</h2>
 			<p>Applies to future objectives in this clone.</p>
 			${
-				rules.privateGuidance.length
-					? `<ul class="private-practices">${rules.privateGuidance.map((rule) => `<li>${esc(rule)}</li>`).join("")}</ul>`
-					: "<p>No private practices adopted yet.</p>"
+				rules.privatePractices.length
+					? `<ul class="private-practices" role="list">${rules.privatePractices
+							.map(
+								({
+									id,
+									text,
+								}) => `<li><span id="private-practice-${id}">${esc(text)}</span>
+									<div class="private-practice-actions">
+										<button class="btn" type="button" data-action="project-private-edit" data-id="${id}" aria-describedby="private-practice-${id}">Edit</button>
+										<button class="btn" type="button" data-action="project-private-delete" data-id="${id}" aria-describedby="private-practice-${id}">Delete</button>
+									</div>
+								</li>`,
+							)
+							.join("")}</ul>`
+					: "<p>No private practices yet.</p>"
 			}
+			<button class="btn" type="button" data-action="project-private-add">Add private practice</button>
 		</section>`;
 	}
 	return `<section class="project-rules" aria-labelledby="project-rules-heading">
@@ -31,13 +44,66 @@ export function projectRulesView(rules) {
 	</section>${privatePractices}`;
 }
 
+function privatePracticeAction(action, id, { api, form, rules }) {
+	const adding = action === "project-private-add";
+	const practice = rules.privatePractices.find((row) => row.id === Number(id));
+	if (!adding && !practice) return;
+	if (action === "project-private-delete") {
+		form(
+			{
+				title: "Delete private practice",
+				description: `Remove this practice from future objectives in this clone?\n\n${practice.text}`,
+				fields: [],
+				submit: "Delete",
+			},
+			async () => {
+				await api("project.privatePractice.delete", {
+					id: practice.id,
+					revision: practice.revision,
+				});
+				return "Private practice deleted.";
+			},
+		);
+		return;
+	}
+
+	form(
+		{
+			title: adding ? "Add private practice" : "Edit private practice",
+			fields: [
+				{
+					name: "text",
+					label: "Practice",
+					type: "textarea",
+					value: practice?.text,
+					required: true,
+				},
+			],
+		},
+		async ({ text }) => {
+			if (adding) await api("project.privatePractice.add", { text });
+			else
+				await api("project.privatePractice.update", {
+					id: practice.id,
+					revision: practice.revision,
+					text,
+				});
+			return "Private practice saved.";
+		},
+	);
+}
+
 export async function projectRulesAction(
 	action,
 	path,
 	{ api, form, rules, isCurrent },
 ) {
+	if (!rules || rules.error) return;
+	if (action.startsWith("project-private-")) {
+		privatePracticeAction(action, path, { api, form, rules });
+		return;
+	}
 	if (action === "project-instructions") {
-		if (!rules || rules.error) return;
 		form(
 			{
 				title: "Project instructions",

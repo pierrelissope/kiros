@@ -67,6 +67,17 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 			).status,
 		).toBe(403);
 		expect(
+			(
+				await post(
+					{
+						method: "project.privatePractice.add",
+						params: { text: "Rejected cross-origin write." },
+					},
+					{ Origin: "https://example.org" },
+				)
+			).status,
+		).toBe(403);
+		expect(
 			(await post({ method: "web.overview" }, { Origin: "" })).status,
 		).toBe(403);
 		expect(
@@ -288,6 +299,7 @@ test("the project web client edits rules and Markdown within project memory", as
 			instructions: practices.instructions,
 			guides: ["README.md"],
 			privateGuidance: [],
+			privatePractices: [],
 		});
 		const id = "practices";
 		core.call({
@@ -312,6 +324,9 @@ test("the project web client edits rules and Markdown within project memory", as
 			instructions: practices.instructions,
 			guides: ["README.md"],
 			privateGuidance: [privatePractice],
+			privatePractices: [
+				{ id: expect.any(Number), text: privatePractice, revision: 1 },
+			],
 		});
 		const revised = "Use Conventional Commits.";
 		await api("web.saveProjectInstructions", {
@@ -333,6 +348,31 @@ test("the project web client edits rules and Markdown within project memory", as
 				previous: practices.instructions,
 			}),
 		).rejects.toThrow("changed");
+
+		const added = await api("project.privatePractice.add", {
+			text: "Use a temporary checkout.",
+		});
+		const update = { id: added.id, revision: added.revision };
+		const edited = await api("project.privatePractice.update", {
+			...update,
+			text: "Use a fresh checkout.",
+		});
+		await expect(
+			api("project.privatePractice.delete", update),
+		).rejects.toThrow();
+		expect((await api("web.projectRules")).privateGuidance).toEqual([
+			privatePractice,
+			edited.text,
+		]);
+		expect(
+			await api("project.privatePractice.delete", {
+				id: edited.id,
+				revision: edited.revision,
+			}),
+		).toEqual({ deleted: true });
+		expect((await api("web.projectRules")).privateGuidance).toEqual([
+			privatePractice,
+		]);
 
 		const path = `guides/${"a".repeat(240)}.md`;
 		const body = "\n# Testing\n\n    bun test\n";
