@@ -96,6 +96,10 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | Méthode | Paramètres (optionnels entre crochets) |
 | --- | --- |
 | `web.overview` | Aucun |
+| `web.projectRules` | None |
+| `web.saveProjectInstructions` | `instructions`, `previous` |
+| `web.readProjectGuide` | `path` |
+| `web.saveProjectGuide` | `path`, `body`, `revision` |
 | `web.workers` | `id` |
 | `web.workerScreen` | `id`, `session` |
 | `web.openWorker` | `id`, `session` |
@@ -112,6 +116,8 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides. Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` aux champs de la revue enregistrée.
+
+`web.projectRules` renvoie `instructions`, `storage`, `guides` et `privateGuidance` pour l’écran des réglages. `web.saveProjectInstructions` enregistre les instructions via `project.configure` et échoue si `previous` ne correspond plus au texte stocké. `web.readProjectGuide` et `web.saveProjectGuide` lisent et écrivent un guide Markdown de `.kiros/`, et `revision` refuse un enregistrement par-dessus une modification plus récente. Chaque enregistrement renvoie `{saved: true}`.
 
 Les trois méthodes de session sont propres au serveur web. `web.workers` renvoie `{sessions, available}`. Chaque session indique `key`, `name`, `role`, `provider`, `address`, `status` et `terminal`. Pour une session dont `terminal` vaut `true`, transmets sa `key` comme paramètre `session`. `web.workerScreen` renvoie `{text, status}` pour un aperçu en lecture seule. `web.openWorker` place le terminal existant au premier plan dans Herdr et renvoie `{opened: true}`. Le serveur vérifie à chaque appel que le terminal appartient toujours à l’objectif.
 

@@ -105,6 +105,10 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | Method | Parameters (optional in brackets) |
 | --- | --- |
 | `web.overview` | None |
+| `web.projectRules` | None |
+| `web.saveProjectInstructions` | `instructions`, `previous` |
+| `web.readProjectGuide` | `path` |
+| `web.saveProjectGuide` | `path`, `body`, `revision` |
 | `web.workers` | `id` |
 | `web.workerScreen` | `id`, `session` |
 | `web.openWorker` | `id`, `session` |
@@ -121,6 +125,8 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists. Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` to the stored review fields.
+
+`web.projectRules` returns `instructions`, `storage`, `guides` and `privateGuidance` for the settings screen. `web.saveProjectInstructions` saves the instructions through `project.configure` and fails when `previous` no longer matches the stored text. `web.readProjectGuide` and `web.saveProjectGuide` read and write one Markdown guide under `.kiros/`, and `revision` rejects a save over a newer edit. Each save returns `{saved: true}`.
 
 The three session methods are browser-server operations. `web.workers` returns `{sessions, available}`. Each session has a `key`, `name`, `role`, `provider`, `address`, `status` and `terminal` flag. For a session with `terminal: true`, pass its `key` as `session`. `web.workerScreen` returns `{text, status}` for a read-only preview. `web.openWorker` focuses the existing terminal in Herdr and returns `{opened: true}`. Each request resolves the session against the objective again.
 
