@@ -546,6 +546,18 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 			address: string;
 		};
 		expect(a.address).toBe("t1");
+		const guard = (input: object) =>
+			Bun.spawnSync(
+				[
+					process.execPath,
+					resolve(import.meta.dir, "../src/cli.ts"),
+					"stop-guard",
+					id,
+				],
+				{ cwd: root, stdin: Buffer.from(JSON.stringify(input)) },
+			).stdout.toString();
+		expect(JSON.parse(guard({}))).toMatchObject({ decision: "block" });
+		expect(guard({ stop_hook_active: true })).toBe("");
 		const handoff = {
 			id,
 			runtime: "codex",
@@ -566,6 +578,8 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 			argv: [
 				join(f.temp, "claude"),
 				"--dangerously-skip-permissions",
+				"--settings",
+				expect.stringContaining(`stop-guard ${id}`),
 				expect.stringContaining("kiros show export"),
 			],
 		});

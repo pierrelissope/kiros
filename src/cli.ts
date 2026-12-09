@@ -291,6 +291,24 @@ async function main() {
 			return;
 		}
 		const id = args[0];
+		if (cmd === "stop-guard") {
+			// Claude Code Stop hook. Nudge an owner that ends its turn before recording a plan.
+			try {
+				const input = JSON.parse((await Bun.stdin.text()) || "{}");
+				const { phase } = core.call({
+					method: "objective.get",
+					params: { id },
+				}) as { phase: string };
+				if (!input.stop_hook_active && phase === "framing")
+					console.log(
+						JSON.stringify({
+							decision: "block",
+							reason: `No plan is recorded for Kiros objective ${id}. Read the Kiros skill, select the playbook with kiros playbook NAME, and publish the title and first steps with objective.plan before ending your turn.`,
+						}),
+					);
+			} catch {}
+			return;
+		}
 		let request: Request;
 		switch (cmd) {
 			case "api":

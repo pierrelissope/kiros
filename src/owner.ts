@@ -364,7 +364,24 @@ export function launch(
 				Bun.which(reserved.runtime) ?? reserved.runtime,
 				...(reserved.runtime === "codex"
 					? ["--no-daemon", "--yolo", "--model", "gpt-6.2-sol"]
-					: ["--dangerously-skip-permissions"]),
+					: [
+							"--dangerously-skip-permissions",
+							"--settings",
+							JSON.stringify({
+								hooks: {
+									Stop: [
+										{
+											hooks: [
+												{
+													type: "command",
+													command: `${JSON.stringify(Bun.which("kiros") ?? process.argv[1])} stop-guard ${id}`,
+												},
+											],
+										},
+									],
+								},
+							}),
+						]),
 				prompt,
 			]);
 			if (term?.state !== "live" || !/^t[a-z0-9]+$/i.test(term.address))
