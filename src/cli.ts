@@ -612,6 +612,10 @@ async function main() {
 				request = { method: "objective.get", params: { id } };
 				break;
 			case "start":
+				if (args.length !== 1)
+					throw Error(
+						"kiros start only prepares the checkout. To launch an agent, use kiros run ID codex|claude.",
+					);
 				request = { method: "objective.start", params: { id } };
 				break;
 			case "finish": {

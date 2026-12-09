@@ -1008,6 +1008,9 @@ test("worker questions replay across clients and stale or rejected decisions nev
 		const missing = cli("answer", ref, "--custom");
 		expect(missing.exitCode).toBe(1);
 		expect(missing.stderr.toString()).toContain("Usage: kiros answer");
+		const misuse = cli("start", id, "--codex");
+		expect(misuse.exitCode).toBe(1);
+		expect(misuse.stderr.toString()).toContain("kiros run ID codex|claude");
 		const context = cli("context", id, answer);
 		expect(context.exitCode).toBe(0);
 		expect(context.stdout.toString()).toContain(
