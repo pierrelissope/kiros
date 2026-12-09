@@ -79,3 +79,5 @@ Every command below calls the same method as `kiros api`. The [API reference](ap
 | `kiros api` / `kiros serve` | Read one JSON request from stdin, or serve the project API on a local Unix socket for a separate client. |
 
 Run the update from the same installation that started the web server. A successful upgrade drains active requests, then serves the new build on the same address. An open tab refreshes after its dialog closes, so a draft survives the upgrade. If the server was started with a version predating live updates, restart `kiros web` once after upgrading. For a development checkout, update the source with Git and restart your development build. [API reference](api.md) · [Build a client](build.md)
+
+Dernière vérification: 2026-12-09
