@@ -17,6 +17,10 @@ const help = `Kiros · a local software factory
 
   kiros update [--auto | --no-auto]  Update Kiros or toggle daily automatic updates (alias: upgrade)
   kiros setup [--local | --versioned]  Configure practices or choose how to store .kiros/
+  kiros private-practice list
+  kiros private-practice add "TEXT"
+  kiros private-practice update ID REVISION "TEXT"
+  kiros private-practice delete ID REVISION
   kiros add "objective" [pr patch report artifact ...] [--after ID | --integrated ID | --signal ID NAME] ...
   kiros list                    List objectives
   kiros run ID [codex|claude]     Launch the main agent in its checkout
@@ -248,6 +252,32 @@ async function main() {
 			case "api":
 				request = JSON.parse(await Bun.stdin.text());
 				break;
+			case "private-practice": {
+				const [action, first, revision, text] = args;
+				if (action === "list" && args.length === 1) {
+					request = { method: "project.privatePractice.list" };
+				} else if (action === "add" && args.length === 2) {
+					request = {
+						method: "project.privatePractice.add",
+						params: { text: first },
+					};
+				} else if (
+					((action === "update" && args.length === 4) ||
+						(action === "delete" && args.length === 3)) &&
+					/^\d+$/.test(first) &&
+					/^\d+$/.test(revision)
+				) {
+					request = {
+						method: `project.privatePractice.${action}`,
+						params: { id: Number(first), revision: Number(revision), text },
+					};
+				} else {
+					throw Error(
+						'Usage: kiros private-practice list | add "TEXT" | update ID REVISION "TEXT" | delete ID REVISION',
+					);
+				}
+				break;
+			}
 			case "add": {
 				const rest = args.slice(1);
 				const deliverables = [];
@@ -584,7 +614,8 @@ async function main() {
 				`Follow-up to review ${f.review}: ${f.dispatch}${f.reason ? ` · ${f.reason}` : ""}`,
 			);
 			if (f.dispatch !== "sent") process.exitCode = 1;
-		} else if (cmd === "api") console.log(JSON.stringify(result));
+		} else if (cmd === "api" || cmd === "private-practice")
+			console.log(JSON.stringify(result));
 		else if (cmd === "run" || cmd === "handoff") {
 			const session = result as { runtime: string; address: string };
 			console.log(`${session.runtime} · ${session.address}

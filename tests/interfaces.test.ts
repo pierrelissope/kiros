@@ -12,6 +12,45 @@ import { Kiros } from "../src/core";
 import { git } from "../src/project";
 import { serve } from "../src/server";
 
+test("the CLI manages private practices using their current revisions", () => {
+	const root = mkdtempSync(join(tmpdir(), "kiros-cli-"));
+	const entry = resolve(import.meta.dir, "../src/cli.ts");
+	const cli = (...args: string[]) =>
+		Bun.spawnSync([process.execPath, entry, "private-practice", ...args], {
+			cwd: root,
+		});
+	const call = (...args: string[]) => {
+		const result = cli(...args);
+		if (result.exitCode !== 0) throw Error(result.stderr.toString());
+		return JSON.parse(result.stdout.toString());
+	};
+	try {
+		git(root, "init", "-q");
+		expect(call("list")).toEqual([]);
+		const first = call(
+			"add",
+			"Use the local fixture.\nClean up after the test.",
+		);
+		const id = String(first.id);
+		const revision = String(first.revision);
+		expect(call("list")).toEqual([first]);
+		const updated = call("update", id, revision, "Use a fresh fixture.");
+		expect(updated).toEqual({
+			id: first.id,
+			revision: first.revision + 1,
+			text: "Use a fresh fixture.",
+		});
+		expect(cli("delete", id, revision).exitCode).toBe(1);
+		expect(call("list")).toEqual([updated]);
+		expect(call("delete", id, String(updated.revision))).toEqual({
+			deleted: true,
+		});
+		expect(call("list")).toEqual([]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("the CLI stops an objective and deletes it without discarding local edits", () => {
 	const root = mkdtempSync(join(tmpdir(), "kiros-cli-"));
 	const entry = resolve(import.meta.dir, "../src/cli.ts");
