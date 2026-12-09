@@ -546,6 +546,18 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 			address: string;
 		};
 		expect(a.address).toBe("t1");
+		const guard = (input: object) =>
+			Bun.spawnSync(
+				[
+					process.execPath,
+					resolve(import.meta.dir, "../src/cli.ts"),
+					"stop-guard",
+					id,
+				],
+				{ cwd: root, stdin: Buffer.from(JSON.stringify(input)) },
+			).stdout.toString();
+		expect(JSON.parse(guard({}))).toMatchObject({ decision: "block" });
+		expect(guard({ stop_hook_active: true })).toBe("");
 		const handoff = {
 			id,
 			runtime: "codex",
@@ -566,6 +578,8 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 			argv: [
 				join(f.temp, "claude"),
 				"--dangerously-skip-permissions",
+				"--settings",
+				expect.stringContaining(`stop-guard ${id}`),
 				expect.stringContaining("kiros show export"),
 			],
 		});
@@ -1008,6 +1022,9 @@ test("worker questions replay across clients and stale or rejected decisions nev
 		const missing = cli("answer", ref, "--custom");
 		expect(missing.exitCode).toBe(1);
 		expect(missing.stderr.toString()).toContain("Usage: kiros answer");
+		const misuse = cli("start", id, "--codex");
+		expect(misuse.exitCode).toBe(1);
+		expect(misuse.stderr.toString()).toContain("kiros run ID codex|claude");
 		const context = cli("context", id, answer);
 		expect(context.exitCode).toBe(0);
 		expect(context.stdout.toString()).toContain(
