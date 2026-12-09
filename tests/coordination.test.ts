@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Kiros } from "../src/core";
+import type { PrivatePractice } from "../src/private-practices";
 import { git } from "../src/project";
 
 function fixture() {
@@ -327,6 +328,126 @@ test("inbox spans repositories, answers and context reach workers, private and s
 		expect(api("inbox.list", { scope: "all" })).toMatchObject({
 			unavailable: [expect.stringContaining("/two")],
 		});
+	} finally {
+		f.close();
+	}
+});
+
+test("private practices migrate in historical order and replaying old answers leaves them deleted", () => {
+	const f = fixture();
+	try {
+		const { root, api: legacy } = f.repo("private-migration");
+		const id = "practices";
+		legacy("objective.add", { id, intent: "Adopt practices" });
+		const [first] = [
+			"Keep diffs small",
+			"Check releases",
+			"Keep diffs small",
+		].map((text) => {
+			const proposal = legacy("improvement.propose", { id, text }) as {
+				ref: string;
+			};
+			const answer = { ref: proposal.ref, answer: "private" };
+			legacy("inbox.resolve", answer);
+			return answer;
+		});
+		const db = new Database(join(root, ".git", "kiros-core", "core.sqlite3"));
+		try {
+			db.exec("DROP TABLE private_practices");
+		} finally {
+			db.close();
+		}
+
+		const api = f.connect(root);
+		const practices = api("project.privatePractice.list") as PrivatePractice[];
+		expect(practices.map(({ text }) => text)).toEqual([
+			"Keep diffs small",
+			"Check releases",
+		]);
+		const { id: practiceId, revision } = practices[0];
+		expect(
+			api("project.privatePractice.delete", { id: practiceId, revision }),
+		).toEqual({ deleted: true });
+		const reopened = f.connect(root);
+		expect(reopened("inbox.resolve", first)).toMatchObject({
+			text: "Keep diffs small",
+			answer: "private",
+		});
+		expect(reopened("project.privatePractice.list")).toEqual([practices[1]]);
+	} finally {
+		f.close();
+	}
+});
+
+test("private practice changes update future objective guidance and reject stale edits", () => {
+	const f = fixture();
+	try {
+		const { root, api } = f.repo("private-practices");
+		const other = f.connect(root);
+		const first = api("project.privatePractice.add", {
+			text: "  Use staged fixtures  ",
+		}) as PrivatePractice;
+		expect(first).toMatchObject({ text: "Use staged fixtures", revision: 1 });
+		expect(other("project.privatePractice.add", { text: first.text })).toEqual(
+			first,
+		);
+		expect(() => api("project.privatePractice.add", { text: "  \n " })).toThrow(
+			"Missing",
+		);
+		const previous = { id: "previous" };
+		api("objective.add", { ...previous, intent: "Started before the edit" });
+		expect(api("objective.start", previous)).toMatchObject({
+			practices: { guidance: [first.text] },
+		});
+
+		const second = api("project.privatePractice.add", {
+			text: "Check fixture results",
+		});
+		expect(() =>
+			api("project.privatePractice.update", {
+				...first,
+				text: "Check fixture results",
+			}),
+		).toThrow("already exists");
+		const updated = other("project.privatePractice.update", {
+			...first,
+			text: "Use local fixtures",
+		}) as typeof first;
+		expect(updated).toEqual({
+			...first,
+			text: "Use local fixtures",
+			revision: 2,
+		});
+		expect(() => api("project.privatePractice.update", first)).toThrow(
+			"changed",
+		);
+		const { id, revision } = first;
+		expect(() => api("project.privatePractice.delete", { id })).toThrow(
+			"Invalid private practice revision",
+		);
+		expect(() =>
+			api("project.privatePractice.delete", { id, revision }),
+		).toThrow("changed");
+		expect(api("project.inspect")).toMatchObject({
+			privateGuidance: [updated.text, "Check fixture results"],
+		});
+		const removal = { id, revision: updated.revision };
+		api("project.privatePractice.delete", removal);
+		expect(api("project.privatePractice.list")).toEqual([second]);
+		expect(() => api("project.privatePractice.delete", removal)).toThrow(
+			"Unknown",
+		);
+		expect(api("objective.get", previous)).toMatchObject({
+			practices: { guidance: [first.text] },
+		});
+		const next = { id: "next" };
+		api("objective.add", { ...next, intent: "Started after the deletion" });
+		expect(api("objective.start", next)).toMatchObject({
+			practices: { guidance: ["Check fixture results"] },
+		});
+		expect(
+			f.repo("different-clone").api("project.privatePractice.list"),
+		).toEqual([]);
 	} finally {
 		f.close();
 	}

@@ -26,7 +26,6 @@ import { publish } from "./github";
 import {
 	objectiveEntries,
 	openEntries,
-	privateInstructions,
 	renewDecision,
 	resolveEntry,
 	sharedInbox,
@@ -42,6 +41,14 @@ import {
 	retireOwners,
 } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
+import {
+	addPrivatePractice,
+	deletePrivatePractice,
+	listPrivatePractices,
+	migratePrivatePractices,
+	privateInstructions,
+	updatePrivatePractice,
+} from "./private-practices";
 import {
 	git,
 	memoryIndex,
@@ -102,6 +109,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS blocker_observations(objective TEXT NOT NULL REFERENCES objectives(id), cause TEXT NOT NULL, practice TEXT NOT NULL, PRIMARY KEY(objective,cause));
       CREATE TABLE IF NOT EXISTS measured_practices(cause TEXT NOT NULL, playbook TEXT NOT NULL, proposal TEXT UNIQUE NOT NULL REFERENCES inbox(ref), adoptedThrough INTEGER, fixCommit TEXT, PRIMARY KEY(cause,playbook));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
+		migratePrivatePractices(this.db);
 		const hasSamples = () =>
 			this.db
 				.query(
@@ -573,6 +581,22 @@ export class Kiros {
 					...settings(this.root),
 					privateGuidance: privateInstructions(this.db),
 				};
+			case "project.privatePractice.list":
+				return listPrivatePractices(this.db);
+			case "project.privatePractice.add":
+				return this.db
+					.transaction(() => addPrivatePractice(this.db, p.text))
+					.immediate();
+			case "project.privatePractice.update":
+				return this.db
+					.transaction(() =>
+						updatePrivatePractice(this.db, p.id, p.revision, p.text),
+					)
+					.immediate();
+			case "project.privatePractice.delete":
+				return this.db
+					.transaction(() => deletePrivatePractice(this.db, p.id, p.revision))
+					.immediate();
 			case "project.configure":
 				return this.db
 					.transaction(() =>

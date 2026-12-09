@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { recordAdoption } from "./learning";
 import { readPlan, stepIds } from "./plan";
+import { addPrivatePractice } from "./private-practices";
 import { configure, git, required, settings } from "./project";
 
 type Entry = {
@@ -174,15 +175,6 @@ export function sharedInbox() {
 	} finally {
 		index.close();
 	}
-}
-
-export function privateInstructions(db: Database) {
-	return db
-		.query<{ text: string }, []>(
-			"SELECT text FROM inbox WHERE kind='improvement' AND answer='private' GROUP BY text ORDER BY min(rowid)",
-		)
-		.all()
-		.map((row) => row.text);
 }
 
 export function submitEntry(
@@ -398,6 +390,7 @@ export function resolveEntry(
 			git(primaryCheckout(root), "merge-base", "--is-ancestor", commit, "HEAD");
 			recordAdoption(db, ref, commit);
 		} else if (answer !== "decline") recordAdoption(db, ref);
+		if (answer === "private") addPrivatePractice(db, entry.text);
 		if (answer === "project") {
 			const primary = primaryCheckout(root);
 			const current = settings(primary);
