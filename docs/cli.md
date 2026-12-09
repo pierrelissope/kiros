@@ -30,7 +30,7 @@ If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer v
 | Read pending decisions across local projects and reply in the owning project | `kiros inbox`, then `kiros -C PATH answer REF "choice" REVISION` |
 | Resolve a decision in your own words | `kiros answer REF "Use JSON for new exports" REVISION --custom` |
 | Keep the work blocked and record your reason | `kiros reject REF "Wait for partner approval" REVISION` |
-| Append information to an objective | `kiros context ID "The input can be empty"` |
+| Append information to an objective | `kiros context ID "The input can be empty"` (optional `--notify`, `--priority`, `--key`) |
 | Export the latest verified patch | `kiros patch ID > change.patch` |
 | Publish or update the draft PR for a verified review with a PR deliverable | `kiros publish ID` |
 
@@ -52,6 +52,21 @@ After upgrading, restart any running `kiros serve` process or development web se
 | Delete practice 3 at revision 2 | `kiros private-practice delete 3 2` |
 
 These commands return JSON. Use the ID and revision from the current list or from the last successful change. If an update or deletion reports a stale revision, list the practices again and review the current text before retrying.
+
+## Coordinate from the terminal
+
+Every command below calls the same method as `kiros api`. The [API reference](api.md) lists the parameters, and the browser client uses the subset documented there.
+
+| Task | Command | API method |
+| --- | --- | --- |
+| Publish a playbook and steps from JSON | `kiros plan ID plan.json` | `objective.plan` |
+| Start a step, then record its evidence | `kiros step ID STEP`, `kiros done ID STEP "evidence"` | `step.start`, `step.done` |
+| Ask for a human decision | `kiros ask ID category priority "question" "evidence" --option A --key KEY` | `decision.ask` |
+| Replace prerequisites before admission | `kiros depend ID --after OTHER` | `objective.dependencies` |
+| Record feedback or friction | `kiros note ID "text" --kind friction`, then `kiros friction` | `objective.note`, `improvement.list` |
+| Submit a practice | `kiros propose ID "practice" --key KEY` | `improvement.propose` |
+| Remove a worker link | `kiros detach ID NAME` | `worker.detach` |
+| Create an objective with a chosen ID or source | `kiros add "request" report --id exports --source OTHER` | `objective.add` |
 
 ## Serve and update the client
 

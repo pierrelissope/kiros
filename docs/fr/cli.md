@@ -30,7 +30,7 @@ Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si un
 | Consulter les décisions des projets locaux et répondre dans le bon dépôt | `kiros inbox`, puis `kiros -C CHEMIN answer REF "choix" REVISION` |
 | Répondre à une décision dans tes propres mots | `kiros answer REF "Utilise JSON pour les nouveaux exports" REVISION --custom` |
 | Maintenir le blocage et motiver le refus | `kiros reject REF "Attends la validation du partenaire" REVISION` |
-| Préciser la demande d’un objectif | `kiros context ID "Le fichier reçu peut être vide"` |
+| Préciser la demande d’un objectif | `kiros context ID "Le fichier reçu peut être vide"` (`--notify`, `--priority`, `--key` en option) |
 | Exporter le dernier patch vérifié | `kiros patch ID > changement.patch` |
 | Publier ou actualiser la PR en brouillon d’une revue vérifiée avec un livrable PR | `kiros publish ID` |
 
@@ -52,6 +52,21 @@ Après la mise à jour, redémarre tout processus `kiros serve` ou serveur web d
 | Supprimer la règle 3 à la révision 2 | `kiros private-practice delete 3 2` |
 
 Ces commandes renvoient du JSON. Utilise l’identifiant et la révision de la liste actuelle ou de la dernière modification réussie. Si une modification ou une suppression échoue parce que la révision a changé, relis la règle dans la liste avant de réessayer.
+
+## Piloter depuis le terminal
+
+Chaque commande ci-dessous appelle la même méthode que `kiros api`. La [référence API](api.md) détaille les paramètres, et le client web utilise le sous-ensemble qui y est décrit.
+
+| Tâche | Commande | Méthode API |
+| --- | --- | --- |
+| Publier un playbook et ses étapes depuis un JSON | `kiros plan ID plan.json` | `objective.plan` |
+| Démarrer une étape, puis enregistrer sa preuve | `kiros step ID ETAPE`, `kiros done ID ETAPE "preuve"` | `step.start`, `step.done` |
+| Demander une décision humaine | `kiros ask ID catégorie priorité "question" "preuve" --option A --key CLE` | `decision.ask` |
+| Remplacer les prérequis avant l’admission | `kiros depend ID --after AUTRE` | `objective.dependencies` |
+| Noter un retour ou une difficulté | `kiros note ID "texte" --kind friction`, puis `kiros friction` | `objective.note`, `improvement.list` |
+| Proposer une pratique | `kiros propose ID "pratique" --key CLE` | `improvement.propose` |
+| Retirer le lien d’un worker | `kiros detach ID NOM` | `worker.detach` |
+| Créer un objectif avec un ID ou une source choisis | `kiros add "demande" report --id exports --source AUTRE` | `objective.add` |
 
 ## Lancer et mettre à jour le client
 

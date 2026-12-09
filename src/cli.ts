@@ -21,7 +21,8 @@ const help = `Kiros · a local software factory
   kiros private-practice add "TEXT"
   kiros private-practice update ID REVISION "TEXT"
   kiros private-practice delete ID REVISION
-  kiros add "objective" [pr patch report artifact ...] [--after ID | --integrated ID | --signal ID NAME] ...
+  kiros add "objective" [pr patch report artifact ...] [--id ID] [--source ID] [--after ID | --integrated ID | --signal ID NAME] ...
+  kiros depend ID [--after ID | --integrated ID | --signal ID NAME] ...   Replace prerequisites before admission
   kiros list                    List objectives
   kiros run ID [codex|claude]     Launch the main agent in its checkout
   kiros follow-up ID REVIEW "request"   Route a new turn on a saved review
@@ -35,9 +36,11 @@ const help = `Kiros · a local software factory
   kiros done ID STEP "evidence"  Record its verified outcome
   kiros wait ID [STEP]          Wait until work can proceed
   kiros signal ID NAME "evidence"
-  kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] [--option TEXT] [--owner NAME] [--cause ID --practice TEXT] [--expires DATE]
-  kiros propose ID "practice"
-  kiros context ID "text" [--notify]       Add information for its workers
+  kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] [--option TEXT] [--key KEY] [--owner NAME] [--cause ID --practice TEXT] [--expires DATE]
+  kiros propose ID "practice" [--key KEY] [--evidence TEXT]
+  kiros context ID "text" [--notify] [--priority P] [--key KEY]   Add information for its workers
+  kiros note ID "text" [--kind KIND] [--notify] [--priority P] [--key KEY] [--category C] [--cause ID --practice TEXT]   Record feedback, e.g. --kind friction
+  kiros friction                List friction notes grouped by description
   kiros attach ID NAME PROVIDER ADDRESS
   kiros detach ID NAME
   kiros open ID [NAME]            Connect to a linked Herdr terminal or web UI
@@ -58,6 +61,47 @@ const help = `Kiros · a local software factory
   kiros skill [NAME]             List bundled skills or print a skill file path
   kiros playbook [NAME]          List bundled playbooks or print a playbook file path
   kiros install-skills          Enable the Kiros skills for Codex and Claude Code`;
+
+// Shared by every command that takes `--flag value` pairs.
+function flagParams(
+	rest: string[],
+	names: Record<string, string>,
+	booleans: Record<string, string> = {},
+) {
+	const fields: Record<string, string | boolean> = {};
+	while (rest.length) {
+		const flag = rest.shift() as string;
+		if (Object.hasOwn(booleans, flag)) {
+			fields[booleans[flag]] = true;
+			continue;
+		}
+		if (!Object.hasOwn(names, flag)) throw Error(`Unknown option: ${flag}`);
+		const value = rest.shift();
+		if (!value) throw Error(`Missing value for ${flag}`);
+		fields[names[flag]] = value;
+	}
+	return fields;
+}
+
+// `--after ID`, `--integrated ID` and `--signal ID NAME` become prerequisites.
+function prerequisites(rest: string[]) {
+	const waitsFor = [];
+	while (rest.length) {
+		const flag = rest.shift();
+		const parent = rest.shift();
+		if (flag === "--signal" && parent && rest[0]) {
+			waitsFor.push({ id: parent, when: `signal:${rest.shift()}` });
+			continue;
+		}
+		if ((flag !== "--after" && flag !== "--integrated") || !parent)
+			throw Error("Expected --after ID, --integrated ID or --signal ID NAME.");
+		waitsFor.push({
+			id: parent,
+			when: flag === "--after" ? "ready" : "integrated",
+		});
+	}
+	return waitsFor;
+}
 
 function storageMessage(storage: string) {
 	return storage === "local"
@@ -281,28 +325,23 @@ async function main() {
 			case "add": {
 				const rest = args.slice(1);
 				const deliverables = [];
+				const fields: Record<string, string> = {};
 				while (rest.length && !rest[0].startsWith("--"))
 					deliverables.push(rest.shift());
-				const waitsFor = [];
+				const flags: string[] = [];
 				while (rest.length) {
-					const flag = rest.shift(),
-						parent = rest.shift();
-					if (flag === "--signal" && parent && rest[0]) {
-						waitsFor.push({ id: parent, when: `signal:${rest.shift()}` });
-						continue;
-					}
-					if ((flag !== "--after" && flag !== "--integrated") || !parent)
-						throw Error(
-							"Expected --after ID, --integrated ID or --signal ID NAME.",
-						);
-					waitsFor.push({
-						id: parent,
-						when: flag === "--after" ? "ready" : "integrated",
-					});
+					const flag = rest[0];
+					if (flag === "--id" || flag === "--source") {
+						rest.shift();
+						const value = rest.shift();
+						if (!value) throw Error(`Missing value for ${flag}`);
+						fields[flag.slice(2)] = value;
+					} else flags.push(rest.shift() as string);
 				}
+				const waitsFor = prerequisites(flags);
 				request = {
 					method: "objective.add",
-					params: { intent: id, deliverables, waitsFor },
+					params: { intent: id, deliverables, waitsFor, ...fields },
 				};
 				break;
 			}
@@ -343,22 +382,25 @@ async function main() {
 					rest[0] && !rest[0].startsWith("--") ? rest.shift() : undefined;
 				const blocks: string[] = [],
 					options: string[] = [];
-				const fields: Record<string, string> = {};
-				const names: Record<string, string> = {
-					"--key": "key",
-					"--owner": "owner",
-					"--cause": "cause",
-					"--practice": "practice",
-					"--expires": "expiresAt",
-				};
+				const fields: Record<string, string | boolean> = {};
 				while (rest.length) {
-					const flag = rest.shift() as string,
-						value = rest.shift();
-					if (!value) throw Error(`Missing value for ${flag}`);
-					if (flag === "--blocks") blocks.push(value);
-					else if (flag === "--option") options.push(value);
-					else if (Object.hasOwn(names, flag)) fields[names[flag]] = value;
-					else throw Error(`Unknown decision option: ${flag}`);
+					const flag = rest[0];
+					if (flag === "--blocks" || flag === "--option") {
+						rest.shift();
+						const value = rest.shift();
+						if (!value) throw Error(`Missing value for ${flag}`);
+						(flag === "--blocks" ? blocks : options).push(value);
+					} else
+						Object.assign(
+							fields,
+							flagParams(rest.splice(0, 2), {
+								"--key": "key",
+								"--owner": "owner",
+								"--cause": "cause",
+								"--practice": "practice",
+								"--expires": "expiresAt",
+							}),
+						);
 				}
 				request = {
 					method: "decision.ask",
@@ -379,8 +421,45 @@ async function main() {
 			case "propose":
 				request = {
 					method: "improvement.propose",
-					params: { id, text: args[1] },
+					params: {
+						id,
+						text: args[1],
+						...flagParams(args.slice(2), {
+							"--key": "key",
+							"--evidence": "evidence",
+						}),
+					},
 				};
+				break;
+			case "note":
+				request = {
+					method: "objective.note",
+					params: {
+						id,
+						text: args[1],
+						...flagParams(
+							args.slice(2),
+							{
+								"--kind": "kind",
+								"--priority": "priority",
+								"--key": "key",
+								"--category": "category",
+								"--cause": "cause",
+								"--practice": "practice",
+							},
+							{ "--notify": "notify" },
+						),
+					},
+				};
+				break;
+			case "depend":
+				request = {
+					method: "objective.dependencies",
+					params: { id, waitsFor: prerequisites(args.slice(1)) },
+				};
+				break;
+			case "friction":
+				request = { method: "improvement.list" };
 				break;
 			case "signal":
 				request = {
@@ -391,7 +470,15 @@ async function main() {
 			case "context":
 				request = {
 					method: "objective.context",
-					params: { id, text: args[1], notify: args[2] === "--notify" },
+					params: {
+						id,
+						text: args[1],
+						...flagParams(
+							args.slice(2),
+							{ "--priority": "priority", "--key": "key" },
+							{ "--notify": "notify" },
+						),
+					},
 				};
 				break;
 			case "applied":
@@ -447,7 +534,10 @@ async function main() {
 			case "stop":
 			case "delete":
 				if (args.length !== 1) throw Error(`Usage: kiros ${cmd} ID`);
-				request = { method: `objective.${cmd}`, params: { id } };
+				request = {
+					method: cmd === "stop" ? "objective.stop" : "objective.delete",
+					params: { id },
+				};
 				break;
 			case "complete":
 				if (args.length !== 2) throw Error("Usage: kiros complete ID REVIEW");
@@ -616,7 +706,23 @@ async function main() {
 			if (f.dispatch !== "sent") process.exitCode = 1;
 		} else if (cmd === "api" || cmd === "private-practice")
 			console.log(JSON.stringify(result));
-		else if (cmd === "run" || cmd === "handoff") {
+		else if (cmd === "friction") {
+			const rows = result as {
+				text: string;
+				occurrences: number;
+				objectives: string;
+			}[];
+			console.log(
+				rows
+					.map((r) => `${r.occurrences}×  ${r.text}  (${r.objectives})`)
+					.join("\n") || "No friction recorded.",
+			);
+		} else if (cmd === "depend") {
+			const gate = result as { open: boolean; reasons: string[] };
+			console.log(
+				gate.open ? "Ready to proceed." : `Waiting: ${gate.reasons.join("; ")}`,
+			);
+		} else if (cmd === "run" || cmd === "handoff") {
 			const session = result as { runtime: string; address: string };
 			console.log(`${session.runtime} · ${session.address}
 Connect with kiros open ${id}`);
