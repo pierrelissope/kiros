@@ -38,6 +38,12 @@ Request a PR with `kiros add PROMPT pr` or ask the agent to open one in the prom
 
 Acceptance records the human review decision. Publishing a PR and merging its commit are separate actions. An accepted result satisfies a verified-result prerequisite. An integrated prerequisite also needs the verified commit in the dependent objective’s starting Git history. [Coordinate objectives](coordination.md)
 
+## Route PRs by risk
+
+Run `kiros risk-policy show` to read the current policy. Save its JSON to a file, then run `kiros risk-policy set PREVIOUS.json POLICY.json` with the previous and proposed policy. A policy with `"mergeBelow": 2` makes only level 1 eligible. Read the level and reasons with `kiros review ID` or in the saved Web review.
+
+After following the CI, the agent can run `kiros merge ID PR METHOD` with the GitHub PR number and a method of `merge`, `squash`, or `rebase`. The command exits unsuccessfully with a JSON reason when it reports `blocked` or `human-review`. [PR risk and merge API](api.md#results-and-retries)
+
 ## Manage private practices
 
 Private practices apply to future objectives in this clone. You can also manage them in **Settings → Private practices** in the web client.

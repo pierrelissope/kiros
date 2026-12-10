@@ -195,6 +195,17 @@ export function downloadPatch(objective, review) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function reviewRisk({ risk, base, number }) {
+	if (!risk) return "";
+	const { level, reasons, disposition, policy } = risk;
+	return `<section class="review-risk" aria-labelledby="review-risk-${number}">
+		<h3 id="review-risk-${number}">Pull request risk · ${level === null ? "Unclassified" : `Level ${esc(level)} of 5`}</h3>
+		<p>${disposition === "auto-merge-eligible" ? "Qualifies under the risk policy." : "Human review required."}</p>
+		<ul>${reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>
+		<p class="fine">${policy.mergeBelow === null ? "Automatic merge is disabled." : `The policy allows levels below ${esc(policy.mergeBelow)}.`} This assessment compares the saved commit with base <code>${esc(base.slice(0, 9))}</code>. GitHub checks and branch rules apply separately.</p>
+	</section>`;
+}
+
 function savedReview(objective, review) {
 	if (!review) return "";
 	const latest = objective.results.at(-1)?.number;
@@ -237,6 +248,7 @@ function savedReview(objective, review) {
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
+		${reviewRisk(review)}
 		<div class="review-text" id="review-body-${review.number}">${review.reviewHtml ?? esc(review.review)}</div>${artifacts.join("")}
 		${checkResults(review)}${patchView(review)}${url}${next}
 	</section>`;

@@ -10,6 +10,8 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | --- | --- | --- |
 | `project.inspect` | — | Pratiques existantes ou suggérées et mode de stockage (`git` ou `local`) |
 | `project.configure` | practices, [previous], [storage] | Choisis `git` ou `local`. Omettre `storage` conserve le mode actuel. Enregistre les pratiques et initialise l’index manquant. Renvoie son chemin dans `memory`. Pour une mise à jour, fournis les pratiques lues précédemment. |
+| `project.riskPolicy` | — | Lit la politique de risque des PR du clone |
+| `project.setRiskPolicy` | previous, policy | Remplace la politique si elle correspond à `previous` |
 | `project.privatePractice.list` | — | Liste les règles privées sous forme d’objets `{id, text, revision}` |
 | `project.privatePractice.add` | text | Ajoute une règle privée ou renvoie la règle qui a déjà le même texte |
 | `project.privatePractice.update` | id, revision, text | Remplace le texte et renvoie la règle modifiée |
@@ -24,6 +26,7 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `objective.complete` | id, review | Accepte la dernière revue vérifiée et renvoie l’objectif avec `status` et `phase` à `done` |
 | `result.get` | id, [number] | Revue, commits, patch et sorties des vérifications |
 | `result.publish` | id | Ouvre ou met à jour la draft PR |
+| `result.merge` | id, number, method | Tente de fusionner une PR après vérification du risque et des conditions GitHub |
 | `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Ajoute une observation. Utilise `friction` pour une difficulté récurrente. |
 | `improvement.list` | — | Regroupe les difficultés par description. Relie un objectif de suivi avec `source`. |
 
@@ -36,6 +39,16 @@ Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résulta
 La publication exige des vérifications réussies, une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Après une modification, termine à nouveau l’objectif pour vérifier le nouveau commit. [Construire un client](build.md)
 
 Pour une nouvelle PR, Kiros prend le premier titre utilisable parmi les titres des livrables PR, le titre enregistré dans le plan de l’objectif, puis le sujet du commit vérifié. Rédige un titre descriptif sur une ligne, avec 72 caractères au maximum, selon les conventions du dépôt. Kiros exclut le texte de la demande et sa première ligne. Si aucun titre ne convient, la publication échoue avant le push. Enregistre une nouvelle revue avec un titre de livrable PR valide, puis relance la publication. Une PR existante conserve son titre quand Kiros met à jour son commit et sa description.
+
+## Risque et fusion des PR
+
+Pour un livrable PR, `result.get` renvoie `risk` avec `level`, `reasons`, `disposition` et la politique en vigueur dans `policy`. Le classement utilise la base et le commit de la revue. Un niveau nul indique que le diff n’a pas pu être classé. La disposition vaut `human-review` ou `auto-merge-eligible`. L’admissibilité par le risque est une condition distincte des contrôles GitHub.
+
+La politique s’applique au clone. Sa valeur par défaut est `{"mergeBelow":null,"lowRiskPaths":[]}`. Un seuil entier de 2 à 5 rend admissibles les niveaux strictement inférieurs. `lowRiskPaths` contient les chemins exacts, relatifs au dépôt, des fichiers `.md` et `.txt` admissibles au niveau 1. Kiros conserve le niveau le plus élevé parmi les fichiers modifiés.
+
+L’agent suit la CI puis appelle `result.merge` avec le numéro de PR et une méthode parmi `merge`, `squash` et `rebase`. La PR peut avoir été ouverte séparément ou avec `result.publish`. Elle doit appartenir au dépôt du projet et correspondre au commit vérifié et à la branche cible. La dernière revue doit contenir des vérifications Kiros réussies. Kiros réévalue le diff face à la cible GitHub et exige que son commit figure dans l’historique du candidat. GitHub doit indiquer que la PR est prête, qu’au moins un check passe et que la revue requise est satisfaite. Le compte de fusion doit être soumis aux protections du dépôt. Kiros demande une fusion immédiate sur le SHA vérifié. Les files de fusion et les états ambigus nécessitent un traitement manuel. Kiros relit la cible avant la fusion. L’API GitHub verrouille atomiquement le SHA de la tête seul. Une règle de branche à jour protège contre une avancée de la cible pendant l’appel final.
+
+`result.merge` renvoie `status` avec la valeur `merged`, `blocked` ou `human-review`. Le résultat contient aussi l’évaluation du risque et un motif quand ils sont disponibles. Modifie la politique depuis un checkout de confiance. Elle est visible dans les paramètres Web.
 
 ## Règles privées
 

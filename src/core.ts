@@ -41,6 +41,8 @@ import {
 	retireOwners,
 } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
+import { assessRisk, defaultRiskPolicy, validateRiskPolicy } from "./pr-risk";
+import { mergeVerifiedPullRequest } from "./pr-risk-merge";
 import {
 	addPrivatePractice,
 	deletePrivatePractice,
@@ -97,6 +99,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS results(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS follow_ups(review INTEGER PRIMARY KEY REFERENCES results(number),objective TEXT NOT NULL REFERENCES objectives(id),text TEXT NOT NULL,previousPlaybook TEXT,playbook TEXT,dispatch TEXT NOT NULL DEFAULT 'pending',answer INTEGER REFERENCES results(number));
       CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS pr_risk_policy(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
       CREATE TABLE IF NOT EXISTS plans(objective TEXT PRIMARY KEY REFERENCES objectives(id), data TEXT NOT NULL);
@@ -574,6 +577,14 @@ export class Kiros {
 			)
 			.get(id);
 	}
+	private riskPolicy() {
+		const saved = this.db
+			.query<{ data: string }, []>("SELECT data FROM pr_risk_policy WHERE id=1")
+			.get();
+		return validateRiskPolicy(
+			saved ? JSON.parse(saved.data) : defaultRiskPolicy,
+		);
+	}
 	call({ method, params: p = {} }: Request): unknown {
 		switch (method) {
 			case "project.inspect":
@@ -581,6 +592,25 @@ export class Kiros {
 					...settings(this.root),
 					privateGuidance: privateInstructions(this.db),
 				};
+			case "project.riskPolicy":
+				return this.riskPolicy();
+			case "project.setRiskPolicy":
+				return this.db
+					.transaction(() => {
+						const previous = validateRiskPolicy(p.previous);
+						const policy = validateRiskPolicy(p.policy);
+						if (JSON.stringify(this.riskPolicy()) !== JSON.stringify(previous))
+							throw Error(
+								"PR risk policy changed. Read the current policy first.",
+							);
+						this.db
+							.query(
+								"INSERT INTO pr_risk_policy VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+							)
+							.run(JSON.stringify(policy));
+						return policy;
+					})
+					.immediate();
 			case "project.privatePractice.list":
 				return listPrivatePractices(this.db);
 			case "project.privatePractice.add":
@@ -834,10 +864,19 @@ export class Kiros {
 					row.workspace && existsSync(row.workspace)
 						? git(row.workspace, "rev-parse", "HEAD").trim()
 						: null;
+				const deliverables = data.deliverables ?? resultItems([row.delivery]);
 				return {
 					number: saved.number,
 					...data,
-					deliverables: data.deliverables ?? resultItems([row.delivery]),
+					deliverables,
+					...(deliverables.some((item) => item.kind === "pr") && {
+						risk: assessRisk(
+							this.root,
+							data.base,
+							data.head,
+							this.riskPolicy(),
+						),
+					}),
 					current,
 					stale: current === null ? null : current !== data.head,
 				};
@@ -885,6 +924,43 @@ export class Kiros {
 					.run(row.id, url, row.id, url);
 				return { url, head: result.head };
 			}
+			case "result.merge":
+				return this.db
+					.transaction(() => {
+						const row = this.objective(p.id);
+						const followUp = currentFollowUp(this.db, row.id);
+						if (followUp && !followUp.answer)
+							throw Error("Finish the follow-up before merging.");
+						this.checkDelivery(row);
+						if (
+							typeof p.number !== "number" ||
+							!Number.isSafeInteger(p.number) ||
+							p.number < 1
+						)
+							throw Error("Expected a positive GitHub pull request number.");
+						if (
+							p.method !== "merge" &&
+							p.method !== "squash" &&
+							p.method !== "rebase"
+						)
+							throw Error(
+								"Choose a GitHub merge method: merge, squash, or rebase.",
+							);
+						const result = this.call({
+							method: "result.get",
+							params: { id: row.id },
+						}) as Review;
+						if (!result.risk) throw Error("This review has no PR deliverable.");
+						return mergeVerifiedPullRequest(
+							this.root,
+							result,
+							row.branch ?? "",
+							result.risk.policy,
+							p.number,
+							p.method,
+						);
+					})
+					.immediate();
 			case "worker.attach":
 			case "worker.detach":
 				return this.db

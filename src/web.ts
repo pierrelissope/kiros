@@ -184,6 +184,7 @@ export function serveWeb(core: Kiros, port = 0) {
 								guides: listGuides(core.root),
 								privateGuidance: privatePractices.map(({ text }) => text),
 								privatePractices,
+								riskPolicy: core.call({ method: "project.riskPolicy" }),
 							},
 							{ headers },
 						);

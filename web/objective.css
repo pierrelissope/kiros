@@ -111,9 +111,23 @@
 .saved-review summary svg {
 	vertical-align: middle;
 }
+.review-risk,
 .review-checks,
 .review-follow {
 	margin: 12px 0 8px;
+}
+.review-risk h3 {
+	font-size: inherit;
+}
+.review-risk p,
+.review-risk ul {
+	margin-block: 4px;
+}
+.review-risk ul {
+	padding-inline-start: 20px;
+}
+.review-risk li {
+	overflow-wrap: anywhere;
 }
 .review-checks {
 	border-block: 1px solid var(--edge);

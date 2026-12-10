@@ -300,6 +300,15 @@ test("the project web client edits rules and Markdown within project memory", as
 			guides: ["README.md"],
 			privateGuidance: [],
 			privatePractices: [],
+			riskPolicy: { mergeBelow: null, lowRiskPaths: [] },
+		});
+		const riskPolicy = { mergeBelow: 2, lowRiskPaths: ["docs/release.md"] };
+		core.call({
+			method: "project.setRiskPolicy",
+			params: {
+				previous: { mergeBelow: null, lowRiskPaths: [] },
+				policy: riskPolicy,
+			},
 		});
 		const id = "practices";
 		core.call({
@@ -327,6 +336,7 @@ test("the project web client edits rules and Markdown within project memory", as
 			privatePractices: [
 				{ id: expect.any(Number), text: privatePractice, revision: 1 },
 			],
+			riskPolicy,
 		});
 		const revised = "Use Conventional Commits.";
 		await api("web.saveProjectInstructions", {

@@ -1,4 +1,5 @@
 import type { Deliverable } from "./deliverables";
+import type { RiskAssessment } from "./pr-risk";
 import type { snapshot } from "./workspace";
 
 export type Review = ReturnType<typeof snapshot> & {
@@ -8,6 +9,7 @@ export type Review = ReturnType<typeof snapshot> & {
 	stale: boolean | null;
 	number: number;
 	followUpOf?: number;
+	risk?: RiskAssessment;
 };
 export function markdown(result: Review) {
 	const tests = result.checks.map(

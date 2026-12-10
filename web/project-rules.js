@@ -1,5 +1,19 @@
 import { esc } from "./ui.js";
 
+function riskPolicyView({ mergeBelow, lowRiskPaths }) {
+	return `<section class="project-rules" aria-labelledby="pr-risk-policy-heading">
+		<h2 id="pr-risk-policy-heading">Pull request risk policy</h2>
+		<p>${mergeBelow === null ? "Automatic merge is disabled." : `Risk levels below ${esc(mergeBelow)} qualify for automatic merge, subject to GitHub checks.`}</p>
+		<p>Stored in this clone.</p>
+		${
+			lowRiskPaths.length
+				? `<h3>Paths eligible for level 1</h3>
+					<ul class="project-guides">${lowRiskPaths.map((path) => `<li><code>${esc(path)}</code></li>`).join("")}</ul>`
+				: "<p>No paths are eligible for level 1.</p>"
+		}
+	</section>`;
+}
+
 export function projectRulesView(rules) {
 	let content = '<p role="status">Loading project rules…</p>';
 	let privatePractices = "";
@@ -41,7 +55,7 @@ export function projectRulesView(rules) {
 	}
 	return `<section class="project-rules" aria-labelledby="project-rules-heading">
 		<h2 id="project-rules-heading">Project rules</h2>${content}
-	</section>${privatePractices}`;
+	</section>${rules?.riskPolicy ? riskPolicyView(rules.riskPolicy) : ""}${privatePractices}`;
 }
 
 function privatePracticeAction(action, id, { api, form, rules }) {
