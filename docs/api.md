@@ -36,9 +36,11 @@ Pass an optional `html` string alongside the Markdown `body` in `objective.finis
 
 For a PR planned through Kiros, keep the hidden `data-kiros-review-pr` paragraphs in the template included with `kiros skill kiros-feature-review`. The browser server fills both links using that version’s published PR URL.
 
-Creating, launching, and finishing an objective with a `pr` deliverable keep the work local. When the operator requests a PR, either in `deliverables` at creation or explicitly in the objective text, the agent calls `result.publish` after `objective.finish` saves a passing review. The request supplies approval for that call. A passing review with an agent-proposed PR still needs the operator’s authorization for publication. The same applies to a PR merely mentioned in the request.
+The owner plans a PR by default for repository changes to integrate. Explicit alternate delivery instructions, such as import only, take precedence. A default PR appears in the plan's `deliverables`. The `requestedDeliverables` field records explicit requests.
 
-Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
+Creating, launching, and finishing an objective keep the work local. The owner calls `result.publish` separately to open or update the draft PR from a saved review. Publishing requires a current review with a `pr` deliverable, a non-empty patch and passing checks. It also requires a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. Merging follows the repository's merge policy.
+
+Delivery is `patch`, `report`, `artifact` or `pr`. To export patch bytes directly, run `kiros patch ID > change.patch`.
 
 ## Private practices
 

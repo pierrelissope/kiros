@@ -2,7 +2,7 @@
 
 Invoked at the end of every other playbook.
 
-For a Kiros objective, follow the Kiros skill's delivery instructions. Save the review with `objective.finish`. After the checks pass, call `result.publish` if the operator requested a PR as a deliverable or explicitly in prose, or otherwise authorized publication. A PR request from the operator is sufficient. Keep agent-suggested PRs and casual mentions local unless the operator authorizes publication. End this playbook here for Kiros objectives.
+For a Kiros objective, follow the Kiros skill's PR delivery instructions and end this playbook here.
 
 For other work, check the delivery instructions for the artifact and run `git remote -v` in its repository before using a forge tool.
 

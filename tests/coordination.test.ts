@@ -1296,7 +1296,7 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		expect(terminals()[0].messages[0]).toStartWith("/poteto-mode ");
 		expect(terminals()[0].messages[0]).toContain(follow.text);
 		expect(terminals()[0].messages[0]).toContain(
-			"For an authorized PR, call result.publish after objective.finish saves a passing review, without asking again.",
+			"Plan a PR by default for repository changes to integrate.",
 		);
 		expect(api("objective.get", { id })).toMatchObject({
 			phase: "routing",
