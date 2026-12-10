@@ -113,6 +113,73 @@ try {
 	assert.ok(await review.evaluate((el) => el.matches(":focus")));
 	assert.equal(await review.evaluate((el) => el.scrollTop), offset);
 
+	const note = "A long execution note.\n".repeat(90).trimEnd();
+	call("objective.context", { text: note });
+	await page.getByText(note, { exact: true }).waitFor();
+	const frame = page.locator("#view");
+	const header = page.locator(".work > header");
+	const rail = page.locator("#rail");
+	const title = page.getByRole("heading", { name: "Review release notes" });
+	for (const { width, height, keepsTitle } of [
+		{ width: 1280, height: 720, keepsTitle: true },
+		{ width: 390, height: 700, keepsTitle: true },
+		{ width: 390, height: 320, keepsTitle: false },
+	]) {
+		await page.setViewportSize({ width, height });
+		await page.goto(new URL("#objective/release", address).href);
+		await title.waitFor();
+		await frame.focus();
+		const paneSelector = keepsTitle ? "#objective-body" : "#view";
+		const pane = page.locator(paneSelector);
+		const frameBox = await frame.boundingBox();
+		assert.ok(frameBox);
+		assert.ok(
+			frameBox.y + frameBox.height <= height,
+			`Detail frame bottom ${frameBox.y + frameBox.height} exceeds the ${height}px viewport`,
+		);
+		const paneBox = await pane.boundingBox();
+		assert.ok(paneBox);
+		const chrome = [header, frame, ...(width > 780 ? [rail] : [])];
+		if (keepsTitle) chrome.push(title);
+		const bounds = () => Promise.all(chrome.map((part) => part.boundingBox()));
+		const before = await bounds();
+
+		await page.mouse.move(paneBox.x + 8, paneBox.y + 8);
+		await page.mouse.wheel(0, 240);
+		await page.waitForFunction(
+			(selector) => document.querySelector(selector)?.scrollTop,
+			paneSelector,
+		);
+		const wheelOffset = await pane.evaluate((el) => el.scrollTop);
+		await press("Control+d");
+		const downOffset = await pane.evaluate((el) => el.scrollTop);
+		assert.ok(downOffset > wheelOffset);
+		await press("Control+u");
+		assert.ok((await pane.evaluate((el) => el.scrollTop)) < downOffset);
+		assert.deepEqual(await bounds(), before);
+		await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+		await page.mouse.wheel(0, 3000);
+		await page.evaluate(
+			() =>
+				new Promise((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(resolve)),
+				),
+		);
+		assert.equal(await page.evaluate(() => window.scrollY), 0);
+		assert.deepEqual(await bounds(), before);
+		console.log(
+			`Detail ${width}×${height}: frame stays within the viewport after wheel and keyboard scrolling.`,
+		);
+	}
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await page.goto(new URL("#objective/release", address).href);
+	await title.waitFor();
+	const body = page.locator("#objective-body");
+	await body.evaluate((el) => el.scrollTo(0, 250));
+	call("objective.context", { text: "Refresh while the detail is scrolled." });
+	await page.getByText("Refresh while the detail is scrolled.").waitFor();
+	assert.equal(await body.evaluate((el) => el.scrollTop), 250);
+
 	await press("n");
 	const input = page.getByRole("textbox", { name: "Desired outcome" });
 	await input.waitFor();
