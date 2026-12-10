@@ -12,6 +12,10 @@ Run Kiros in the project repository, or use `kiros -C PATH COMMAND` from another
 | You accept the version you inspected | `kiros complete ID REVIEW` | The objective moves to `done`. `kiros show ID` lists the accepted review in its notes. The report and patch remain available. |
 | You want the agent to change something | `kiros follow-up ID REVIEW "Cover the empty file case"` | A request on the latest review reopens the objective, including after acceptance. The agent selects its workflow and the next delivery records which review it answers. |
 
+To save a self-contained HTML page alongside the Markdown review, run `kiros finish ID review.md --html review.html`. If the selected review has HTML, `kiros review ID` prints its path. Open that path on the local address printed by `kiros web`.
+
+The review panel displays the HTML and keeps the Markdown available. Use **Open full page** to read the page in its own tab, **Copy link** to copy the local URL, or **Download HTML** to save one file for offline reading. A copied URL points to one review version and requires the same local server address. Use a fixed port if you want to reuse the link after restarting the server.
+
 **In the browser**, open the objective in **In review**, read the latest passing review and choose **Mark as done** in the objective header. Confirm the review number. The objective moves to **Done** in the sidebar. **Request follow-up** is next to the saved review. [Open the factory](get-started.md#open-the-factory)
 
 If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer version if someone delivered another review. Resolve open decisions and finish outstanding steps. If checks failed or the verified checkout moved, fix the issue and save a fresh review with `kiros finish`. Repeating a successful acceptance of the same review leaves one acceptance note.
@@ -79,3 +83,5 @@ Every command below calls the same method as `kiros api`. The [API reference](ap
 | `kiros api` / `kiros serve` | Read one JSON request from stdin, or serve the project API on a local Unix socket for a separate client. |
 
 Run the update from the same installation that started the web server. A successful upgrade drains active requests, then serves the new build on the same address. An open tab refreshes after its dialog closes, so a draft survives the upgrade. If the server was started with a version predating live updates, restart `kiros web` once after upgrading. For a development checkout, update the source with Git and restart your development build. [API reference](api.md) · [Build a client](build.md)
+
+Dernière vérification: 2026-12-09

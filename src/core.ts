@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-	type Deliverable,
 	inputDeliverables,
 	type Kind,
 	requestedKinds,
@@ -73,11 +72,7 @@ type Objective = {
 	practices: string | null;
 	source: string | null;
 };
-type Result = ReturnType<typeof snapshot> & {
-	review: string;
-	deliverables: Deliverable[];
-	url?: string;
-};
+type Result = Omit<Review, "number" | "stale">;
 export type Request = { method: string; params?: Record<string, unknown> };
 
 export class Kiros {
@@ -410,6 +405,7 @@ export class Kiros {
 		body: unknown,
 		items: unknown,
 		extra: unknown = [],
+		html?: unknown,
 	) {
 		const row = this.openObjective(id);
 		if (!row.workspace || !row.base || !row.practices)
@@ -417,6 +413,8 @@ export class Kiros {
 		this.checkDelivery(row);
 		const followUp = currentFollowUp(this.db, row.id);
 		const review = required(body, "review or report Markdown");
+		if (html !== undefined && (typeof html !== "string" || !html.trim()))
+			throw Error("HTML review must be a non-empty string.");
 		const expected = () => {
 			const plan = readPlan(this.db, row.id);
 			return (
@@ -448,6 +446,7 @@ export class Kiros {
 				localConfig(this.state, row.id),
 			),
 			review,
+			...(html !== undefined && { html }),
 			...(followUp && { followUpOf: followUp.review }),
 			deliverables,
 		};
@@ -799,7 +798,13 @@ export class Kiros {
 			case "objective.complete":
 				return this.complete(p.id, reviewNumber(p.review));
 			case "objective.finish":
-				return this.finish(p.id, p.body, inputDeliverables(p), p.checks);
+				return this.finish(
+					p.id,
+					p.body,
+					inputDeliverables(p),
+					p.checks,
+					p.html,
+				);
 			case "objective.run":
 			case "objective.handoff": {
 				const row = this.openObjective(p.id);

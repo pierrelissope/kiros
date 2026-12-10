@@ -1,4 +1,52 @@
-import type { Review } from "./review";
+import type { Kiros } from "./core";
+import { type Review, reviewPath } from "./review";
+
+const reviewPolicy =
+	"default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox";
+
+export function serveReview(core: Kiros, url: URL, headers: HeadersInit) {
+	const id = url.searchParams.get("objective");
+	const number = Number(url.searchParams.get("number"));
+	if (!id || !Number.isSafeInteger(number) || number < 1) return null;
+
+	let review: Review;
+	try {
+		review = core.call({
+			method: "result.get",
+			params: { id, number },
+		}) as Review;
+	} catch {
+		return null;
+	}
+	if (!review.html) return null;
+
+	const responseHeaders = new Headers(headers);
+	responseHeaders.set("Content-Type", "text/html; charset=utf-8");
+	responseHeaders.set("Content-Security-Policy", reviewPolicy);
+	responseHeaders.set("X-DNS-Prefetch-Control", "off");
+	if (url.searchParams.get("download") === "1")
+		responseHeaders.set(
+			"Content-Disposition",
+			`attachment; filename="kiros-review-${number}.html"`,
+		);
+	const response = new Response(review.html, { headers: responseHeaders });
+	const pr = review.url && URL.parse(review.url);
+	if (!pr || !["http:", "https:"].includes(pr.protocol)) return response;
+	return new HTMLRewriter()
+		.on("[data-kiros-review-pr]", {
+			element(slot) {
+				slot.removeAttribute("hidden");
+			},
+		})
+		.on("[data-kiros-review-pr] a", {
+			element(link) {
+				link.setAttribute("href", pr.href);
+				link.setAttribute("target", "_blank");
+				link.setAttribute("rel", "noopener noreferrer");
+			},
+		})
+		.transform(response);
+}
 
 const tag = (name: string) => (children: string) =>
 	`<${name}>${children}</${name}>`;
@@ -46,9 +94,10 @@ function reviewMarkdown(source: string) {
 	});
 }
 
-export function renderWebReview(review: Review) {
+export function renderWebReview(id: string, { html, ...review }: Review) {
 	return {
 		...review,
+		...(html && { htmlPath: reviewPath(id, review.number) }),
 		reviewHtml: reviewMarkdown(review.review),
 		deliverables: review.deliverables.map((item) => ({
 			...item,

@@ -23,7 +23,7 @@ For a custom backend, run `kiros serve`. Have your backend send the same JSON vi
 | `objective.start` | id | Get a separate checkout and its practices |
 | `objective.stop` | id | End work and return the stopped objective. Its plan, checkout, and saved reviews remain accessible. |
 | `objective.delete` | id | Remove a queued, stopped, or done objective from Kiros. Return `{id, status: "deleted"}`. |
-| `objective.finish` | id, body, [deliverables], [checks] | Check the committed work and save the Markdown review or report |
+| `objective.finish` | id, body, [html], [deliverables], [checks] | Check the committed work and save the Markdown review with optional HTML |
 | `objective.complete` | id, review | Accept the latest verified review and return the objective with status and phase `done` |
 | `result.get` | id, [number] | Read a saved result, check output and patch |
 | `result.publish` | id | Open or update the draft PR for the verified commit |
@@ -31,6 +31,10 @@ For a custom backend, run `kiros serve`. Have your backend send the same JSON vi
 | `improvement.list` | — | Group friction by description. Link follow-up work with `source`. |
 
 At creation, `deliverables` lists required kinds, such as `["pr","report"]`. Omit it to leave the choice open. During framing, use `requestedDeliverables` in `objective.plan` to record kinds explicitly requested in the objective text. The plan can propose and revise the list while retaining required kinds. At finish, `body` is the shared review. Each deliverable may be a kind or an object with `kind` and optional `title` and Markdown `body`. Content is saved with that result version. If you omit the list, the review supplies the content for the planned kinds.
+
+Pass an optional `html` string alongside the Markdown `body` in `objective.finish`. Supply the full document with inline CSS and evidence embedded as `data:` URLs. Kiros stores it with that review version and returns it as `html` in the core `result.get` response. Reviews saved without HTML keep their Markdown view.
+
+For a PR planned through Kiros, keep the hidden `data-kiros-review-pr` paragraphs in the template included with `kiros skill kiros-feature-review`. The browser server fills both links using that version’s published PR URL.
 
 Creating, launching, and finishing an objective with a `pr` deliverable keep the work local. When the operator requests a PR, either in `deliverables` at creation or explicitly in the objective text, the agent calls `result.publish` after `objective.finish` saves a passing review. The request supplies approval for that call. A passing review with an agent-proposed PR still needs the operator’s authorization for publication. The same applies to a PR merely mentioned in the request.
 
@@ -124,7 +128,9 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
-`web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists. Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` to the stored review fields.
+`web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists.
+
+Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` for rendered Markdown. For a saved HTML document, it returns `htmlPath` in place of the raw `html` string. `GET /review?objective=ID&number=REVIEW` serves the document for that version. Add `&download=1` to request it as an HTML attachment. The browser server sandboxes the document and blocks scripts and network resource loads.
 
 `web.projectRules` returns `instructions`, `storage`, `guides` and `privateGuidance` for the settings screen. `web.saveProjectInstructions` saves the instructions through `project.configure` and fails when `previous` no longer matches the stored text. `web.readProjectGuide` and `web.saveProjectGuide` read and write one Markdown guide under `.kiros/`, and `revision` rejects a save over a newer edit. Each save returns `{saved: true}`.
 
