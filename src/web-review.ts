@@ -34,7 +34,9 @@ export function serveReview(core: Kiros, url: URL, headers: HeadersInit) {
 	if (!pr || !["http:", "https:"].includes(pr.protocol)) return response;
 	return new HTMLRewriter()
 		.on("[data-kiros-review-pr]", {
-			element: (slot) => slot.removeAttribute("hidden"),
+			element(slot) {
+				slot.removeAttribute("hidden");
+			},
 		})
 		.on("[data-kiros-review-pr] a", {
 			element(link) {
