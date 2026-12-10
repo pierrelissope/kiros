@@ -1,15 +1,29 @@
 import { esc } from "./ui.js";
 
-function riskPolicyView({ mergeBelow, lowRiskPaths }) {
+function riskPolicyView({
+	mergeBelow,
+	lowRiskPaths,
+	mode,
+	disabledLevels,
+	humanReviewPaths,
+}) {
 	return `<section class="project-rules" aria-labelledby="pr-risk-policy-heading">
 		<h2 id="pr-risk-policy-heading">Pull request risk policy</h2>
+		<p>${mode === "automatic" ? "Automatic merge mode" : "Observation mode. Kiros records decisions without merging."}</p>
 		<p>${mergeBelow === null ? "Automatic merge is disabled." : `Risk levels below ${esc(mergeBelow)} qualify for automatic merge, subject to GitHub checks.`}</p>
+		${disabledLevels.length ? `<p>Levels always sent to review: ${esc(disabledLevels.join(", "))}.</p>` : ""}
 		<p>Stored in this clone.</p>
 		${
 			lowRiskPaths.length
 				? `<h3>Paths eligible for level 1</h3>
 					<ul class="project-guides">${lowRiskPaths.map((path) => `<li><code>${esc(path)}</code></li>`).join("")}</ul>`
 				: "<p>No paths are eligible for level 1.</p>"
+		}
+		${
+			humanReviewPaths.length
+				? `<h3>Project paths that require human review</h3>
+			<ul class="project-guides">${humanReviewPaths.map((path) => `<li><code>${esc(path)}</code></li>`).join("")}</ul>`
+				: ""
 		}
 	</section>`;
 }

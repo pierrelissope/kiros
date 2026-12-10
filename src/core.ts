@@ -42,6 +42,7 @@ import {
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
 import { assessRisk, defaultRiskPolicy, validateRiskPolicy } from "./pr-risk";
 import { mergeVerifiedPullRequest } from "./pr-risk-merge";
+import { validateMergeProof } from "./pr-risk-proof";
 import {
 	addPrivatePractice,
 	deletePrivatePractice,
@@ -95,6 +96,9 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS follow_ups(review INTEGER PRIMARY KEY REFERENCES results(number),objective TEXT NOT NULL REFERENCES objectives(id),text TEXT NOT NULL,previousPlaybook TEXT,playbook TEXT,dispatch TEXT NOT NULL DEFAULT 'pending',answer INTEGER REFERENCES results(number));
       CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pr_risk_policy(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS pr_merge_attempts(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), review INTEGER NOT NULL REFERENCES results(number), pr INTEGER NOT NULL, head TEXT NOT NULL, data TEXT NOT NULL, attemptedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+      CREATE INDEX IF NOT EXISTS pr_merge_attempts_objective ON pr_merge_attempts(objective,number);
+      CREATE TABLE IF NOT EXISTS pr_merge_outcomes(attempt INTEGER NOT NULL REFERENCES pr_merge_attempts(number), outcome TEXT NOT NULL, evidence TEXT NOT NULL, recordedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(attempt,outcome,evidence));
       CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
       CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
       CREATE TABLE IF NOT EXISTS plans(objective TEXT PRIMARY KEY REFERENCES objectives(id), data TEXT NOT NULL);
@@ -409,6 +413,7 @@ export class Kiros {
 		items: unknown,
 		extra: unknown = [],
 		html?: unknown,
+		proof?: unknown,
 	) {
 		const row = this.openObjective(id);
 		if (!row.workspace || !row.base || !row.practices)
@@ -418,6 +423,8 @@ export class Kiros {
 		const review = required(body, "review or report Markdown");
 		if (html !== undefined && (typeof html !== "string" || !html.trim()))
 			throw Error("HTML review must be a non-empty string.");
+		const mergeProof =
+			proof === undefined ? undefined : validateMergeProof(proof);
 		const expected = () => {
 			const plan = readPlan(this.db, row.id);
 			return (
@@ -450,6 +457,7 @@ export class Kiros {
 			),
 			review,
 			...(html !== undefined && { html }),
+			...(mergeProof && { mergeProof }),
 			...(followUp && { followUpOf: followUp.review }),
 			deliverables,
 		};
@@ -834,6 +842,7 @@ export class Kiros {
 					inputDeliverables(p),
 					p.checks,
 					p.html,
+					p.mergeProof,
 				);
 			case "objective.run":
 			case "objective.handoff": {
@@ -929,43 +938,130 @@ export class Kiros {
 					.run(row.id, url, row.id, url);
 				return { url, head: result.head };
 			}
-			case "result.merge":
+			case "result.merge": {
+				const row = this.objective(p.id);
+				const { number, method } = p;
+				if (
+					typeof number !== "number" ||
+					!Number.isSafeInteger(number) ||
+					number < 1
+				)
+					throw Error("Expected a positive GitHub pull request number.");
+				if (method !== "merge" && method !== "squash" && method !== "rebase")
+					throw Error(
+						"Choose a GitHub merge method: merge, squash, or rebase.",
+					);
+				const preview = this.call({
+					method: "result.get",
+					params: { id: row.id },
+				}) as Review;
+				if (!preview.risk) throw Error("This review has no PR deliverable.");
+				const policy = preview.risk.policy;
+				const { lastInsertRowid: attempt } = this.db
+					.query(
+						"INSERT INTO pr_merge_attempts(objective,review,pr,head,data) VALUES(?,?,?,?,?)",
+					)
+					.run(
+						row.id,
+						preview.number,
+						number,
+						preview.head,
+						JSON.stringify({
+							policy,
+							method,
+							status: "interrupted",
+						}),
+					);
 				return this.db
 					.transaction(() => {
-						const row = this.objective(p.id);
-						const followUp = currentFollowUp(this.db, row.id);
-						if (followUp && !followUp.answer)
-							throw Error("Finish the follow-up before merging.");
-						this.checkDelivery(row);
-						if (
-							typeof p.number !== "number" ||
-							!Number.isSafeInteger(p.number) ||
-							p.number < 1
-						)
-							throw Error("Expected a positive GitHub pull request number.");
-						if (
-							p.method !== "merge" &&
-							p.method !== "squash" &&
-							p.method !== "rebase"
-						)
-							throw Error(
-								"Choose a GitHub merge method: merge, squash, or rebase.",
-							);
-						const result = this.call({
-							method: "result.get",
-							params: { id: row.id },
-						}) as Review;
-						if (!result.risk) throw Error("This review has no PR deliverable.");
-						return mergeVerifiedPullRequest(
-							this.root,
-							result,
-							row.branch ?? "",
-							result.risk.policy,
-							p.number,
-							p.method,
-						);
+						const current = this.objective(row.id, "read");
+						const { gate, plan, followUp } = this.progress(current);
+						const ready =
+							gate.open &&
+							!decisions(this.db, row.id).length &&
+							(!plan ||
+								(plan.steps.length > 0 && plan.done === plan.steps.length)) &&
+							(!followUp || followUp.answer === preview.number);
+						const unchanged =
+							this.latest(row.id)?.number === preview.number &&
+							JSON.stringify(this.riskPolicy()) === JSON.stringify(policy);
+						const outcome =
+							ready && unchanged
+								? mergeVerifiedPullRequest(
+										this.root,
+										preview,
+										current.branch ?? "",
+										policy,
+										number,
+										method,
+									)
+								: {
+										status: "blocked",
+										reason: ready
+											? "The review or risk policy changed. Retry with current data."
+											: "Finish the delivery and resolve all decisions before merging.",
+									};
+						this.db
+							.query("UPDATE pr_merge_attempts SET data=? WHERE number=?")
+							.run(JSON.stringify({ policy, method, ...outcome }), attempt);
+						return { ...outcome, attempt };
 					})
 					.immediate();
+			}
+			case "result.mergeHistory": {
+				const row = this.objective(p.id, "read");
+				return this.db
+					.query<
+						{
+							number: number;
+							review: number;
+							pr: number;
+							head: string;
+							data: string;
+							attemptedAt: string;
+						},
+						[string]
+					>(
+						"SELECT number,review,pr,head,data,attemptedAt FROM pr_merge_attempts WHERE objective=? ORDER BY number",
+					)
+					.all(row.id)
+					.map(({ data, ...attempt }) => ({
+						...attempt,
+						...JSON.parse(data),
+						outcomes: this.db
+							.query(
+								"SELECT outcome,evidence,recordedAt FROM pr_merge_outcomes WHERE attempt=? ORDER BY rowid",
+							)
+							.all(attempt.number),
+					}));
+			}
+			case "result.recordMergeOutcome": {
+				const row = this.objective(p.id, "read");
+				if (
+					typeof p.attempt !== "number" ||
+					!Number.isSafeInteger(p.attempt) ||
+					p.attempt < 1
+				)
+					throw Error("Expected a positive merge attempt number.");
+				if (p.outcome !== "reverted" && p.outcome !== "reworked")
+					throw Error("Choose reverted or reworked.");
+				const evidence = required(p.evidence, "merge outcome evidence");
+				const saved = this.db
+					.query(
+						"SELECT 1 FROM pr_merge_attempts WHERE objective=? AND number=? AND (json_extract(data,'$.status') IN ('merged','merge-unconfirmed') OR (json_extract(data,'$.status')='interrupted' AND json_extract(data,'$.policy.mode')='automatic'))",
+					)
+					.get(row.id, p.attempt);
+				if (!saved)
+					throw Error(
+						"No automatic merge or unconfirmed automatic attempt for this number.",
+					);
+				this.db
+					.query(
+						"INSERT INTO pr_merge_outcomes(attempt,outcome,evidence) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+					)
+					.run(p.attempt, p.outcome, evidence);
+				return { attempt: p.attempt, outcome: p.outcome, evidence };
+			}
 			case "worker.attach":
 			case "worker.detach":
 				return this.db

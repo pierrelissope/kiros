@@ -52,12 +52,14 @@ const help = `Kiros · a local software factory
   kiros renew REF REVISION [EXPIRY]
   kiros applied REF COMMIT      Record the integrated fix for a measured cause
   kiros improvements             Show recurrence before and after adoption
-  kiros finish ID FILE [--html FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
+  kiros finish ID FILE [--html FILE] [--merge-proof FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
   kiros review ID [REVIEW]               Read the review artifact or report
   kiros complete ID REVIEW      Accept the verified review and mark the objective done
   kiros patch ID                Write the verified patch to stdout
   kiros publish ID              Open or update the requested GitHub draft PR
   kiros merge ID PR METHOD      Try to merge a verified PR (merge, squash, rebase)
+  kiros merge-history ID        Read the project's PR merge attempts for the objective
+  kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE
   kiros api                     Read one JSON request from stdin
   kiros serve                   Serve the same API on a local Unix socket
   kiros web [--port PORT]       Open a local HTTP server for the factory web client
@@ -661,6 +663,7 @@ async function main() {
 				if (!args[1]) throw Error("Usage: kiros finish ID FILE [--html FILE]");
 				const checks: string[] = [];
 				let htmlFile: string | undefined;
+				let proofFile: string | undefined;
 				const deliverables: (
 					| string
 					| { kind: string; title: string; body: string }
@@ -677,9 +680,10 @@ async function main() {
 						});
 					else if (args[index] === "--check") checks.push(value);
 					else if (args[index] === "--html") htmlFile = value;
+					else if (args[index] === "--merge-proof") proofFile = value;
 					else
 						throw Error(
-							"Expected --html FILE, --as KIND, --report FILE, --artifact FILE or --check COMMAND.",
+							"Expected --html FILE, --merge-proof FILE, --as KIND, --report FILE, --artifact FILE or --check COMMAND.",
 						);
 				}
 				request = {
@@ -691,6 +695,10 @@ async function main() {
 							htmlFile === undefined
 								? undefined
 								: readFileSync(htmlFile, "utf8"),
+						mergeProof:
+							proofFile === undefined
+								? undefined
+								: JSON.parse(readFileSync(proofFile, "utf8")),
 						deliverables: deliverables.length ? deliverables : undefined,
 						checks,
 					},
@@ -716,6 +724,25 @@ async function main() {
 				request = {
 					method: "result.merge",
 					params: { id, number: Number(args[1]), method: args[2] },
+				};
+				break;
+			case "merge-history":
+				if (args.length !== 1) throw Error("Usage: kiros merge-history ID");
+				request = { method: "result.mergeHistory", params: { id } };
+				break;
+			case "merge-outcome":
+				if (args.length !== 4 || !/^\d+$/.test(args[1]))
+					throw Error(
+						"Usage: kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE",
+					);
+				request = {
+					method: "result.recordMergeOutcome",
+					params: {
+						id,
+						attempt: Number(args[1]),
+						outcome: args[2],
+						evidence: args[3],
+					},
 				};
 				break;
 			default:
@@ -777,12 +804,18 @@ async function main() {
 			if (f.dispatch !== "sent") process.exitCode = 1;
 		} else if (cmd === "merge") {
 			console.log(JSON.stringify(result));
-			if ((result as { status: string }).status !== "merged")
+			if (
+				!["merged", "already-merged", "would-merge"].includes(
+					(result as { status: string }).status,
+				)
+			)
 				process.exitCode = 1;
 		} else if (
 			cmd === "api" ||
 			cmd === "private-practice" ||
-			cmd === "risk-policy"
+			cmd === "risk-policy" ||
+			cmd === "merge-history" ||
+			cmd === "merge-outcome"
 		)
 			console.log(JSON.stringify(result));
 		else if (cmd === "friction") {

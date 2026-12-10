@@ -76,7 +76,9 @@ L’agent enquête dans une copie de travail et enregistre son rapport. Lance `k
 
 Lis la politique du clone avec `kiros risk-policy show`. Enregistre sa sortie JSON pour fournir l’état précédent à `kiros risk-policy set PREVIOUS.json POLICY.json`. Le seuil `"mergeBelow": 2` rend admissible le niveau 1 seul. Consulte le niveau et les motifs dans `kiros review ID` ou dans la revue Web.
 
-Une fois la CI suivie, l’agent peut appeler `kiros merge ID PR METHOD` avec le numéro de PR GitHub et la méthode `merge`, `squash` ou `rebase`. La commande sort en échec avec un motif JSON si la fusion est bloquée ou si une revue humaine est requise. [Risque et fusion des PR](api.md#risque-et-fusion-des-pr)
+Pour une PR admissible, enregistre la revue HTML et la preuve de périmètre avec `kiros finish ID REVIEW.md --html REVIEW.html --merge-proof PROOF.json`. Une fois la CI suivie, l’agent peut appeler `kiros merge ID PR METHOD` avec le numéro de PR GitHub et la méthode `merge`, `squash` ou `rebase`. En observation, Kiros consigne la décision sans fusionner. La commande sort en échec avec un motif JSON si la fusion est bloquée ou si une revue humaine est requise.
+
+Consulte les tentatives avec `kiros merge-history ID`. Si une fusion automatique est annulée ou reprise, lie la preuve avec `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`. [Risque et fusion des PR](api.md#risque-et-fusion-des-pr)
 
 [Essayer un exemple en terminal](examples.md) · [Comprendre le fonctionnement](how-it-works.md)
 

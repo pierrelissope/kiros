@@ -1,10 +1,15 @@
 import { execFileSync } from "node:child_process";
+import { posix } from "node:path";
 
-type Level = 1 | 2 | 3 | 4 | 5;
+const levels = [1, 2, 3, 4, 5] as const;
+type Level = (typeof levels)[number];
 
 export type RiskPolicy = {
 	mergeBelow: 2 | 3 | 4 | 5 | null;
 	lowRiskPaths: string[];
+	mode: "observe" | "automatic";
+	humanReviewPaths: string[];
+	disabledLevels: Level[];
 };
 
 export type RiskAssessment = {
@@ -17,15 +22,33 @@ export type RiskAssessment = {
 export const defaultRiskPolicy: RiskPolicy = {
 	mergeBelow: null,
 	lowRiskPaths: [],
+	mode: "observe",
+	humanReviewPaths: [],
+	disabledLevels: [],
 };
 
 const unsafePathCharacters = /[\p{Cc}\p{Cf}]/u;
 const staticExtension = /\.(md|txt)$/i;
 
+function exactPath(path: unknown): path is string {
+	return (
+		typeof path === "string" &&
+		!unsafePathCharacters.test(path) &&
+		!/[*?[\]\\]/u.test(path) &&
+		path.split("/").every((part) => part && part !== "." && part !== "..")
+	);
+}
+
 export function validateRiskPolicy(value: unknown): RiskPolicy {
 	if (!value || typeof value !== "object")
 		throw Error("Expected a PR risk policy.");
-	const { mergeBelow, lowRiskPaths } = value as Partial<RiskPolicy>;
+	const {
+		mergeBelow,
+		lowRiskPaths,
+		mode = "observe",
+		humanReviewPaths = [],
+		disabledLevels = [],
+	} = value as Partial<RiskPolicy>;
 	if (
 		mergeBelow !== null &&
 		mergeBelow !== 2 &&
@@ -36,32 +59,51 @@ export function validateRiskPolicy(value: unknown): RiskPolicy {
 		throw Error("mergeBelow must be null or a risk threshold from 2 to 5.");
 	if (
 		!Array.isArray(lowRiskPaths) ||
-		!lowRiskPaths.every(
-			(path) =>
-				typeof path === "string" &&
-				staticExtension.test(path) &&
-				!unsafePathCharacters.test(path) &&
-				!/[*?[\]\\]/u.test(path) &&
-				path.split("/").every((part) => part && part !== "." && part !== ".."),
-		)
+		!lowRiskPaths.every((path) => exactPath(path) && staticExtension.test(path))
 	)
 		throw Error(
 			"lowRiskPaths must list exact repository-relative .md or .txt paths.",
 		);
-	return { mergeBelow, lowRiskPaths: [...new Set(lowRiskPaths)].sort() };
+	if (mode !== "observe" && mode !== "automatic")
+		throw Error("mode must be observe or automatic.");
+	if (
+		!Array.isArray(humanReviewPaths) ||
+		!humanReviewPaths.every(
+			(path) => typeof path === "string" && exactPath(path.replace(/\/$/, "")),
+		)
+	)
+		throw Error(
+			"humanReviewPaths must list exact paths or directories ending in /.",
+		);
+	if (
+		!Array.isArray(disabledLevels) ||
+		!disabledLevels.every((level) => levels.includes(level))
+	)
+		throw Error("disabledLevels must list risk levels from 1 to 5.");
+	return {
+		mergeBelow,
+		lowRiskPaths: [...new Set(lowRiskPaths)].sort(),
+		mode,
+		humanReviewPaths: [...new Set(humanReviewPaths)].sort(),
+		disabledLevels: [...new Set(disabledLevels)].sort(),
+	};
 }
 
 type ChangedFile = {
 	path: string;
+	previousPath?: string;
+	kind: "A" | "M" | "D" | "T" | "R" | "C";
 	beforeMode: string;
 	afterMode: string;
 	beforeOid: string;
 	afterOid: string;
-	lineChanges: number | null;
+	addedLines: number | null;
+	removedLines: number | null;
 };
 
 const fullOid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
-const rawHeader = /^:([0-7]{6}) ([0-7]{6}) ([a-f0-9]+) ([a-f0-9]+) [AMDT]$/;
+const rawHeader =
+	/^:([0-7]{6}) ([0-7]{6}) ([a-f0-9]+) ([a-f0-9]+) ([AMDT]|[RC]100)$/;
 const numstat = /^(\d+|-)\t(\d+|-)\t(.*)$/u;
 const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -76,7 +118,18 @@ function readGit(root: string, ...args: string[]) {
 	);
 }
 
-function readDiff(root: string, base: string, head: string): ChangedFile[] {
+export function readRiskDiff(
+	root: string,
+	base: string,
+	head: string,
+): ChangedFile[] {
+	if (!fullOid.test(base) || !fullOid.test(head))
+		throw Error("Full target and head commits are required.");
+	if (readGit(root, "rev-parse", "--is-shallow-repository").trim() !== "false")
+		throw Error("Git history is shallow.");
+	const mergeBase = readGit(root, "merge-base", "--all", base, head).trim();
+	if (!fullOid.test(mergeBase))
+		throw Error("Target and head lack a unique merge base.");
 	const fields = readGit(
 		root,
 		"diff",
@@ -84,45 +137,72 @@ function readDiff(root: string, base: string, head: string): ChangedFile[] {
 		"--numstat",
 		"-z",
 		"--no-abbrev",
-		"--no-renames",
+		"--find-renames=100%",
+		"--find-copies=100%",
+		"--find-copies-harder",
 		"--no-relative",
 		"--no-ext-diff",
 		"--no-textconv",
 		"--ignore-submodules=none",
 		"--diff-algorithm=myers",
 		"--no-indent-heuristic",
-		base,
+		mergeBase,
 		head,
 		"--",
 	).split("\0");
 	if (fields.pop() !== "") throw Error("Incomplete Git diff.");
-	const changed = new Map<string, Omit<ChangedFile, "lineChanges">>();
+	const changed = new Map<
+		string,
+		Omit<ChangedFile, "addedLines" | "removedLines">
+	>();
 	let index = 0;
 	while (index < fields.length) {
 		const header = rawHeader.exec(fields[index]);
 		if (!header) break;
-		const path = fields[index + 1];
-		if (!path || unsafePathCharacters.test(path) || changed.has(path))
+		index++;
+		const [, beforeMode, afterMode, beforeOid, afterOid, status] = header;
+		const kind = status[0] as ChangedFile["kind"];
+		const previousPath = status.length > 1 ? fields[index++] : undefined;
+		const path = fields[index++];
+		if (
+			!path ||
+			unsafePathCharacters.test(path) ||
+			changed.has(path) ||
+			(previousPath !== undefined &&
+				(!previousPath || unsafePathCharacters.test(previousPath)))
+		)
 			throw Error("Unsupported Git diff path.");
-		const [, beforeMode, afterMode, beforeOid, afterOid] = header;
-		changed.set(path, { path, beforeMode, afterMode, beforeOid, afterOid });
-		index += 2;
+		changed.set(path, {
+			path,
+			previousPath,
+			kind,
+			beforeMode,
+			afterMode,
+			beforeOid,
+			afterOid,
+		});
 	}
-	const files = fields.slice(index).map((field) => {
-		const match = numstat.exec(field);
+	const files: ChangedFile[] = [];
+	while (index < fields.length) {
+		const match = numstat.exec(fields[index++]);
 		if (!match) throw Error("Unsupported Git diff statistics.");
-		const [, added, removed, path] = match;
+		const [, added, removed, directPath] = match;
+		const previousPath = directPath ? undefined : fields[index++];
+		const path = directPath || fields[index++];
 		const file = changed.get(path);
-		if (!file) throw Error("Inconsistent Git diff statistics.");
+		if (
+			!file ||
+			file.previousPath !== previousPath ||
+			(added === "-") !== (removed === "-")
+		)
+			throw Error("Inconsistent Git diff statistics.");
 		changed.delete(path);
-		return {
+		files.push({
 			...file,
-			lineChanges:
-				added === "-" || removed === "-"
-					? null
-					: Number(added) + Number(removed),
-		};
-	});
+			addedLines: added === "-" ? null : Number(added),
+			removedLines: removed === "-" ? null : Number(removed),
+		});
+	}
 	if (changed.size) throw Error("Incomplete Git diff statistics.");
 	return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
@@ -134,33 +214,100 @@ const pathRules = [
 		reason: "review or merge policy",
 	},
 	{
-		level: 4,
-		path: /(?:^|\/)(?:\.github|\.circleci|\.gitlab-ci\.yml|Jenkinsfile|\.gitattributes|\.gitmodules)(?:\/|$)/i,
-		reason: "CI or repository configuration",
+		level: 5,
+		path: /(?:^|\/)(?:\.github|\.circleci|\.buildkite|\.gitlab-ci\.yml|Jenkinsfile|azure-pipelines\.ya?ml|\.gitattributes|\.gitmodules|infra(?:structure)?|deploy(?:ments?)?|k8s|kubernetes|terraform|Dockerfile|compose\.ya?ml)(?:[/_.-]|$)/i,
+		reason: "CI, deployment or repository configuration",
 	},
 	{
-		level: 4,
-		path: /(?:^|\/)(?:package(?:-lock)?\.json|(?:bun|yarn|pnpm|Cargo|Pipfile|poetry|uv)\.lockb?|pnpm-lock\.yaml|Cargo\.toml|go\.(?:mod|sum)|pyproject\.toml|requirements[^/]*\.txt|Gemfile(?:\.lock)?|composer\.(?:json|lock))(?:$|\/)/i,
+		level: 5,
+		path: /(?:^|\/)(?:package(?:-lock)?\.json|(?:bun|yarn|pnpm|Cargo|Pipfile|poetry|uv)\.lockb?|pnpm-lock\.yaml|Cargo\.toml|go\.(?:mod|sum)|pyproject\.toml|requirements[^/]*\.txt|Gemfile(?:\.lock)?|composer\.(?:json|lock)|pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|[^/]+\.csproj|mix\.exs)(?:$|\/)/i,
 		reason: "dependency declaration or lockfile",
 	},
 	{
+		level: 5,
+		path: /(?:^|\/)(?:auth(?:entication|orization)?|oauth|sso|sessions?|permissions?|access[-_]?control|rbac|privacy|pii|personal[-_]?data|billing|payments?|checkout|refunds?|money|migrations?|secrets?|credentials?|security|\.env(?:rc)?)(?:[/_.-]|$)|\.(?:sql|pem|key)$/i,
+		reason:
+			"authentication, permissions, privacy, payments, migration or security",
+	},
+	{
+		level: 5,
+		path: /(?:^|\/)(?:\.agents|\.claude|\.cursor|skills)(?:\/|$)|(?:^|\/)(?:AGENTS|CLAUDE|SKILL)\.md$/i,
+		reason: "agent instructions or skills",
+	},
+	{
 		level: 4,
-		path: /(?:^|\/)(?:migrations?|schemas?|data|auth|permissions?|polic(?:y|ies))(?:\/|\.|$)|\.sql$/i,
-		reason: "data, schema or permission change",
+		path: /(?:^|\/)(?:schemas?|data|api|contracts?|interfaces?|routes?|public)(?:[/_.-]|$)|(?:^|\/)(?:index|mod)\.[cm]?[jt]sx?$/i,
+		reason: "data, schema or public contract path",
 	},
 ] as const;
 
-const testPath = /(?:^|\/)tests?\/.*\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+const testPath = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+const sourcePath = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|swift)$/i;
+const inspectModule = /\.[cm]?[jt]sx?$/i;
+const importTarget =
+	/\b(?:from\s*|(?:require|import)\s*\(\s*|import\s*)["']([^"'\r\n]+)["']/g;
+const publicDeclaration =
+	/(?:^|\n)[ \t]*(?:export\b|(?:module\.exports\b|exports\.))[^\r\n]*/g;
 const staticFilesLimit = 5;
 const staticLinesLimit = 100;
 const staticBlobLimit = 64 * 1024;
+const moduleBlobLimit = 256 * 1024;
 const binaryTextCharacters = /[\p{Cc}--[\t\n\r]]/v;
 
-function isSmallText(root: string, oid: string) {
-	return (
-		Number(readGit(root, "cat-file", "-s", oid).trim()) <= staticBlobLimit &&
-		!binaryTextCharacters.test(readGit(root, "cat-file", "blob", oid))
+function readSmallText(root: string, oid: string, limit: number) {
+	if (Number(readGit(root, "cat-file", "-s", oid).trim()) > limit) return null;
+	const content = readGit(root, "cat-file", "blob", oid);
+	return binaryTextCharacters.test(content) ? null : content;
+}
+
+function staticEdits(root: string, file: ChangedFile) {
+	const before =
+		file.kind === "A"
+			? ""
+			: readSmallText(root, file.beforeOid, staticBlobLimit);
+	const after = readSmallText(root, file.afterOid, staticBlobLimit);
+	if (before === null || after === null) return null;
+	const lines = new Map<string, number>();
+	for (const line of before.match(/[^\n]*\n|[^\n]+$/g) ?? [])
+		lines.set(line, (lines.get(line) ?? 0) - 1);
+	for (const line of after.match(/[^\n]*\n|[^\n]+$/g) ?? [])
+		lines.set(line, (lines.get(line) ?? 0) + 1);
+	return [...lines.values()].reduce(
+		(total, count) => total + Math.abs(count),
+		0,
 	);
+}
+
+function architectureSignal(root: string, file: ChangedFile) {
+	if (file.kind === "A" || file.kind === "C")
+		return sourcePath.test(file.path) ? "new source module" : null;
+	if (file.kind !== "M" || !inspectModule.test(file.path)) return null;
+	const before = readSmallText(root, file.beforeOid, moduleBlobLimit);
+	const after = readSmallText(root, file.afterOid, moduleBlobLimit);
+	if (before === null || after === null)
+		return "module declarations could not be compared";
+	const oldExports = [...before.matchAll(publicDeclaration)]
+		.map(([line]) => line.trim())
+		.sort();
+	const newExports = [...after.matchAll(publicDeclaration)]
+		.map(([line]) => line.trim())
+		.sort();
+	if (JSON.stringify(oldExports) !== JSON.stringify(newExports))
+		return "export declaration changed";
+	if (
+		oldExports.some((line) =>
+			/\b(?:interface|type|class|function)\b/.test(line),
+		)
+	)
+		return "exported source changed and its contract needs review";
+	const oldImports = new Set(
+		[...before.matchAll(importTarget)].map(([, target]) => target),
+	);
+	return [...after.matchAll(importTarget)].some(
+		([, target]) => !oldImports.has(target),
+	)
+		? "new import target"
+		: null;
 }
 
 function assessment(
@@ -173,7 +320,10 @@ function assessment(
 		reasons,
 		policy,
 		disposition:
-			level !== null && policy.mergeBelow !== null && level < policy.mergeBelow
+			level !== null &&
+			policy.mergeBelow !== null &&
+			level < policy.mergeBelow &&
+			!policy.disabledLevels.includes(level)
 				? "auto-merge-eligible"
 				: "human-review",
 	};
@@ -186,63 +336,103 @@ export function assessRisk(
 	policy: RiskPolicy,
 ): RiskAssessment {
 	try {
-		if (!fullOid.test(base) || !fullOid.test(head))
-			return assessment(policy, null, [
-				"Full target and head commits are required.",
-			]);
-		if (
-			readGit(root, "rev-parse", "--is-shallow-repository").trim() !== "false"
-		)
-			return assessment(policy, null, ["Git history is shallow."]);
-		const mergeBase = readGit(root, "merge-base", "--all", base, head).trim();
-		if (!fullOid.test(mergeBase))
-			return assessment(policy, null, [
-				"Target and head lack a unique merge base.",
-			]);
-		const files = readDiff(root, mergeBase, head);
+		const files = readRiskDiff(root, base, head);
 		if (!files.length)
 			return assessment(policy, null, ["The PR diff is empty."]);
 
-		const withinStaticBudget =
-			files.length <= staticFilesLimit &&
-			files.reduce((lines, file) => lines + (file.lineChanges ?? 0), 0) <=
-				staticLinesLimit;
 		const lowRiskPaths = new Set(policy.lowRiskPaths);
+		const staticCandidateCount = files.filter(
+			(file) =>
+				lowRiskPaths.has(file.path) && (file.kind === "A" || file.kind === "M"),
+		).length;
 		const reasons: string[] = [];
+		const staticChanges: { path: string; edits: number }[] = [];
 		let level: Level = 1;
+		const record = (floor: Level, path: string, reason: string) => {
+			if (floor > level) level = floor;
+			reasons.push(`Level ${floor}: ${path} (${reason}).`);
+		};
 		for (const file of files) {
-			const { path, beforeMode, afterMode, lineChanges, beforeOid, afterOid } =
+			const { path, previousPath, kind, beforeMode, afterMode, addedLines } =
 				file;
-			const record = (floor: Level, reason: string) => {
-				if (floor > level) level = floor;
-				reasons.push(`Level ${floor}: ${path} (${reason}).`);
-			};
+			const paths = previousPath ? [previousPath, path] : [path];
+			const label = paths.join(" → ");
 			const isPlainFile =
 				afterMode === "100644" &&
 				(beforeMode === "000000" || beforeMode === afterMode);
 			if (!isPlainFile) {
-				record(5, "deletion, executable, mode change or other special file");
-			} else if (lineChanges === null) {
-				record(5, "binary diff");
+				record(
+					5,
+					label,
+					"deletion, executable, mode change or other special file",
+				);
+			} else if (addedLines === null) {
+				record(5, label, "binary diff");
 			}
-			const matched = pathRules.filter((rule) => rule.path.test(path));
-			for (const rule of matched) record(rule.level, rule.reason);
-			if (!isPlainFile || lineChanges === null || matched.length) continue;
-
-			if (
-				lowRiskPaths.has(path) &&
-				staticExtension.test(path) &&
-				withinStaticBudget &&
-				isSmallText(root, afterOid) &&
-				(beforeMode === "000000" || isSmallText(root, beforeOid))
-			) {
-				record(1, "allowlisted static text within the size limit");
-			} else if (testPath.test(path)) {
-				record(2, "test change");
-			} else {
-				record(3, "change outside the low-risk content and test rules");
+			const matched = pathRules.filter((rule) =>
+				paths.some((name) => rule.path.test(name)),
+			);
+			for (const rule of matched) record(rule.level, label, rule.reason);
+			const needsHuman = policy.humanReviewPaths.some((rule) =>
+				paths.some((name) =>
+					rule.endsWith("/") ? name.startsWith(rule) : name === rule,
+				),
+			);
+			if (needsHuman) record(5, label, "project policy requires human review");
+			if (!isPlainFile || addedLines === null || matched.length || needsHuman)
+				continue;
+			if (kind === "R") {
+				const sourceMoved =
+					!!previousPath &&
+					(sourcePath.test(path) || sourcePath.test(previousPath)) &&
+					(posix.dirname(path) !== posix.dirname(previousPath) ||
+						posix.extname(path) !== posix.extname(previousPath));
+				record(
+					sourceMoved ? 4 : 2,
+					label,
+					sourceMoved
+						? "exact source rename in a different module context"
+						: "exact rename with unchanged contents",
+				);
+				continue;
 			}
+			if (kind === "C") {
+				record(
+					paths.some((name) => sourcePath.test(name)) ? 4 : 3,
+					label,
+					"exact copy with unchanged contents and a new path",
+				);
+				continue;
+			}
+			if (testPath.test(path)) {
+				record(2, path, "test change");
+				continue;
+			}
+			const edits =
+				staticCandidateCount <= staticFilesLimit && lowRiskPaths.has(path)
+					? staticEdits(root, file)
+					: null;
+			if (edits !== null) {
+				staticChanges.push({ path, edits });
+				continue;
+			}
+			const signal = architectureSignal(root, file);
+			if (signal) record(4, path, signal);
+			else
+				record(3, path, "change outside the low-risk content and test rules");
 		}
+		const withinStaticBudget =
+			staticChanges.reduce((sum, { edits }) => sum + edits, 0) <=
+			staticLinesLimit;
+		for (const { path } of staticChanges) {
+			if (withinStaticBudget)
+				record(1, path, "allowlisted static text within the size limit");
+			else record(3, path, "allowlisted static text exceeds the size limit");
+		}
+		if (policy.disabledLevels.includes(level))
+			reasons.push(
+				`Project policy disables automatic merge for level ${level}.`,
+			);
 		return assessment(policy, level, reasons);
 	} catch {
 		return assessment(policy, null, [

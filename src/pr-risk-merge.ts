@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { githubRepository } from "./github";
 import { assessRisk, type RiskPolicy } from "./pr-risk";
+import { checkMergeProof } from "./pr-risk-proof";
 import { git } from "./project";
 import type { Review } from "./review";
 
@@ -66,7 +67,23 @@ export function mergeVerifiedPullRequest(
 		return blocked(
 			"A current review with a patch and passing Kiros checks is required.",
 		);
-	const repo = githubRepository(root);
+	const evidence = result.html?.match(
+		/<p\s+data-kiros-review-evidence(?:\s[^>]*)?>([\s\S]*?)<\/p>/i,
+	)?.[1];
+	if (
+		!result.html ||
+		!/<dd\s+data-kiros-review-risk(?:\s|>)/i.test(result.html) ||
+		!evidence?.replace(/<[^>]*>/g, "").trim()
+	)
+		return blocked(
+			"An HTML delivery review with risk and verification evidence is required.",
+		);
+	let repo: string;
+	try {
+		repo = githubRepository(root);
+	} catch {
+		return blocked("The project does not have a supported GitHub origin.");
+	}
 	const gh = (...args: string[]) =>
 		JSON.parse(
 			execFileSync("gh", args, {
@@ -102,10 +119,18 @@ export function mergeVerifiedPullRequest(
 		return blocked(
 			"The pull request must match the verified repository, target and commit.",
 		);
-	if (pr.state === "MERGED") return { status: "merged" as const, url: pr.url };
+	if (pr.state === "MERGED")
+		return { status: "already-merged" as const, url: pr.url };
 	const risk = assessRisk(root, pr.baseRefOid, pr.headRefOid, policy);
 	if (risk.disposition === "human-review")
 		return { status: "human-review" as const, risk, url: pr.url };
+	const proofIssue = checkMergeProof(
+		root,
+		pr.baseRefOid,
+		pr.headRefOid,
+		result.mergeProof,
+	);
+	if (proofIssue) return { ...blocked(proofIssue), risk };
 	if (pr.reviewDecision !== "APPROVED" && pr.reviewDecision !== "")
 		return {
 			status: "human-review" as const,
@@ -204,6 +229,8 @@ export function mergeVerifiedPullRequest(
 			risk,
 		};
 	}
+	if (policy.mode === "observe")
+		return { status: "would-merge" as const, risk, url: pr.url };
 	try {
 		const merged = gh(
 			"api",
@@ -221,9 +248,9 @@ export function mergeVerifiedPullRequest(
 			return { status: "merged" as const, risk, url: pr.url, sha: merged.sha };
 	} catch {
 		return {
-			...blocked(
+			status: "merge-unconfirmed" as const,
+			reason:
 				"GitHub did not confirm the merge. Check the pull request before retrying.",
-			),
 			risk,
 		};
 	}

@@ -44,9 +44,11 @@ Acceptance records the human review decision. Publishing a PR and merging its co
 
 ## Route PRs by risk
 
-Run `kiros risk-policy show` to read the current policy. Save its JSON to a file, then run `kiros risk-policy set PREVIOUS.json POLICY.json` with the previous and proposed policy. A policy with `"mergeBelow": 2` makes only level 1 eligible. Read the level and reasons with `kiros review ID` or in the saved Web review.
+Run `kiros risk-policy show` to read the current policy. Save its JSON to a file, then run `kiros risk-policy set PREVIOUS.json POLICY.json` with the previous and proposed policy. A policy with `"mergeBelow": 2` makes only level 1 eligible. Read the level and reasons with `kiros review ID` or in the saved HTML review under Verification.
 
-After following the CI, the agent can run `kiros merge ID PR METHOD` with the GitHub PR number and a method of `merge`, `squash`, or `rebase`. The command exits unsuccessfully with a JSON reason when it reports `blocked` or `human-review`. [PR risk and merge API](api.md#results-and-retries)
+For eligible changes, save the HTML review and the verified scope with `kiros finish ID REVIEW.md --html REVIEW.html --merge-proof PROOF.json`. After following CI, the agent can run `kiros merge ID PR METHOD` with the GitHub PR number and a method of `merge`, `squash`, or `rebase`. In observation mode the command records the outcome without merging. It exits unsuccessfully with a JSON reason for `blocked` or `human-review`.
+
+Read recorded attempts with `kiros merge-history ID`. To link evidence of a revert or rework after an automatic merge, run `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`. [PR risk and merge API](api.md#results-and-retries)
 
 ## Manage private practices
 

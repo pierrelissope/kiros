@@ -49,7 +49,12 @@ test("the agent can merge only a verified, eligible PR that GitHub reports ready
 		writeFileSync(join(workspace, "release.md"), "Release notes\n");
 		git(workspace, "add", "release.md");
 		git(workspace, "commit", "-qm", "docs: update release notes");
-		const { head } = api("objective.finish", { body: "Updated notes." }) as {
+		const html =
+			"<h1>Updated notes</h1><h2>Verification</h2><p data-kiros-review-evidence>Checked the fixture.</p><dl><dt>Risk</dt><dd data-kiros-review-risk>Static release notes.</dd></dl>";
+		const { head } = api("objective.finish", {
+			body: "Updated notes.",
+			html,
+		}) as {
 			head: string;
 		};
 		const disabled = cli("risk-policy", "show");
@@ -57,6 +62,9 @@ test("the agent can merge only a verified, eligible PR that GitHub reports ready
 		expect(JSON.parse(disabled.stdout.toString())).toEqual({
 			mergeBelow: null,
 			lowRiskPaths: [],
+			mode: "observe",
+			humanReviewPaths: [],
+			disabledLevels: [],
 		});
 		writeFileSync(calls, "");
 		writeFileSync(
@@ -73,6 +81,7 @@ if (args[0] === "pr" && args[1] === "view") {
 } else if (args.some((arg) => arg.includes("/rules/branches/"))) {
   console.log(JSON.stringify(fixture.rules));
 } else if (args.includes("PUT")) {
+  if (fixture.pr.loseMergeResponse) process.exit(1);
   console.log(JSON.stringify({ merged: true, sha: "merged-head" }));
 } else process.exit(2);
 `,
@@ -80,7 +89,11 @@ if (args[0] === "pr" && args[1] === "view") {
 		);
 		const previous = join(root, "previous.json");
 		const next = join(root, "policy.json");
-		const policy = { mergeBelow: 2, lowRiskPaths: ["release.md"] };
+		const policy = {
+			mergeBelow: 2,
+			lowRiskPaths: ["release.md"],
+			mode: "observe",
+		};
 		writeFileSync(previous, disabled.stdout);
 		writeFileSync(next, JSON.stringify(policy));
 		const merge = () => {
@@ -138,6 +151,58 @@ if (args[0] === "pr" && args[1] === "view") {
 				writes: ghCalls.filter((args) => args.includes("PUT")),
 			};
 		};
+		expect(attempt()).toMatchObject({
+			outcome: {
+				code: 1,
+				status: "blocked",
+				reason: expect.stringMatching(/structured delivery review/i),
+			},
+			writes: [],
+		});
+		const proof = {
+			scopePaths: ["release.md"],
+			outsideScope: [],
+			unverified: [],
+		};
+		api("objective.finish", {
+			body: "Updated notes.",
+			html: "<h1>Updated notes</h1>",
+			mergeProof: proof,
+		});
+		expect(attempt()).toMatchObject({
+			outcome: {
+				code: 1,
+				status: "blocked",
+				reason: expect.stringMatching(/HTML delivery review/),
+			},
+			writes: [],
+		});
+		const reviewFile = join(root, "review.md");
+		const htmlFile = join(root, "review.html");
+		const proofFile = join(root, "proof.json");
+		writeFileSync(reviewFile, "Updated notes.");
+		writeFileSync(htmlFile, html);
+		writeFileSync(proofFile, JSON.stringify(proof));
+		const finished = cli(
+			"finish",
+			id,
+			reviewFile,
+			"--html",
+			htmlFile,
+			"--merge-proof",
+			proofFile,
+		);
+		expect(finished.stderr.toString()).toBe("");
+		expect(finished.exitCode).toBe(0);
+		expect(api("result.get")).toMatchObject({ mergeProof: proof });
+		const observation = attempt();
+		expect(observation).toMatchObject({
+			outcome: { code: 0, status: "would-merge", risk: { level: 1 } },
+			writes: [],
+		});
+		writeFileSync(previous, JSON.stringify(policy));
+		writeFileSync(next, JSON.stringify({ ...policy, mode: "automatic" }));
+		expect(cli("risk-policy", "set", previous, next).exitCode).toBe(0);
 		for (const [overrides, status] of [
 			[{ reviewDecision: "REVIEW_REQUIRED" }, "human-review"],
 			[{ baseRefOid: "unknown" }, "human-review"],
@@ -182,9 +247,24 @@ if (args[0] === "pr" && args[1] === "view") {
 			writes: [],
 		});
 		expect(attempt({ state: "MERGED" })).toMatchObject({
-			outcome: { code: 0, status: "merged" },
+			outcome: { code: 0, status: "already-merged" },
 			writes: [],
 		});
+		const unconfirmed = attempt({ loseMergeResponse: true });
+		expect(unconfirmed.outcome).toMatchObject({
+			code: 1,
+			status: "merge-unconfirmed",
+		});
+		expect(unconfirmed.writes).toHaveLength(1);
+		expect(
+			cli(
+				"merge-outcome",
+				id,
+				String(unconfirmed.outcome.attempt),
+				"reverted",
+				"GitHub revert #44",
+			).exitCode,
+		).toBe(0);
 		const eligible = attempt();
 		expect(eligible.outcome).toMatchObject({
 			code: 0,
@@ -205,6 +285,57 @@ if (args[0] === "pr" && args[1] === "view") {
 				"merge_method=squash",
 			],
 		]);
+		const outcomeArgs = [
+			"merge-outcome",
+			id,
+			String(eligible.outcome.attempt),
+			"reworked",
+			"Follow-up PR #43",
+		];
+		expect(cli(...outcomeArgs).exitCode).toBe(0);
+		expect(cli(...outcomeArgs).exitCode).toBe(0);
+		expect(
+			cli(
+				"merge-outcome",
+				id,
+				String(observation.outcome.attempt),
+				"reverted",
+				"Wrong attempt",
+			).exitCode,
+		).toBe(1);
+		const history = JSON.parse(cli("merge-history", id).stdout.toString());
+		expect(
+			history.find(
+				(row: { number: number }) => row.number === observation.outcome.attempt,
+			),
+		).toMatchObject({
+			pr: 42,
+			head,
+			status: "would-merge",
+			policy: { mode: "observe" },
+			outcomes: [],
+		});
+		expect(history.at(-1)).toMatchObject({
+			pr: 42,
+			head,
+			status: "merged",
+			policy: { mode: "automatic" },
+			outcomes: [{ outcome: "reworked", evidence: "Follow-up PR #43" }],
+		});
+		expect(history.at(-1).outcomes).toHaveLength(1);
+		api("decision.ask", {
+			key: "pending-review",
+			text: "Confirm the fixture release.",
+			evidence: "Fixture PR is ready.",
+		});
+		expect(attempt()).toMatchObject({
+			outcome: {
+				code: 1,
+				status: "blocked",
+				reason: expect.stringMatching(/decisions/),
+			},
+			writes: [],
+		});
 	} finally {
 		core.close();
 		rmSync(root, { force: true, recursive: true });

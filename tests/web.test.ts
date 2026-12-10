@@ -282,6 +282,76 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 	}
 });
 
+test("a saved PR HTML review shows the Git risk in its verification row", async () => {
+	const root = mkdtempSync(join(tmpdir(), "kiros-web-risk-"));
+	const previousCatalog = process.env.KIROS_HOME;
+	process.env.KIROS_HOME = join(root, "catalog");
+	git(root, "init", "-q");
+	git(root, "config", "user.name", "Operator");
+	git(root, "config", "user.email", "operator@localhost");
+	git(root, "commit", "--allow-empty", "-qm", "Initial commit");
+	const core = new Kiros(root);
+	const { server, address } = serveWeb(core);
+	const id = "release";
+	try {
+		core.call({
+			method: "project.configure",
+			params: { practices: { instructions: "", checks: [] }, storage: "local" },
+		});
+		const filepath = "<img src=x>.md";
+		const previous = core.call({ method: "project.riskPolicy" });
+		core.call({
+			method: "project.setRiskPolicy",
+			params: { previous, policy: { mergeBelow: 2, lowRiskPaths: [filepath] } },
+		});
+		core.call({
+			method: "objective.add",
+			params: { id, intent: "Update release notes", deliverables: ["pr"] },
+		});
+		const { workspace } = core.call({
+			method: "objective.start",
+			params: { id },
+		}) as { workspace: string };
+		writeFileSync(join(workspace, filepath), "Release notes\n");
+		git(workspace, "add", "--", filepath);
+		git(workspace, "commit", "-qm", "Update release notes");
+		const { number } = core.call({
+			method: "objective.finish",
+			params: {
+				id,
+				body: "Release notes",
+				html: '<!doctype html><html lang="fr"><h1>Publier les notes</h1><p data-kiros-review-pr hidden><a>Ouvrir la PR</a></p><h2>Vérifications</h2><dl><dt>Risque</dt><dd data-kiros-review-risk>Vérifier la date.</dd></dl></html>',
+			},
+		}) as { number: number };
+		const result = core.call({
+			method: "result.get",
+			params: { id, number },
+		}) as { risk: { level: number; reasons: string[] } };
+		expect(result.risk.level).toBe(1);
+		const url = new URL(`review?objective=${id}&number=${number}`, address);
+		const page = await fetch(url);
+		expect(page.status).toBe(200);
+		const rendered = await page.text();
+		expect(rendered).toContain(
+			"<dt>Risque</dt><dd data-kiros-review-risk><p><strong>Niveau 1 sur 5</strong></p>",
+		);
+		for (const reason of result.risk.reasons)
+			expect(rendered).toContain(`<li>${Bun.escapeHTML(reason)}</li>`);
+		expect(rendered).toContain("&lt;img src=x&gt;.md");
+		expect(rendered).not.toContain("<img");
+		expect(rendered).toContain("Vérifier la date.");
+		expect(rendered).toContain("data-kiros-review-pr hidden");
+		url.searchParams.set("download", "1");
+		expect(await (await fetch(url)).text()).toBe(rendered);
+	} finally {
+		await server.stop(true);
+		core.close();
+		if (previousCatalog === undefined) delete process.env.KIROS_HOME;
+		else process.env.KIROS_HOME = previousCatalog;
+		rmSync(root, { force: true, recursive: true });
+	}
+});
+
 test("web accepts a system-selected port or an explicit local port", () => {
 	expect(webPort([])).toBe(0);
 	expect(webPort(["--port", "8080"])).toBe(8080);
@@ -331,9 +401,21 @@ test("the project web client edits rules and Markdown within project memory", as
 			guides: ["README.md"],
 			privateGuidance: [],
 			privatePractices: [],
-			riskPolicy: { mergeBelow: null, lowRiskPaths: [] },
+			riskPolicy: {
+				mergeBelow: null,
+				lowRiskPaths: [],
+				mode: "observe",
+				humanReviewPaths: [],
+				disabledLevels: [],
+			},
 		});
-		const riskPolicy = { mergeBelow: 2, lowRiskPaths: ["docs/release.md"] };
+		const riskPolicy = {
+			mergeBelow: 2,
+			lowRiskPaths: ["docs/release.md"],
+			mode: "observe",
+			humanReviewPaths: [],
+			disabledLevels: [],
+		};
 		core.call({
 			method: "project.setRiskPolicy",
 			params: {
