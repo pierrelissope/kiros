@@ -298,6 +298,13 @@ function render() {
 			(document.activeElement !== $("#query") &&
 				!document.querySelector('.toolbar [aria-expanded="true"]'))
 		) {
+			const viewScroll =
+				screen === "objective" && lastContent
+					? ["#view", ".detailHead", "#objective-body"].map((selector) => [
+							selector,
+							$(selector)?.scrollTop,
+						])
+					: [];
 			const expanded = new Set(
 				lastContent
 					? Array.from(view.querySelectorAll("details[open]"), (el) => el.id)
@@ -307,6 +314,8 @@ function render() {
 			for (const details of view.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
 			bindObjectiveIntent(view);
+			for (const [selector, top] of viewScroll)
+				if (top) $(selector)?.scrollTo({ top });
 			lastContent = html;
 		}
 	}
@@ -858,7 +867,7 @@ window.addEventListener("hashchange", () => {
 	agent = "";
 	toggleMenu(false);
 	render();
-	window.scrollTo(0, 0);
+	$("#view").scrollTo(0, 0);
 	refresh();
 });
 window.addEventListener("storage", () => {

@@ -171,14 +171,20 @@ try {
 			`Detail ${width}×${height}: frame stays within the viewport after wheel and keyboard scrolling.`,
 		);
 	}
-	await page.setViewportSize({ width: 1280, height: 720 });
-	await page.goto(new URL("#objective/release", address).href);
-	await title.waitFor();
-	const body = page.locator("#objective-body");
-	await body.evaluate((el) => el.scrollTo(0, 250));
-	call("objective.context", { text: "Refresh while the detail is scrolled." });
-	await page.getByText("Refresh while the detail is scrolled.").waitFor();
-	assert.equal(await body.evaluate((el) => el.scrollTop), 250);
+	for (const { width, height, selector } of [
+		{ width: 390, height: 320, selector: "#view" },
+		{ width: 1280, height: 720, selector: "#objective-body" },
+	]) {
+		await page.setViewportSize({ width, height });
+		await page.goto(new URL("#objective/release", address).href);
+		await title.waitFor();
+		const pane = page.locator(selector);
+		await pane.evaluate((el) => el.scrollTo(0, 250));
+		const text = `Refresh the detail while scrolled at width ${width}.`;
+		call("objective.context", { text });
+		await page.getByText(text).waitFor();
+		assert.equal(await pane.evaluate((el) => el.scrollTop), 250);
+	}
 
 	await press("n");
 	const input = page.getByRole("textbox", { name: "Desired outcome" });
