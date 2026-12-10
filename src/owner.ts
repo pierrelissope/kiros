@@ -10,7 +10,7 @@ import {
 import { readPlan } from "./plan";
 
 const prDeliveryInstructions =
-	"An operator request for a PR, as a deliverable at creation or explicitly in prose, authorizes you to publish it. For an authorized PR, call result.publish after objective.finish saves a passing review, without asking again. Use a short, descriptive PR deliverable title that follows the repository conventions. A passing review with an agent-suggested PR or a mere mention of a PR stays local unless the operator authorizes publication.";
+	"Plan a PR by default for repository changes to integrate. Honor explicit alternate delivery instructions, such as import only or no PR. Record a default PR in deliverables only. If there is no patch, remove any default PR from the plan before finishing. Give the PR deliverable a short, descriptive title that follows repository conventions. Call result.publish without asking again only after objective.finish saves a passing review with a PR deliverable and a non-empty patch. Follow the repository's merge policy separately.";
 
 type Owner = {
 	token: string;

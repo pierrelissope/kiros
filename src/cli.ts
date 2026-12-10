@@ -54,7 +54,7 @@ const help = `Kiros · a local software factory
   kiros review ID [REVIEW]               Read the review artifact or report
   kiros complete ID REVIEW      Accept the verified review and mark the objective done
   kiros patch ID                Write the verified patch to stdout
-  kiros publish ID              Open or update the requested GitHub draft PR
+  kiros publish ID              Open or update a verified GitHub draft PR
   kiros api                     Read one JSON request from stdin
   kiros serve                   Serve the same API on a local Unix socket
   kiros web [--port PORT]       Open a local HTTP server for the factory web client

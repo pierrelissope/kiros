@@ -38,7 +38,7 @@ If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer v
 | Export the latest verified patch | `kiros patch ID > change.patch` |
 | Publish or update the draft PR for a verified review with a PR deliverable | `kiros publish ID` |
 
-Request a PR with `kiros add PROMPT pr` or ask the agent to open one in the prompt. Either request authorizes the agent to publish once the review passes, without a second approval. The calls to create the objective, launch the agent, and save the review are local. The agent publishes in a separate call to `result.publish`. To publish yourself, run `kiros publish ID` after verification. [PR title selection](api.md#results-and-retries)
+For repository changes to integrate, the agent delivers a draft PR by default after the review passes. To choose another mode, specify it in the request, such as “deliver a patch only.” A result with no patch stays local. The agent publishes through `result.publish`. To publish a verified PR deliverable yourself, run `kiros publish ID`. [PR title selection](api.md#results-and-retries)
 
 Acceptance records the human review decision. Publishing a PR and merging its commit are separate actions. An accepted result satisfies a verified-result prerequisite. An integrated prerequisite also needs the verified commit in the dependent objective’s starting Git history. [Coordinate objectives](coordination.md)
 

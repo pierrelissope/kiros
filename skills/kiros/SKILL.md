@@ -26,7 +26,9 @@ Keep the memory index at .kiros/README.md skimmable: one link per task, phrased 
 
 Inspect the returned checks. Open the saved HTML version in Kiros Web and share the verified link first. `kiros review ID` prints the Markdown summary. Export patch bytes with `kiros patch ID`.
 
-A PR requested by the operator at creation or in prose authorizes publication. Give the PR deliverable a short, descriptive title that follows repository conventions. Call `result.publish` after `objective.finish` saves a passing review, then link the draft. An agent suggestion or a passing mention of a PR still requires the operator’s authorization.
+Plan a PR by default for repository changes to integrate. Honor explicit alternate delivery instructions, such as import only or no PR. Put a default PR in `deliverables` only. If no patch remains, remove any default PR from the plan before saving the review.
+
+Give the PR deliverable a short, descriptive title that follows repository conventions. After `objective.finish` saves a passing review with a PR deliverable and a non-empty patch, call `result.publish` without asking again and link the draft. Follow the repository's merge policy separately.
 
 **Review and accept.** A passing objective.finish leaves the work ready for human review. Keep it in review until the operator accepts the specific result. On that instruction, read result.get and call objective.complete with id and the reviewed numeric review number, or run `kiros complete ID REVIEW`. If a newer review exists, present that version for inspection. In `kiros web`, the operator can use **Mark as done** on the latest passing review. Completed objectives and artifacts remain readable, and an explicit follow-up on the accepted review reopens work. Delivery, acceptance, PR publication and Git integration are distinct events.
 

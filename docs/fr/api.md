@@ -33,7 +33,9 @@ Fournis une chaîne facultative `html` avec le `body` Markdown dans `objective.f
 
 Pour une PR prévue dans Kiros, conserve les paragraphes masqués `data-kiros-review-pr` du gabarit livré avec `kiros skill kiros-feature-review`. Le serveur web renseigne les deux liens à partir de l’URL de la PR publiée pour cette version.
 
-La création, le lancement et l’enregistrement de la revue d’un objectif avec un livrable `pr` restent locaux. Si tu demandes une PR, dans le champ `deliverables` de `objective.add` ou explicitement dans le texte de l’objectif, l’agent appelle `result.publish` après la réussite des contrôles dans `objective.finish`. Ta demande autorise déjà cet appel. Une simple mention ou une PR proposée par l’agent exige encore une autorisation de publier.
+L’agent prévoit une PR par défaut pour les changements à intégrer au dépôt. Une consigne explicite pour un autre mode de livraison, comme un import seul, prime. La PR par défaut figure dans `deliverables` dans le plan. Le champ `requestedDeliverables` consigne les demandes explicites.
+
+La création, le lancement et l’enregistrement de la revue restent locaux. L’agent appelle séparément `result.publish` pour ouvrir ou actualiser la PR en brouillon à partir d’une revue enregistrée. La publication exige une revue à jour avec un livrable `pr`, un patch non vide et des contrôles réussis. Il faut aussi un remote GitHub `origin`, un accès en écriture et un `gh` authentifié. Si le commit change, vérifie-le de nouveau avant de publier. La fusion suit la politique du dépôt.
 
 Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résultat contient le format du patch dans `patchEncoding` (`utf8` ou `base64`). `kiros patch ID` produit directement les octets du patch. `stale` vaut vrai si le commit de la copie de travail a changé, et null si Kiros ne peut pas le lire. Fournis `number` pour consulter une version précédente.
 

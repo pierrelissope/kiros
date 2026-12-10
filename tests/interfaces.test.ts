@@ -309,7 +309,7 @@ case "$2" in list) echo '[{"url":"https://github.com/example/kiros-test/pull/1",
 	}
 });
 
-test("requested PRs stay local through verification and publish via a separate call", () => {
+test("requested and default PRs publish only after a passing review", () => {
 	const temp = mkdtempSync(join(tmpdir(), "kiros-publish-"));
 	try {
 		const root = join(temp, "project");
@@ -410,9 +410,7 @@ else if (args[1] === "create" || args[1] === "edit") {
 			cli(["add", "Handle empty exports", "pr"]).split(" ")[0],
 			cli(["add", intent]).split(" ")[0],
 			cli(["add", "Fix missing CSV headers", "pr"]).split(" ")[0],
-			cli(["add", "Investigate the empty export mentioned in a PR."]).split(
-				" ",
-			)[0],
+			cli(["add", "Handle empty CSV exports"]).split(" ")[0],
 		];
 		expectNoRemoteWrites();
 		const prTitle = "fix(export): handle empty exports";
@@ -426,13 +424,19 @@ else if (args[1] === "create" || args[1] === "edit") {
 			expectNoRemoteWrites();
 			const prompt = readFileSync(ownerPrompt, "utf8");
 			expect(prompt).toContain(
-				"An operator request for a PR, as a deliverable at creation or explicitly in prose, authorizes you to publish it.",
+				"Plan a PR by default for repository changes to integrate.",
 			);
 			expect(prompt).toContain(
-				"For an authorized PR, call result.publish after objective.finish saves a passing review, without asking again.",
+				"Honor explicit alternate delivery instructions, such as import only or no PR.",
 			);
 			expect(prompt).toContain(
-				"A passing review with an agent-suggested PR or a mere mention of a PR stays local unless the operator authorizes publication.",
+				"If there is no patch, remove any default PR from the plan before finishing.",
+			);
+			expect(prompt).toContain(
+				"Call result.publish without asking again only after objective.finish saves a passing review with a PR deliverable and a non-empty patch.",
+			);
+			expect(prompt).toContain(
+				"Follow the repository's merge policy separately.",
 			);
 			api("objective.plan", {
 				id,
@@ -459,7 +463,7 @@ else if (args[1] === "create" || args[1] === "edit") {
 			const body = "Empty exports return an empty result.";
 			const review = join(temp, "review.md");
 			writeFileSync(review, body);
-			if (index === 0) {
+			if (index === 3) {
 				expect(
 					run(["finish", id, review, "--as", "pr", "--check", "false"])
 						.exitCode,
@@ -483,7 +487,39 @@ else if (args[1] === "create" || args[1] === "edit") {
 			});
 			expectNoRemoteWrites();
 		}
-		const [id, prose, planned, suggested] = ids;
+		const [id, prose, planned, defaultPr] = ids;
+		for (const { intent, deliverables, error } of [
+			{
+				intent: "Fix export in the local checkout. Deliver a patch only.",
+				deliverables: ["patch"],
+				error: "This review has no PR deliverable.",
+			},
+			{
+				intent: "Investigate the empty export mentioned in a PR.",
+				deliverables: ["pr"],
+				error: "The objective contains no code changes.",
+			},
+		]) {
+			const id = cli(["add", intent]).split(" ")[0];
+			const { workspace } = api("objective.start", { id });
+			if (deliverables.includes("patch")) {
+				writeFileSync(join(workspace, "export.txt"), "empty export");
+				git(workspace, "add", "export.txt");
+				git(workspace, "commit", "-qm", "fix(export): write empty export");
+			}
+			api("objective.plan", {
+				id,
+				playbook: "bug-fix",
+				deliverables,
+				steps: [{ id: "inspect", title: "Inspect exports" }],
+			});
+			api("step.start", { id, step: "inspect" });
+			api("step.done", { id, step: "inspect", evidence: "Inspected fixture" });
+			const result = api("objective.finish", { id, body: "Reviewed exports" });
+			expect(Boolean(result.patch)).toBe(deliverables.includes("patch"));
+			expect(() => api("result.publish", { id })).toThrow(error);
+			expectNoRemoteWrites();
+		}
 		expect(api("result.publish", { id }).url).toBe(url);
 		const calls = () =>
 			readFileSync(ghCalls, "utf8")
@@ -529,9 +565,14 @@ else if (args[1] === "create" || args[1] === "edit") {
 		const plannedCreate = calls().at(-1) ?? [];
 		expect(plannedCreate[1]).toBe("create");
 		expect(plannedCreate[plannedCreate.indexOf("--title") + 1]).toBe(planTitle);
-		expect(git(remote, "for-each-ref", "--format=%(refname)")).not.toContain(
-			`refs/heads/kiros/${suggested}`,
-		);
+		const published = api("result.publish", { id: defaultPr });
+		expect(published.url).toBe(url);
+		const defaultCreate = calls().at(-1) ?? [];
+		expect(defaultCreate[1]).toBe("create");
+		expect(defaultCreate).toContain("--draft");
+		expect(
+			git(remote, "rev-parse", `refs/heads/kiros/${defaultPr}`).trim(),
+		).toBe(published.head);
 	} finally {
 		rmSync(temp, { recursive: true, force: true });
 	}
