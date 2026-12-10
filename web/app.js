@@ -842,6 +842,11 @@ document.addEventListener("click", (event) => {
 		} else if (action === "review") {
 			reviewNumber = Number(id);
 			refresh();
+		} else if (action === "copy-review-link" && review?.htmlPath) {
+			navigator.clipboard
+				.writeText(new URL(review.htmlPath, location.href).href)
+				.then(() => tell("Review link copied."))
+				.catch(() => tell("Couldn’t copy the review link."));
 		} else if (action === "patch" && review) downloadPatch(objective, review);
 		else objectiveAction(action, button.dataset.retry === "true");
 	}
