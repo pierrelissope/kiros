@@ -144,18 +144,36 @@ try {
 		const bounds = () => Promise.all(chrome.map((part) => part.boundingBox()));
 		const before = await bounds();
 
+		await pane.evaluate((el) => {
+			el.removeAttribute("data-wheel-settled");
+			el.addEventListener(
+				"scrollend",
+				() => el.setAttribute("data-wheel-settled", ""),
+				{ once: true },
+			);
+		});
 		await page.mouse.move(paneBox.x + 8, paneBox.y + 8);
 		await page.mouse.wheel(0, 240);
 		await page.waitForFunction(
-			(selector) => document.querySelector(selector)?.scrollTop,
+			(selector) =>
+				document.querySelector(selector)?.hasAttribute("data-wheel-settled"),
 			paneSelector,
 		);
 		const wheelOffset = await pane.evaluate((el) => el.scrollTop);
+		assert.ok(wheelOffset > 0);
 		await press("Control+d");
+		await page.waitForFunction(
+			({ selector, offset }) =>
+				(document.querySelector(selector)?.scrollTop ?? offset) > offset,
+			{ selector: paneSelector, offset: wheelOffset },
+		);
 		const downOffset = await pane.evaluate((el) => el.scrollTop);
-		assert.ok(downOffset > wheelOffset);
 		await press("Control+u");
-		assert.ok((await pane.evaluate((el) => el.scrollTop)) < downOffset);
+		await page.waitForFunction(
+			({ selector, offset }) =>
+				(document.querySelector(selector)?.scrollTop ?? offset) < offset,
+			{ selector: paneSelector, offset: downOffset },
+		);
 		assert.deepEqual(await bounds(), before);
 		await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
 		await page.mouse.wheel(0, 3000);
