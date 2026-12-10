@@ -285,6 +285,8 @@ function executionFeed(objective, review) {
 
 export function objectiveView(objective, { filter, step, review, workerList }) {
 	const steps = objective.plan?.steps ?? [];
-	return `${detailHeader(objective, review)}${pipeline(steps, step)}
-		<div class="split">${executionFeed(objective, review)}<aside class="inspector">${workersPanel(workerList)}${stepInspector(objective, steps, filter, step)}</aside></div>`;
+	return `${detailHeader(objective, review)}
+		<div id="objective-body">${pipeline(steps, step)}
+			<div class="split">${executionFeed(objective, review)}<aside class="inspector">${workersPanel(workerList)}${stepInspector(objective, steps, filter, step)}</aside></div>
+		</div>`;
 }
