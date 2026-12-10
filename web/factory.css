@@ -567,6 +567,19 @@ button:disabled {
 	width: 13px;
 	height: 13px;
 }
+details > summary.group {
+	width: 100%;
+	margin: 0;
+	border-radius: 0;
+	color: var(--ink);
+	list-style: none;
+}
+summary.group .group-toggle {
+	margin-left: auto;
+}
+details:not([open]) > summary.group .group-toggle {
+	transform: rotate(-90deg);
+}
 .queueRow {
 	padding-block: 7px;
 	min-height: 49px;
@@ -654,19 +667,22 @@ button:disabled {
 	background: #a4a8ae;
 }
 .tone-decision,
-.tone-blocked {
+.tone-blocked,
+.tone-pr-attention {
 	color: var(--amber);
 }
 .tone-running {
 	color: var(--blue);
 }
-.tone-review {
+.tone-review,
+.tone-pr-open {
 	color: var(--violet);
 }
 .tone-failed {
 	color: var(--danger);
 }
-.tone-done {
+.tone-done,
+.tone-merged {
 	color: var(--green);
 }
 .tone-ready,

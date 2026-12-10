@@ -109,6 +109,7 @@ export function webPort(args: string[]) {
 }
 
 export function serveWeb(core: Kiros, port = 0) {
+	core.enablePullRequestRefresh();
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port,

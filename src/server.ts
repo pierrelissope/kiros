@@ -23,6 +23,7 @@ export async function runApi(root: string, call: Request) {
 
 // Local clients share the API over a socket in the repository's private state directory.
 export function serve(core: Kiros) {
+	core.enablePullRequestRefresh();
 	const unix = join(core.state, "api.sock");
 	const server = Bun.serve({
 		unix,
