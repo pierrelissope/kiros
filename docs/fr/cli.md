@@ -12,6 +12,10 @@ Lance Kiros depuis le dépôt du projet ou utilise `kiros -C CHEMIN COMMANDE` de
 | Tu acceptes la version examinée | `kiros complete ID REVUE` | L’objectif passe à `done`. Ses notes dans `kiros show ID` indiquent la revue acceptée. Le rapport et le patch restent accessibles. |
 | Tu veux demander une modification | `kiros follow-up ID REVUE "Couvrir le cas du fichier vide"` | Une demande sur la dernière revue rouvre l’objectif, y compris après son acceptation. L’agent choisit son mode de travail et la prochaine livraison indique à quelle revue elle répond. |
 
+Pour enregistrer une page HTML autonome avec la revue Markdown, lance `kiros finish ID revue.md --html revue.html`. Si la version consultée contient du HTML, `kiros review ID` indique son chemin. Ouvre ce chemin à l’adresse locale affichée par `kiros web`.
+
+Le panneau de revue affiche le HTML et garde le Markdown accessible. Utilise **Open full page** pour lire la page dans son propre onglet, **Copy link** pour copier l’URL locale ou **Download HTML** pour enregistrer un seul fichier à lire hors ligne. Le lien désigne une version précise et dépend de l’adresse du serveur local. Choisis un port fixe pour réutiliser le lien après un redémarrage du serveur.
+
 **Dans le navigateur**, ouvre l’objectif dans **In review**, lis la dernière revue réussie et choisis **Mark as done** en haut de la fiche. Confirme son numéro. Tu retrouves l’objectif dans **Done** dans la barre latérale. **Request follow-up** se trouve sous la revue enregistrée. [Ouvrir la factory](get-started.md#ouvrir-la-factory)
 
 Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si une nouvelle revue a été livrée, lis cette version. Résous les décisions ouvertes et termine les étapes restantes. Si un contrôle a échoué ou que le commit de la copie de travail a changé, corrige le problème et livre une nouvelle revue avec `kiros finish`. Accepter deux fois la même revue conserve une seule note d’acceptation.

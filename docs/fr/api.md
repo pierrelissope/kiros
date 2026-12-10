@@ -20,7 +20,7 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `objective.start` | id | Copie de travail et pratiques retenues |
 | `objective.stop` | id | Arrête le travail et renvoie l’objectif arrêté. Son plan, sa copie de travail et ses revues restent consultables. |
 | `objective.delete` | id | Retire de Kiros un objectif en file, arrêté ou terminé. Renvoie `{id, status: "deleted"}`. |
-| `objective.finish` | id, body, [deliverables], [checks] | Vérifie le commit et enregistre la revue ou le rapport Markdown |
+| `objective.finish` | id, body, [html], [deliverables], [checks] | Vérifie le commit et enregistre la revue Markdown avec son HTML facultatif |
 | `objective.complete` | id, review | Accepte la dernière revue vérifiée et renvoie l’objectif avec `status` et `phase` à `done` |
 | `result.get` | id, [number] | Revue, commits, patch et sorties des vérifications |
 | `result.publish` | id | Ouvre ou met à jour la draft PR |
@@ -28,6 +28,10 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `improvement.list` | — | Regroupe les difficultés par description. Relie un objectif de suivi avec `source`. |
 
 À la création, `deliverables` contient les types exigés, par exemple `["pr","report"]`. Omettre le champ laisse le choix à l’agent. Au cadrage, `requestedDeliverables` dans `objective.plan` permet de consigner les types explicitement demandés dans le texte de l’objectif. Le plan peut proposer et réviser la liste en conservant les types exigés. À la livraison, `body` contient la revue commune. Chaque élément de `deliverables` peut être un type seul ou un objet avec `kind`, `title` et un `body` Markdown. Le texte est enregistré avec cette version du résultat. Si tu omets la liste, la revue sert de contenu aux types prévus.
+
+Fournis une chaîne facultative `html` avec le `body` Markdown dans `objective.finish`. Passe le document complet, avec le CSS en ligne et les preuves intégrées sous forme d’URL `data:`. Kiros le conserve avec cette version de la revue. L’API du moteur le renvoie dans le champ `html` de `result.get`. Les revues enregistrées sans HTML gardent leur affichage Markdown.
+
+Pour une PR prévue dans Kiros, conserve les paragraphes masqués `data-kiros-review-pr` du gabarit livré avec `kiros skill kiros-feature-review`. Le serveur web renseigne les deux liens à partir de l’URL de la PR publiée pour cette version.
 
 La création, le lancement et l’enregistrement de la revue d’un objectif avec un livrable `pr` restent locaux. Si tu demandes une PR, dans le champ `deliverables` de `objective.add` ou explicitement dans le texte de l’objectif, l’agent appelle `result.publish` après la réussite des contrôles dans `objective.finish`. Ta demande autorise déjà cet appel. Une simple mention ou une PR proposée par l’agent exige encore une autorisation de publier.
 
@@ -115,7 +119,9 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
-`web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides. Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` aux champs de la revue enregistrée.
+`web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides.
+
+Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` pour le rendu Markdown. Si la revue contient un document HTML, la réponse fournit `htmlPath` à la place du champ `html` brut. `GET /review?objective=ID&number=REVUE` sert le document de cette version. Ajoute `&download=1` pour le télécharger comme fichier HTML. Le serveur web isole le document et bloque les scripts ainsi que le chargement de ressources réseau.
 
 `web.projectRules` renvoie `instructions`, `storage`, `guides` et `privateGuidance` pour l’écran des réglages. `web.saveProjectInstructions` enregistre les instructions via `project.configure` et échoue si `previous` ne correspond plus au texte stocké. `web.readProjectGuide` et `web.saveProjectGuide` lisent et écrivent un guide Markdown de `.kiros/`, et `revision` refuse un enregistrement par-dessus une modification plus récente. Chaque enregistrement renvoie `{saved: true}`.
 
