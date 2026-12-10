@@ -4,6 +4,7 @@ import type { snapshot } from "./workspace";
 
 export type Review = ReturnType<typeof snapshot> & {
 	review: string;
+	html?: string;
 	deliverables: Deliverable[];
 	url?: string;
 	stale: boolean | null;
@@ -11,6 +12,11 @@ export type Review = ReturnType<typeof snapshot> & {
 	followUpOf?: number;
 	risk?: RiskAssessment;
 };
+
+export function reviewPath(id: string, number: number) {
+	return `/review?${new URLSearchParams({ objective: id, number: String(number) })}`;
+}
+
 export function markdown(result: Review) {
 	const tests = result.checks.map(
 		(c) => `- ${c.passed ? "PASS" : "FAIL"} · ${c.command}`,

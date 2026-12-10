@@ -22,7 +22,7 @@ import { settings } from "./project";
 import { listGuides, readGuide, saveGuide } from "./project-memory";
 import type { Review } from "./review";
 import { runApi } from "./server";
-import { renderWebReview } from "./web-review";
+import { renderWebReview, serveReview } from "./web-review";
 import {
 	type WorkerObjective,
 	workerAction,
@@ -117,7 +117,14 @@ export function serveWeb(core: Kiros, port = 0) {
 		async fetch(request, server) {
 			if (request.headers.get("host") !== server.url.host)
 				return errorResponse("Unknown host.", 403);
-			const path = new URL(request.url).pathname;
+			const url = new URL(request.url);
+			const path = url.pathname;
+			if (path === "/review") {
+				if (request.method !== "GET") return errorResponse("Use GET.", 405);
+				return (
+					serveReview(core, url, headers) ?? errorResponse("Not found.", 404)
+				);
+			}
 			if (path !== "/api") {
 				const asset = assets.get(path);
 				if (!asset || request.method !== "GET")
@@ -240,7 +247,9 @@ export function serveWeb(core: Kiros, port = 0) {
 				}
 				const data = core.call({ method, params });
 				return Response.json(
-					method === "result.get" ? renderWebReview(data as Review) : data,
+					method === "result.get"
+						? renderWebReview(String(params.id).trim(), data as Review)
+						: data,
 					{ headers },
 				);
 			} catch (error) {

@@ -8,7 +8,7 @@ import { sharedInbox } from "./inbox";
 import type { metrics } from "./learning";
 import type { PlanView } from "./plan";
 import type { Practices } from "./project";
-import { markdown, type Review } from "./review";
+import { markdown, type Review, reviewPath } from "./review";
 import { serve } from "./server";
 import { checkForAutomaticUpdate, followWebUpdates, update } from "./update";
 import { serveWeb, webPort } from "./web";
@@ -52,7 +52,7 @@ const help = `Kiros · a local software factory
   kiros renew REF REVISION [EXPIRY]
   kiros applied REF COMMIT      Record the integrated fix for a measured cause
   kiros improvements             Show recurrence before and after adoption
-  kiros finish ID FILE [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save Markdown
+  kiros finish ID FILE [--html FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
   kiros review ID [REVIEW]               Read the review artifact or report
   kiros complete ID REVIEW      Accept the verified review and mark the objective done
   kiros patch ID                Write the verified patch to stdout
@@ -658,8 +658,9 @@ async function main() {
 				request = { method: "objective.start", params: { id } };
 				break;
 			case "finish": {
-				if (!args[1]) throw Error("Usage: kiros finish ID FILE");
+				if (!args[1]) throw Error("Usage: kiros finish ID FILE [--html FILE]");
 				const checks: string[] = [];
+				let htmlFile: string | undefined;
 				const deliverables: (
 					| string
 					| { kind: string; title: string; body: string }
@@ -675,9 +676,10 @@ async function main() {
 							body: readFileSync(value, "utf8"),
 						});
 					else if (args[index] === "--check") checks.push(value);
+					else if (args[index] === "--html") htmlFile = value;
 					else
 						throw Error(
-							"Expected --as KIND, --report FILE, --artifact FILE or --check COMMAND.",
+							"Expected --html FILE, --as KIND, --report FILE, --artifact FILE or --check COMMAND.",
 						);
 				}
 				request = {
@@ -685,6 +687,10 @@ async function main() {
 					params: {
 						id,
 						body: readFileSync(args[1], "utf8"),
+						html:
+							htmlFile === undefined
+								? undefined
+								: readFileSync(htmlFile, "utf8"),
 						deliverables: deliverables.length ? deliverables : undefined,
 						checks,
 					},
@@ -727,6 +733,10 @@ async function main() {
 						`\n\nPolicy: ${JSON.stringify(policy)}\nGitHub merge conditions are evaluated separately.`,
 				);
 			}
+			if (review.html)
+				console.log(
+					`\nHTML review: run kiros web in this repository and open ${reviewPath(id, review.number)} on the printed server address.`,
+				);
 		} else if (cmd === "patch") {
 			const { patch, patchEncoding } = result as Review;
 			process.stdout.write(Buffer.from(patch, patchEncoding));

@@ -243,14 +243,24 @@ function savedReview(objective, review) {
 			? `<details id="artifact-${review.number}-${index}"><summary>${esc(item.title ?? kinds[item.kind] ?? item.kind)}</summary><div class="review-text" id="artifact-body-${review.number}-${index}">${item.bodyHtml ?? esc(item.body)}</div></details>`
 			: "",
 	);
+	const markdown = `<div class="review-text" id="review-body-${review.number}">${review.reviewHtml ?? esc(review.review)}</div>`;
+	const htmlPath = review.htmlPath && esc(review.htmlPath);
+	const content = htmlPath
+		? `<div class="filters review-links" aria-label="HTML review">
+			<a class="btn" href="${htmlPath}" target="_blank" rel="noopener noreferrer">Open full page</a>
+			<button class="btn" data-action="copy-review-link">Copy link</button>
+			<a class="btn" href="${htmlPath}&amp;download=1" download>Download HTML</a>
+		</div>
+		<iframe class="review-frame" title="HTML review ${review.number}" src="${htmlPath}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+		<details id="review-markdown-${review.number}"><summary>Markdown review</summary>${markdown}</details>`
+		: markdown;
 	return `<section class="saved-review" id="review-${review.number}"><div class="asideTitle"><h2>Review ${review.number}</h2><small>Commit <code>${esc(review.head.slice(0, 9))}</code></small></div>
 		${versions ? `<div class="filters" aria-label="Review versions">${versions}</div>` : ""}
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
-		${reviewRisk(review)}
-		<div class="review-text" id="review-body-${review.number}">${review.reviewHtml ?? esc(review.review)}</div>${artifacts.join("")}
-		${checkResults(review)}${patchView(review)}${url}${next}
+		${content}${artifacts.join("")}
+		${checkResults(review)}${reviewRisk(review)}${patchView(review)}${url}${next}
 	</section>`;
 }
 

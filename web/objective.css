@@ -84,6 +84,15 @@
 	margin: 10px 0;
 	line-height: 1.65;
 }
+.review-frame {
+	display: block;
+	width: 100%;
+	height: 72vh;
+	margin: 12px 0;
+	border: 1px solid var(--edge);
+	border-radius: 6px;
+	background: #1c1c1e;
+}
 .saved-review pre {
 	max-height: 18rem;
 	overflow: auto;

@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { Kiros } from "../src/core";
 import { git } from "../src/project";
 import { serve } from "../src/server";
+import { serveWeb } from "../src/web";
 
 test("the CLI manages private practices using their current revisions", () => {
 	const root = mkdtempSync(join(tmpdir(), "kiros-cli-"));
@@ -101,6 +102,7 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 	git(root, "commit", "-qm", "init", "--allow-empty");
 	const core = new Kiros(root);
 	const { server, unix } = serve(core);
+	const web = serveWeb(core);
 	const api = async (method: string, params = {}) => {
 		const response = await fetch("http://localhost/api", {
 			unix,
@@ -148,19 +150,51 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 			}
 			const body =
 				"## Why\n\nEmpty exports should work.\n\n## How\n\nReturn an empty result.";
-			writeFileSync(join(temp, "review.md"), body);
-			if (format === "report")
-				await api("objective.finish", { id: row.id, body });
-			else {
+			const reviewFile = join(temp, "review.md");
+			writeFileSync(reviewFile, body);
+			const prHtml =
+				"<p data-kiros-review-pr hidden><a>Pull request</a></p><h1>Exports</h1><p data-kiros-review-pr hidden><a>Pull request</a></p>";
+			const htmlFile = join(temp, "review.html");
+			if (format === "report") {
+				const params = { id: row.id, body };
+				const legacy = await api("objective.finish", params);
+				await expect(
+					api("objective.finish", { ...params, html: " \n" }),
+				).rejects.toThrow("HTML review must be a non-empty string.");
+				const html = "\n<!doctype html><h1>Vérifier les exports</h1>\n";
+				writeFileSync(htmlFile, html);
+				cli(["finish", row.id, reviewFile, "--html", htmlFile]);
+				rmSync(htmlFile);
+				const saved = await api("result.get", { id: row.id });
+				expect(saved.number).not.toBe(legacy.number);
+				expect(saved.html).toBe(html);
+				expect(cli(["review", row.id])).toContain(
+					`/review?objective=${row.id}&number=${saved.number}`,
+				);
+				const updated = await api("objective.finish", {
+					...params,
+					html: "<h1>Updated exports</h1>",
+				});
+				expect(updated.number).not.toBe(saved.number);
+				expect(
+					await api("result.get", { id: row.id, number: saved.number }),
+				).toMatchObject({ html, review: body });
+				expect(cli(["review", row.id, String(legacy.number)])).not.toContain(
+					"HTML review:",
+				);
+			} else {
+				writeFileSync(htmlFile, prHtml);
 				const benchmark = join(temp, "benchmark.md");
 				writeFileSync(benchmark, "Median export time fell from 5 s to 1 s.");
-				expect(() =>
-					cli(["finish", row.id, join(temp, "review.md"), "--as", "pr"]),
-				).toThrow("Missing requested deliverables: report");
+				expect(() => cli(["finish", row.id, reviewFile, "--as", "pr"])).toThrow(
+					"Missing requested deliverables: report",
+				);
 				cli([
 					"finish",
 					row.id,
-					join(temp, "review.md"),
+					reviewFile,
+					"--html",
+					htmlFile,
 					"--as",
 					"pr",
 					"--report",
@@ -202,9 +236,22 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 				TEST_REMOTE: bare,
 				TEST_BODY: artifact,
 			};
+			const before = await api("result.get", { id: row.id });
+			const reviewAddress = new URL("/review", web.address);
+			reviewAddress.searchParams.set("objective", row.id);
+			reviewAddress.searchParams.set("number", String(before.number));
+			expect(await (await fetch(reviewAddress)).text()).toBe(prHtml);
 			const url = cli(["publish", row.id], env).trim();
 			expect(url).toBe("https://github.com/example/kiros-test/pull/1");
 			const result = await api("result.get", { id: row.id });
+			expect(result.html).toBe(prHtml);
+			const rendered = prHtml.replaceAll(
+				" hidden><a>",
+				`><a href="${url}" target="_blank" rel="noopener noreferrer">`,
+			);
+			expect(await (await fetch(reviewAddress)).text()).toBe(rendered);
+			reviewAddress.searchParams.set("download", "1");
+			expect(await (await fetch(reviewAddress)).text()).toBe(rendered);
 			expect(git(bare, "rev-parse", `refs/heads/kiros/${row.id}`).trim()).toBe(
 				result.head,
 			);
@@ -227,6 +274,7 @@ test("the skill transport and a frontend share a report, patch and PR artifact",
 					await api("objective.finish", {
 						id: row.id,
 						body,
+						html: prHtml,
 						deliverables: result.deliverables,
 					})
 				).number,
@@ -255,6 +303,7 @@ case "$2" in list) echo '[{"url":"https://github.com/example/kiros-test/pull/1",
 		}
 	} finally {
 		await server.stop(true);
+		await web.server.stop(true);
 		core.close();
 		rmSync(temp, { recursive: true, force: true });
 	}

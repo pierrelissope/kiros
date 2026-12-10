@@ -209,8 +209,39 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 		expect(artifact).toContain('href="https://example.org/guide"');
 		expect(artifact).not.toContain("file:");
 		expect(artifact).not.toContain("<img");
+		expect(review.htmlPath).toBeUndefined();
+		const html = '<!doctype html><h1>Export review</h1><img src="/api">';
+		const saved = core.call({
+			method: "objective.finish",
+			params: { id, body, html },
+		}) as { number: number };
+		const rendered = await api("result.get", { id, number: saved.number });
+		expect(rendered.html).toBeUndefined();
+		expect(rendered.reviewHtml).toContain("<strong>Verified</strong>");
+		const url = new URL(rendered.htmlPath, address);
+		const full = await fetch(url);
+		expect(full.status).toBe(200);
+		expect(full.headers.get("content-security-policy")).toContain("sandbox");
+		expect(full.headers.get("content-security-policy")).toContain(
+			"connect-src 'none'",
+		);
+		expect(full.headers.get("content-security-policy")).toContain(
+			"frame-ancestors 'self'",
+		);
+		expect(await full.text()).toBe(html);
+		url.searchParams.set("download", "1");
+		const download = await fetch(url);
+		expect(download.headers.get("content-disposition")).toBe(
+			`attachment; filename="kiros-review-${saved.number}.html"`,
+		);
+		expect(await download.text()).toBe(html);
+		url.searchParams.set("number", String(review.number));
+		expect((await fetch(url)).status).toBe(404);
+		url.searchParams.set("number", String(saved.number));
+		url.searchParams.set("objective", "another-objective");
+		expect((await fetch(url)).status).toBe(404);
 		expect(
-			(await api("objective.complete", { id, review: review.number })).status,
+			(await api("objective.complete", { id, review: saved.number })).status,
 		).toBe("done");
 		expect((await api("web.overview")).objectives[0].phase).toBe("done");
 
