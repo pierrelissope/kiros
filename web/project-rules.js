@@ -74,11 +74,7 @@ export function projectRulesView(rules) {
 }
 
 function editRiskPolicy(previous, { api, form }) {
-	const paths = (value) =>
-		value
-			.split("\n")
-			.map((line) => line.trim())
-			.filter(Boolean);
+	const paths = (value) => String(value).split(/\r?\n/).filter(Boolean);
 	form(
 		{
 			title: "Edit pull request risk policy",
@@ -127,20 +123,14 @@ function editRiskPolicy(previous, { api, form }) {
 				},
 			],
 		},
-		async ({
-			mode,
-			mergeBelow,
-			lowRiskPaths,
-			humanReviewPaths,
-			disabledLevels,
-		}) => {
+		async ({ mode, mergeBelow, disabledLevels }, raw) => {
 			await api("project.setRiskPolicy", {
 				previous,
 				policy: {
 					mode,
 					mergeBelow: mergeBelow === "off" ? null : Number(mergeBelow),
-					lowRiskPaths: paths(lowRiskPaths),
-					humanReviewPaths: paths(humanReviewPaths),
+					lowRiskPaths: paths(raw.get("lowRiskPaths")),
+					humanReviewPaths: paths(raw.get("humanReviewPaths")),
 					disabledLevels: disabledLevels.trim()
 						? disabledLevels.split(",").map(Number)
 						: [],
