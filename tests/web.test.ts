@@ -592,13 +592,25 @@ test("the project web client edits rules and Markdown within project memory", as
 			humanReviewPaths: [],
 			disabledLevels: [],
 		};
-		core.call({
-			method: "project.setRiskPolicy",
-			params: {
-				previous: { mergeBelow: null, lowRiskPaths: [] },
+		const previousPolicy = (await api("web.projectRules")).riskPolicy;
+		expect(
+			await api("project.setRiskPolicy", {
+				previous: previousPolicy,
 				policy: riskPolicy,
-			},
-		});
+			}),
+		).toEqual(riskPolicy);
+		await expect(
+			api("project.setRiskPolicy", {
+				previous: previousPolicy,
+				policy: { ...riskPolicy, mergeBelow: 3 },
+			}),
+		).rejects.toThrow("PR risk policy changed");
+		await expect(
+			api("project.setRiskPolicy", {
+				previous: riskPolicy,
+				policy: { ...riskPolicy, mergeBelow: 1 },
+			}),
+		).rejects.toThrow("mergeBelow must be null");
 		const id = "practices";
 		core.call({
 			method: "objective.add",

@@ -63,7 +63,7 @@ For an eligible PR, save the HTML review and a `mergeProof` such as `{"scopePath
 
 The agent follows CI and calls `result.merge` with the PR number and a `merge`, `squash`, or `rebase` method. The PR can be opened separately or with `result.publish`. It must be in the project repository and match the verified commit and target. The latest review must include passing Kiros checks and all decisions must be resolved. Kiros reassesses the diff against the current GitHub target and requires its commit in the verified head. GitHub must report the PR ready, the reported checks passing, and any required review satisfied. The merge account must be subject to the repository's protections.
 
-Observation mode records `would-merge` when Kiros would send a merge request. GitHub still decides whether the request can succeed. Only `mode: "automatic"` requests a merge. The other statuses are `human-review`, `blocked`, `merged`, `already-merged`, and `merge-unconfirmed`. An interrupted run leaves a record with status `interrupted`. `result.mergeHistory` returns the policy snapshot, PR number, verified head, decision, and any recorded follow-up outcomes. Change policy from a trusted checkout. Browser settings show the current policy.
+Observation mode records `would-merge` when Kiros would send a merge request. GitHub still decides whether the request can succeed. Only `mode: "automatic"` requests a merge. The other statuses are `human-review`, `blocked`, `merged`, `already-merged`, and `merge-unconfirmed`. An interrupted run leaves a record with status `interrupted`. `result.mergeHistory` returns the policy snapshot, PR number, verified head, decision, and any recorded follow-up outcomes. Change policy from a trusted checkout. Edit the policy in Web settings. The browser uses the same validation and stale-write checks as the local API.
 
 Kiros uses an immediate merge and rereads the target before the request. The GitHub endpoint atomically guards the head SHA only. Repository rules requiring an up-to-date branch protect against target advances during the final request. GitHub merge queues and ambiguous states require manual handling.
 
@@ -143,6 +143,7 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | --- | --- |
 | `web.overview` | None |
 | `web.projectRules` | None |
+| `project.setRiskPolicy` | `previous`, `policy` |
 | `web.saveProjectInstructions` | `instructions`, `previous` |
 | `web.readProjectGuide` | `path` |
 | `web.saveProjectGuide` | `path`, `body`, `revision` |

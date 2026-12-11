@@ -58,7 +58,7 @@ Pour une PR admissible, enregistre la revue HTML et une preuve `mergeProof` tell
 
 L’agent suit la CI puis appelle `result.merge` avec le numéro de PR et une méthode parmi `merge`, `squash` et `rebase`. La PR peut avoir été ouverte séparément ou avec `result.publish`. Elle doit appartenir au dépôt du projet et correspondre au commit vérifié et à la branche cible. La dernière revue doit contenir des vérifications Kiros réussies et toutes les décisions doivent être résolues. Kiros réévalue le diff face à la cible GitHub et exige que son commit figure dans l’historique du candidat. GitHub doit indiquer que la PR est prête, que les checks signalés passent et que la revue requise est satisfaite. Le compte de fusion doit être soumis aux protections du dépôt.
 
-Le mode observation consigne `would-merge` quand Kiros enverrait la demande de fusion. GitHub décide si la demande peut aboutir. Seul le mode `automatic` lance la fusion. Les autres résultats sont `human-review`, `blocked`, `merged` `already-merged` et `merge-unconfirmed`. Une exécution interrompue laisse une tentative au statut `interrupted`. `result.mergeHistory` renvoie la politique appliquée, la PR, le SHA vérifié, la décision et ses suites enregistrées. Modifie la politique depuis un checkout de confiance. Elle est visible dans les paramètres Web.
+Le mode observation consigne `would-merge` quand Kiros enverrait la demande de fusion. GitHub décide si la demande peut aboutir. Seul le mode `automatic` lance la fusion. Les autres résultats sont `human-review`, `blocked`, `merged` `already-merged` et `merge-unconfirmed`. Une exécution interrompue laisse une tentative au statut `interrupted`. `result.mergeHistory` renvoie la politique appliquée, la PR, le SHA vérifié, la décision et ses suites enregistrées. Modifie la politique depuis un checkout de confiance. Modifie-la dans les paramètres Web. Le navigateur applique la même validation et refuse d’écraser une modification plus récente.
 
 Kiros demande une fusion immédiate et relit la cible juste avant. L’API GitHub verrouille atomiquement le SHA de la tête seul. Une règle de branche à jour protège contre une avancée de la cible pendant l’appel final. Les files de fusion et les états ambigus nécessitent un traitement manuel.
 
@@ -136,6 +136,7 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | --- | --- |
 | `web.overview` | Aucun |
 | `web.projectRules` | None |
+| `project.setRiskPolicy` | `previous`, `policy` |
 | `web.saveProjectInstructions` | `instructions`, `previous` |
 | `web.readProjectGuide` | `path` |
 | `web.saveProjectGuide` | `path`, `body`, `revision` |

@@ -9,6 +9,7 @@ function riskPolicyView({
 }) {
 	return `<section class="project-rules" aria-labelledby="pr-risk-policy-heading">
 		<h2 id="pr-risk-policy-heading">Pull request risk policy</h2>
+		<button class="btn" type="button" data-action="project-risk-policy">Edit pull request risk policy</button>
 		<p>${mode === "automatic" ? "Automatic merge mode" : "Observation mode. Kiros records decisions without merging."}</p>
 		<p>${mergeBelow === null ? "Automatic merge is disabled." : `Risk levels below ${esc(mergeBelow)} qualify for automatic merge, subject to GitHub checks.`}</p>
 		${disabledLevels.length ? `<p>Levels always sent to review: ${esc(disabledLevels.join(", "))}.</p>` : ""}
@@ -72,6 +73,84 @@ export function projectRulesView(rules) {
 	</section>${rules?.riskPolicy ? riskPolicyView(rules.riskPolicy) : ""}${privatePractices}`;
 }
 
+function editRiskPolicy(previous, { api, form }) {
+	const paths = (value) =>
+		value
+			.split("\n")
+			.map((line) => line.trim())
+			.filter(Boolean);
+	form(
+		{
+			title: "Edit pull request risk policy",
+			description:
+				"Automatic mode allows Kiros to attempt a merge after verification. Observation mode records what Kiros would do.",
+			fields: [
+				{
+					name: "mode",
+					label: "Mode",
+					type: "select",
+					value: previous.mode,
+					options: [
+						{ value: "observe", label: "Observation" },
+						{ value: "automatic", label: "Automatic merge" },
+					],
+				},
+				{
+					name: "mergeBelow",
+					label: "Eligible risk levels",
+					type: "select",
+					value: String(previous.mergeBelow ?? "off"),
+					options: [
+						{ value: "off", label: "None" },
+						{ value: "2", label: "Level 1 only" },
+						{ value: "3", label: "Levels 1–2" },
+						{ value: "4", label: "Levels 1–3" },
+						{ value: "5", label: "Levels 1–4" },
+					],
+				},
+				{
+					name: "lowRiskPaths",
+					label: "Level 1 paths (one .md or .txt file per line)",
+					type: "textarea",
+					value: previous.lowRiskPaths.join("\n"),
+				},
+				{
+					name: "humanReviewPaths",
+					label: "Human review paths (one per line, end folders with /)",
+					type: "textarea",
+					value: previous.humanReviewPaths.join("\n"),
+				},
+				{
+					name: "disabledLevels",
+					label: "Levels that always require review (comma-separated)",
+					value: previous.disabledLevels.join(", "),
+				},
+			],
+		},
+		async ({
+			mode,
+			mergeBelow,
+			lowRiskPaths,
+			humanReviewPaths,
+			disabledLevels,
+		}) => {
+			await api("project.setRiskPolicy", {
+				previous,
+				policy: {
+					mode,
+					mergeBelow: mergeBelow === "off" ? null : Number(mergeBelow),
+					lowRiskPaths: paths(lowRiskPaths),
+					humanReviewPaths: paths(humanReviewPaths),
+					disabledLevels: disabledLevels.trim()
+						? disabledLevels.split(",").map(Number)
+						: [],
+				},
+			});
+			return "Pull request risk policy saved.";
+		},
+	);
+}
+
 function privatePracticeAction(action, id, { api, form, rules }) {
 	const adding = action === "project-private-add";
 	const practice = rules.privatePractices.find((row) => row.id === Number(id));
@@ -127,6 +206,10 @@ export async function projectRulesAction(
 	{ api, form, rules, isCurrent },
 ) {
 	if (!rules || rules.error) return;
+	if (action === "project-risk-policy" && rules.riskPolicy) {
+		editRiskPolicy(rules.riskPolicy, { api, form });
+		return;
+	}
 	if (action.startsWith("project-private-")) {
 		privatePracticeAction(action, path, { api, form, rules });
 		return;

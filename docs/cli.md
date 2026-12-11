@@ -44,6 +44,8 @@ Acceptance records the human review decision. Publishing a PR and merging its co
 
 ## Route PRs by risk
 
+In Kiros Web, open **Settings**, choose **Edit pull request risk policy**, and select which levels are eligible. Use **Observation** to record decisions without merging, or **Automatic merge** to let Kiros attempt a merge after verification.
+
 Run `kiros risk-policy show` to read the current policy. Save its JSON to a file, then run `kiros risk-policy set PREVIOUS.json POLICY.json` with the previous and proposed policy. A policy with `"mergeBelow": 2` makes only level 1 eligible. Read the level and reasons with `kiros review ID` or in the saved HTML review under Verification.
 
 For eligible changes, save the HTML review and the verified scope with `kiros finish ID REVIEW.md --html REVIEW.html --merge-proof PROOF.json`. After following CI, the agent can run `kiros merge ID PR METHOD` with the GitHub PR number and a method of `merge`, `squash`, or `rebase`. In observation mode the command records the outcome without merging. It exits unsuccessfully with a JSON reason for `blocked` or `human-review`.
