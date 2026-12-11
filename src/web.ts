@@ -58,6 +58,7 @@ const assets = new Map<string, [string, string | Blob]>([
 const parameters = new Map<string, string[]>([
 	["web.overview", []],
 	["web.projectRules", []],
+	["project.setRiskPolicy", ["previous", "policy"]],
 	["web.saveProjectInstructions", ["instructions", "previous"]],
 	["web.readProjectGuide", ["path"]],
 	["web.saveProjectGuide", ["path", "body", "revision"]],
@@ -192,6 +193,7 @@ export function serveWeb(core: Kiros, port = 0) {
 								guides: listGuides(core.root),
 								privateGuidance: privatePractices.map(({ text }) => text),
 								privatePractices,
+								riskPolicy: core.call({ method: "project.riskPolicy" }),
 							},
 							{ headers },
 						);

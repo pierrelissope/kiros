@@ -42,6 +42,16 @@ For repository changes to integrate, the agent delivers a draft PR by default af
 
 Acceptance records the human review decision. Publishing a PR and merging its commit are separate actions. An accepted result satisfies a verified-result prerequisite. An integrated prerequisite also needs the verified commit in the dependent objective’s starting Git history. [Coordinate objectives](coordination.md)
 
+## Route PRs by risk
+
+In Kiros Web, open **Settings**, choose **Edit pull request risk policy**, and select which levels are eligible. Use **Observation** to record decisions without merging, or **Automatic merge** to let Kiros attempt a merge after verification.
+
+Run `kiros risk-policy show` to read the current policy. Save its JSON to a file, then run `kiros risk-policy set PREVIOUS.json POLICY.json` with the previous and proposed policy. A policy with `"mergeBelow": 2` makes only level 1 eligible. Read the level and reasons with `kiros review ID` or in the saved HTML review under Verification.
+
+For eligible changes, save the HTML review and the verified scope with `kiros finish ID REVIEW.md --html REVIEW.html --merge-proof PROOF.json`. After following CI, the agent can run `kiros merge ID PR METHOD` with the GitHub PR number and a method of `merge`, `squash`, or `rebase`. In observation mode the command records the outcome without merging. It exits unsuccessfully with a JSON reason for `blocked` or `human-review`.
+
+Read recorded attempts with `kiros merge-history ID`. To link evidence of a revert or rework after an automatic merge, run `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`. [PR risk and merge API](api.md#results-and-retries)
+
 ## Manage private practices
 
 Private practices apply to future objectives in this clone. You can also manage them in **Settings → Private practices** in the web client.
