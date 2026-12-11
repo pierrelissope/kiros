@@ -144,18 +144,36 @@ try {
 		const bounds = () => Promise.all(chrome.map((part) => part.boundingBox()));
 		const before = await bounds();
 
+		await pane.evaluate((el) => {
+			el.removeAttribute("data-wheel-settled");
+			el.addEventListener(
+				"scrollend",
+				() => el.setAttribute("data-wheel-settled", ""),
+				{ once: true },
+			);
+		});
 		await page.mouse.move(paneBox.x + 8, paneBox.y + 8);
 		await page.mouse.wheel(0, 240);
 		await page.waitForFunction(
-			(selector) => document.querySelector(selector)?.scrollTop,
+			(selector) =>
+				document.querySelector(selector)?.hasAttribute("data-wheel-settled"),
 			paneSelector,
 		);
 		const wheelOffset = await pane.evaluate((el) => el.scrollTop);
+		assert.ok(wheelOffset > 0);
 		await press("Control+d");
+		await page.waitForFunction(
+			({ selector, offset }) =>
+				(document.querySelector(selector)?.scrollTop ?? offset) > offset,
+			{ selector: paneSelector, offset: wheelOffset },
+		);
 		const downOffset = await pane.evaluate((el) => el.scrollTop);
-		assert.ok(downOffset > wheelOffset);
 		await press("Control+u");
-		assert.ok((await pane.evaluate((el) => el.scrollTop)) < downOffset);
+		await page.waitForFunction(
+			({ selector, offset }) =>
+				(document.querySelector(selector)?.scrollTop ?? offset) < offset,
+			{ selector: paneSelector, offset: downOffset },
+		);
 		assert.deepEqual(await bounds(), before);
 		await pane.evaluate((el) => el.scrollTo(0, el.scrollHeight));
 		await page.mouse.wheel(0, 3000);
@@ -369,8 +387,118 @@ try {
 	assert.ok(await isClamped());
 	await page.setViewportSize({ width: 1280, height: 720 });
 	await showMore.waitFor({ state: "hidden" });
+
+	const queue = await browser.newPage();
+	let anotherMerge = false;
+	let ciMerged = false;
+	await queue.route("**/api", async (route) => {
+		if (route.request().postDataJSON().method !== "web.overview")
+			return route.continue();
+		const response = await route.fetch();
+		const json = await response.json();
+		const release = json.objectives.find(
+			(job: { id: string }) => job.id === id,
+		);
+		assert.ok(release);
+		const job = (
+			id: string,
+			title: string,
+			status: string,
+			pullRequest: { state: string; reason?: string; stale?: boolean } | null,
+		) => ({ ...release, id, title, status, phase: status, pullRequest });
+		json.objectives = [
+			job("report", "Standalone report", "done", null),
+			job(
+				"ci",
+				"CI fixture",
+				"done",
+				ciMerged ? { state: "merged" } : { state: "open", reason: "ci" },
+			),
+			job("review", "Human review", "done", {
+				state: "open",
+				reason: "review",
+			}),
+			job("merged", "Merged fixture", "done", { state: "merged" }),
+			job("unknown", "Unavailable PR", "done", { state: "open", stale: true }),
+			job("closed", "Closed fixture", "done", { state: "closed" }),
+			job("unpublished", "Unpublished fixture", "done", {
+				state: "unpublished",
+			}),
+			job("running", "Running objective", "active", null),
+			job("stopped", "Stopped objective", "stopped", null),
+		];
+		if (anotherMerge)
+			json.objectives.push(
+				job("another-merge", "Another merged fixture", "done", {
+					state: "merged",
+				}),
+			);
+		await route.fulfill({ response, json });
+	});
+	await queue.goto(address);
+	const queueRows = queue.locator("#rows");
+	const openPrs = queueRows.locator("#group-pr-open");
+	const merged = queueRows.locator("#group-merged");
+	const ci = queueRows.getByRole("link", {
+		name: /CI fixture.*CI pending or failing/,
+	});
+	await ci.waitFor();
+	await queueRows
+		.getByRole("link", { name: /Human review.*Waiting for review/ })
+		.waitFor();
+	await queueRows
+		.getByRole("link", { name: /Unavailable PR.*PR status out of date/ })
+		.waitFor();
+	await queueRows
+		.getByRole("link", { name: /Closed fixture.*PR closed without merging/ })
+		.waitFor();
+	await queueRows
+		.getByRole("link", { name: /Unpublished fixture.*PR not published/ })
+		.waitFor();
+	await queueRows.locator("#group-running").waitFor();
+	await queueRows.locator("#group-done").waitFor();
+	await queueRows.locator("#group-stopped").waitFor();
+	await openPrs.press("Enter");
+	await ci.waitFor({ state: "hidden" });
+	await queueRows
+		.getByRole("link", { name: /Merged fixture.*PR merged/ })
+		.waitFor();
+	await merged.press("Space");
+	await queueRows
+		.getByRole("link", { name: /Merged fixture/ })
+		.waitFor({ state: "hidden" });
+	anotherMerge = true;
+	await merged.getByText("2", { exact: true }).waitFor();
+	assert.ok(await merged.evaluate((el) => el.matches(":focus")));
+	assert.ok(
+		await merged.evaluate((el) => !el.parentElement?.hasAttribute("open")),
+	);
+	assert.ok(
+		await openPrs.evaluate((el) => !el.parentElement?.hasAttribute("open")),
+	);
+
+	const running = queueRows.getByRole("link", { name: /Running objective/ });
+	await running.focus();
+	await queue.keyboard.press("j");
+	const attention = queueRows.getByRole("link", { name: /Unavailable PR/ });
+	assert.ok(await attention.evaluate((el) => el.matches(":focus")));
+	await queue
+		.getByRole("searchbox", { name: "Filter objectives" })
+		.fill("CI fixture");
+	assert.equal(await queue.locator("#count").textContent(), "1");
+	assert.equal(await ci.isVisible(), false);
+	await openPrs.press("Space");
+	await ci.waitFor();
+	await queue.getByRole("searchbox", { name: "Filter objectives" }).clear();
+	assert.ok(
+		await merged.evaluate((el) => !el.parentElement?.hasAttribute("open")),
+	);
+	await ci.focus();
+	ciMerged = true;
+	await merged.getByText("3", { exact: true }).waitFor();
+	assert.ok(await merged.evaluate((el) => el.matches(":focus")));
 	console.log(
-		"Passed objective list scrolling, prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
+		"Passed objective list scrolling, PR groups and filters, prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
 	);
 } finally {
 	await browser.close();

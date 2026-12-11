@@ -66,6 +66,20 @@ Passe le booléen JSON `true` pour obtenir deux champs supplémentaires. Si tu o
 
 Le champ `status` d’un objectif vaut `queued`, `active`, `ready`, `needs_attention`, `stopped` ou `done`. Une livraison réussie donne le statut `ready` (**In review** dans le client web). Le champ `phase` précise l’avancement. Il peut aussi valoir `waiting` si l’objectif est bloqué, `routing` si un suivi attend son playbook, ou `framing` ou `executing` pendant le travail.
 
+### État de la pull request
+
+`objective.list` et `objective.get` incluent `pullRequest` à côté des champs du cycle de vie. La valeur vient de la dernière revue qui prévoit une PR ou en possède une. Une revue plus récente qui attend sa publication prend le dessus sur une ancienne publication. Une revue avec un rapport seul laisse la dernière PR visible. Chaque version dans `objective.get.results` et dans `result.get` a sa propre valeur `pullRequest`.
+
+| Valeur | Signification |
+| --- | --- |
+| `null` | Aucune PR pour cet objectif ou cette revue. |
+| `{state: "unpublished", review}` | Le livrable PR attend sa publication. `review` vaut le numéro de la revue ou `null` avant la première revue avec une PR. |
+| `{state, review, url, reason, checkedAt, stale}` | Une PR publiée. `state` vaut `open`, `merged`, `closed` pour une fermeture sans fusion ou `unknown`. `review` vaut le numéro de la revue. |
+
+Pour une PR ouverte, `reason` vaut `draft`, `ci`, `review`, `conflicts`, `behind`, `blocked` ou `null`. Le motif CI reflète les contrôles GitHub en attente ou en échec, y compris les contrôles facultatifs. `checkedAt` indique l’heure de la dernière vérification GitHub réussie au format ISO 8601, ou `null` avant la première observation. Une observation devient `stale` après cinq minutes sans vérification réussie. Une fusion confirmée reste valable.
+
+`kiros web` et `kiros serve` actualisent les PR en arrière-plan avec le profil `gh` actif. Ils sollicitent GitHub au plus une fois par minute pour chaque URL. L’API rend immédiatement l’observation enregistrée dans le clone. `kiros api` lit la même observation, y compris quand GitHub est indisponible.
+
 ## Arrêter ou supprimer un objectif
 
 Envoie `{"method":"objective.stop","params":{"id":"exports"}}` pour arrêter un objectif en file, actif ou en revue. Kiros ferme les sessions Herdr des agents principaux qu’il a lancés. Les workers rattachés séparément continuent de tourner. L’objectif arrêté reste consultable et son travail ne peut pas reprendre. Kiros refuse toute nouvelle publication. Un push Git ou une publication de PR déjà en cours peut aboutir.

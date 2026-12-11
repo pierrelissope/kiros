@@ -15,7 +15,14 @@ import {
 	testSound,
 	unlockSound,
 } from "./sounds.js";
-import { esc, icon, objectiveGroup, selectControl, statusIcon } from "./ui.js";
+import {
+	esc,
+	icon,
+	objectiveGroup,
+	pullRequestLabel,
+	selectControl,
+	statusIcon,
+} from "./ui.js";
 
 import { previewWorker } from "./workers.js";
 
@@ -26,6 +33,9 @@ const groups = {
 	review: "In review",
 	waiting: "Waiting",
 	queued: "Queued",
+	"pr-open": "Open PRs",
+	"pr-attention": "PR attention",
+	merged: "Merged",
 	done: "Done",
 	stopped: "Stopped",
 };
@@ -42,6 +52,7 @@ let selectedStep = "";
 let stepFilter = "";
 let query = "";
 let agent = "";
+const collapsedGroups = new Set();
 // Map insertion order keeps existing links stationary. Visit order determines eviction.
 const recent = new Map();
 let visit = 0;
@@ -103,10 +114,15 @@ function question(job) {
 	);
 }
 function group(job) {
-	return objectiveGroup(job, question(job));
+	const category = objectiveGroup(job, question(job));
+	if (category !== "done" || !job.pullRequest) return category;
+	if (job.pullRequest.stale) return "pr-attention";
+	if (job.pullRequest.state === "merged") return "merged";
+	return job.pullRequest.state === "open" ? "pr-open" : "pr-attention";
 }
 function signal(job) {
-	if (job.status === "done") return "Review accepted";
+	if (job.status === "done")
+		return pullRequestLabel(job.pullRequest) || "Review accepted";
 	if (job.status === "stopped") return "Objective stopped";
 	const decision = question(job);
 	if (decision) return decision.text;
@@ -133,7 +149,9 @@ function updateNav() {
 	for (const job of overview.objectives) counts[group(job)]++;
 	const sections = Object.entries(groups).filter(
 		([key]) =>
-			!["waiting", "stopped"].includes(key) ||
+			!["waiting", "stopped", "pr-open", "pr-attention", "merged"].includes(
+				key,
+			) ||
 			counts[key] ||
 			route().screen === key,
 	);
@@ -223,7 +241,13 @@ function updateRows() {
 	const sections = Object.entries(groups).map(([key, label]) => {
 		const jobs = visible.filter((j) => group(j) === key);
 		if (!jobs.length) return "";
-		return `<div class="group ${key}">${statusIcon(key)}${label}<small>${jobs.length}</small></div>${jobs.map(queueRow).join("")}`;
+		const heading = `${statusIcon(key)}${label}<small>${jobs.length}</small>`;
+		const rows = jobs.map(queueRow).join("");
+		if (screen !== "all")
+			return `<div class="group ${key}">${heading}</div>${rows}`;
+		return `<details data-objective-group="${key}"${collapsedGroups.has(key) ? "" : " open"}>
+			<summary class="group ${key}" id="group-${key}">${heading}${icon("caret-down", "group-toggle")}</summary>${rows}
+		</details>`;
 	});
 	const html =
 		sections.join("") ||
@@ -328,6 +352,13 @@ function render() {
 	if (focus && !active.isConnected) {
 		const replacement = view.querySelectorAll(focus)[occurrence];
 		if (!replacement) return;
+		const collapsedGroup = replacement.closest(
+			"[data-objective-group]:not([open])",
+		);
+		if (collapsedGroup && replacement.matches(".queueRow")) {
+			collapsedGroup.querySelector("summary").focus();
+			return;
+		}
 		if (active.matches(".review-text[tabindex], pre[tabindex]"))
 			replacement.tabIndex = active.tabIndex;
 		replacement.focus({ preventScroll: true });
@@ -805,6 +836,15 @@ document.addEventListener("click", (event) => {
 	if (event.target.closest("#rail a")) {
 		toggleMenu(false);
 		if (event.detail === 0) $("#view").focus();
+	}
+	const summary = event.target.closest("summary.group");
+	if (summary) {
+		const {
+			open,
+			dataset: { objectiveGroup },
+		} = summary.parentElement;
+		if (open) collapsedGroups.add(objectiveGroup);
+		else collapsedGroups.delete(objectiveGroup);
 	}
 	const button = event.target.closest("[data-action]");
 	if (!button) return;

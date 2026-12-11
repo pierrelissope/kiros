@@ -27,6 +27,9 @@ const statusSymbols = {
 	running: "circle-notch",
 	review: "file-text",
 	done: "check-circle",
+	merged: "git-branch",
+	"pr-open": "git-branch",
+	"pr-attention": "circle-half",
 	stopped: "x",
 	failed: "x",
 	queued: "circle-dashed",
@@ -41,6 +44,30 @@ export function objectiveGroup(job, pendingDecision) {
 	if (job.phase === "queued") return "queued";
 	if (job.phase === "ready" || job.phase === "needs_attention") return "review";
 	return "running";
+}
+
+export function pullRequestLabel(pr) {
+	if (!pr) return "";
+	if (pr.stale) return "PR status out of date";
+	if (pr.state === "open")
+		return (
+			{
+				draft: "Draft PR",
+				ci: "CI pending or failing",
+				review: "Waiting for review",
+				conflicts: "Merge conflicts",
+				behind: "Branch needs updating",
+				blocked: "Merge blocked",
+			}[pr.reason] ?? "PR open"
+		);
+	return (
+		{
+			merged: "PR merged",
+			closed: "PR closed without merging",
+			unpublished: "PR not published",
+			unknown: "PR status unknown",
+		}[pr.state] ?? ""
+	);
 }
 
 export function statusIcon(state, extraClass = "") {

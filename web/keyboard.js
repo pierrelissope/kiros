@@ -7,8 +7,12 @@ function moveFocus(motion) {
 	const nav = document.getElementById("nav");
 	const root = active.closest("#rail") ? nav : document.getElementById("view");
 	const rows = root.querySelector("#rows");
-	const targets = rows?.querySelector(".queueRow")
-		? [...rows.querySelectorAll(".queueRow")]
+	const queue = [...(rows?.querySelectorAll(".queueRow") ?? [])];
+	const visible = queue.filter((item) => !item.closest("details:not([open])"));
+	const targets = queue.length
+		? visible.length
+			? visible
+			: [...rows.querySelectorAll("summary")]
 		: [...root.querySelectorAll(`${actionSelector}, ${readingPane}`)].filter(
 				(item) =>
 					item.checkVisibility() &&

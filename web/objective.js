@@ -1,5 +1,11 @@
 import { inboxItem } from "./inbox.js";
-import { esc, icon, objectiveGroup, statusIcon } from "./ui.js";
+import {
+	esc,
+	icon,
+	objectiveGroup,
+	pullRequestLabel,
+	statusIcon,
+} from "./ui.js";
 import { workersPanel } from "./workers.js";
 
 const stepStates = {
@@ -227,6 +233,10 @@ function savedReview(objective, review) {
 		review.url && /^https?:\/\//i.test(review.url)
 			? `<a href="${esc(review.url)}" target="_blank" rel="noopener noreferrer">Open pull request</a>`
 			: "";
+	const prStatus = pullRequestLabel(
+		objective.results.find((result) => result.number === review.number)
+			?.pullRequest ?? review.pullRequest,
+	);
 	const artifacts = review.deliverables.map((item, index) =>
 		item.body
 			? `<details id="artifact-${review.number}-${index}"><summary>${esc(item.title ?? kinds[item.kind] ?? item.kind)}</summary><div class="review-text" id="artifact-body-${review.number}-${index}">${item.bodyHtml ?? esc(item.body)}</div></details>`
@@ -249,7 +259,8 @@ function savedReview(objective, review) {
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
 		${content}${artifacts.join("")}
-		${checkResults(review)}${patchView(review)}${url}${next}
+		${checkResults(review)}${patchView(review)}
+		${url || prStatus ? `<div class="review-pr">${url}${prStatus ? `<span class="fine">${esc(prStatus)}</span>` : ""}</div>` : ""}${next}
 	</section>`;
 }
 
