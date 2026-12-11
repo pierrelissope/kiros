@@ -2,7 +2,7 @@
 
 > Corrige l’export vide et ouvre une PR avec un artifact de revue.
 
-Écris cette demande telle quelle. L’agent utilise `poteto-mode` pour choisir le playbook et enregistre son nom. Si le skill est indisponible ou si tu imposes un autre parcours, l’agent en indique la raison dans les notes de l’objectif. Un passage de relais reprend le playbook enregistré. Une enquête peut demander un rapport. Pour une modification de code, demande une PR, un patch ou un artifact Markdown autonome.
+Écris cette demande telle quelle. L’agent utilise `poteto-mode` pour choisir le playbook et enregistre son nom. Si le skill est indisponible ou si tu imposes un autre parcours, l’agent en indique la raison dans les notes de l’objectif. Un passage de relais reprend le playbook enregistré. Une enquête peut donner lieu à un rapport. Les changements à intégrer au dépôt sont livrés par PR, sauf si tu choisis un autre mode de livraison.
 
 ## Lancer et reprendre
 
@@ -65,7 +65,7 @@ Pour une feature, le skill `kiros-feature-review` prépare une revue pour quelqu
 
 `kiros finish ID revue.md --as report --check 'bun test export.test.ts'` ajoute un contrôle spécifique aux contrôles obligatoires du projet. Kiros exécute ces commandes dans une copie propre du commit et conserve leurs sorties. L’agent décrit séparément ses essais manuels, leurs résultats, leurs preuves et les cas encore incertains. Lis l’artifact avec `kiros review ID`. Un objectif peut demander plusieurs livrables. Répète `--as` pour préciser les types ou joins du Markdown avec `--report FICHIER` et `--artifact FICHIER`.
 
-Si tu as demandé une PR dans le texte de l’objectif ou avec `kiros add PROMPT pr`, l’agent publie après une revue vérifiée. Il appelle `result.publish` séparément et te donne le lien de la PR en brouillon. Pour publier toi-même la revue, utilise `kiros publish ID`.
+L’agent appelle `result.publish` après une revue dont les contrôles ont réussi, avec un livrable PR et un patch non vide. Il te donne ensuite le lien de la PR en brouillon. Pour publier toi-même un livrable PR vérifié, utilise `kiros publish ID`.
 
 Une proposition de pratique arrive dans l’inbox avec `kiros propose ID "Vérifier le CSV vide"`. La réponse `private` l’applique aux prochains objectifs dans ce clone. `project` modifie le fichier de pratiques dans le checkout principal. En mode Git, committe la modification pour la partager. En mode local, le prochain objectif reçoit le fichier mis à jour à son démarrage. `decline` clôt la proposition. SQLite conserve localement les décisions et l’exécution dans le dossier Git commun aux worktrees. [Référence API](api.md)
 

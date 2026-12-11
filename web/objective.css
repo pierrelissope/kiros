@@ -1,3 +1,27 @@
+#view:has(> #objective-body) {
+	container-type: size;
+}
+@media (min-height: 32rem) {
+	#view:has(> #objective-body) {
+		display: flex;
+		flex-direction: column;
+		overflow: clip;
+	}
+	.detailHead {
+		flex: none;
+		max-height: 50%;
+		overflow-y: auto;
+		overscroll-behavior: none;
+	}
+	#objective-body {
+		flex: 1;
+		min-height: 0;
+		overflow: auto;
+		overscroll-behavior: none;
+		container-type: size;
+	}
+}
+
 .detailHead h1,
 .objective-intent,
 .step-body,
@@ -100,12 +124,18 @@
 	padding: 10px;
 	border-radius: 6px;
 }
-.saved-review .btn,
-.saved-review > a {
+.saved-review .btn {
 	margin: 8px 8px 0 0;
 	vertical-align: middle;
 }
-.saved-review > a {
+.review-pr {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	margin-top: 8px;
+}
+.review-pr a {
 	display: inline-flex;
 	align-items: center;
 	min-height: 32px;
@@ -114,7 +144,7 @@
 	text-decoration-color: var(--control-border);
 	text-underline-offset: 3px;
 }
-.saved-review > a:where(:hover) {
+.review-pr a:where(:hover) {
 	text-decoration-color: currentColor;
 }
 .saved-review summary svg {
@@ -221,7 +251,7 @@
 	.split > .inspector {
 		position: sticky;
 		top: 0;
-		max-height: 100svh;
+		max-height: 100cqh;
 		overflow-y: auto;
 		overscroll-behavior: contain;
 	}

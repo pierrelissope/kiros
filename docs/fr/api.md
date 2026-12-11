@@ -38,7 +38,9 @@ Fournis une chaîne facultative `html` avec le `body` Markdown dans `objective.f
 
 Pour une PR prévue dans Kiros, conserve les paragraphes masqués `data-kiros-review-pr` du gabarit livré avec `kiros skill kiros-feature-review`. Le serveur web renseigne les deux liens à partir de l’URL de la PR publiée pour cette version.
 
-La création, le lancement et l’enregistrement de la revue d’un objectif avec un livrable `pr` restent locaux. Si tu demandes une PR, dans le champ `deliverables` de `objective.add` ou explicitement dans le texte de l’objectif, l’agent appelle `result.publish` après la réussite des contrôles dans `objective.finish`. Ta demande autorise déjà cet appel. Une simple mention ou une PR proposée par l’agent exige encore une autorisation de publier.
+L’agent prévoit une PR par défaut pour les changements à intégrer au dépôt. Une consigne explicite pour un autre mode de livraison, comme un import seul, prime. La PR par défaut figure dans `deliverables` dans le plan. Le champ `requestedDeliverables` consigne les demandes explicites.
+
+La création, le lancement et l’enregistrement de la revue restent locaux. L’agent appelle séparément `result.publish` pour ouvrir ou actualiser la PR en brouillon à partir d’une revue enregistrée. La publication exige une revue à jour avec un livrable `pr`, un patch non vide et des contrôles réussis. Il faut aussi un remote GitHub `origin`, un accès en écriture et un `gh` authentifié. Si le commit change, vérifie-le de nouveau avant de publier. La fusion suit la politique du dépôt.
 
 Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résultat contient le format du patch dans `patchEncoding` (`utf8` ou `base64`). `kiros patch ID` produit directement les octets du patch. `stale` vaut vrai si le commit de la copie de travail a changé, et null si Kiros ne peut pas le lire. Fournis `number` pour consulter une version précédente.
 
@@ -82,6 +84,20 @@ Passe le booléen JSON `true` pour obtenir deux champs supplémentaires. Si tu o
 | `ownerRuntime` | `"codex"`, `"claude"` ou `null` si aucun propriétaire n’est enregistré. |
 
 Le champ `status` d’un objectif vaut `queued`, `active`, `ready`, `needs_attention`, `stopped` ou `done`. Une livraison réussie donne le statut `ready` (**In review** dans le client web). Le champ `phase` précise l’avancement. Il peut aussi valoir `waiting` si l’objectif est bloqué, `routing` si un suivi attend son playbook, ou `framing` ou `executing` pendant le travail.
+
+### État de la pull request
+
+`objective.list` et `objective.get` incluent `pullRequest` à côté des champs du cycle de vie. La valeur vient de la dernière revue qui prévoit une PR ou en possède une. Une revue plus récente qui attend sa publication prend le dessus sur une ancienne publication. Une revue avec un rapport seul laisse la dernière PR visible. Chaque version dans `objective.get.results` et dans `result.get` a sa propre valeur `pullRequest`.
+
+| Valeur | Signification |
+| --- | --- |
+| `null` | Aucune PR pour cet objectif ou cette revue. |
+| `{state: "unpublished", review}` | Le livrable PR attend sa publication. `review` vaut le numéro de la revue ou `null` avant la première revue avec une PR. |
+| `{state, review, url, reason, checkedAt, stale}` | Une PR publiée. `state` vaut `open`, `merged`, `closed` pour une fermeture sans fusion ou `unknown`. `review` vaut le numéro de la revue. |
+
+Pour une PR ouverte, `reason` vaut `draft`, `ci`, `review`, `conflicts`, `behind`, `blocked` ou `null`. Le motif CI reflète les contrôles GitHub en attente ou en échec, y compris les contrôles facultatifs. `checkedAt` indique l’heure de la dernière vérification GitHub réussie au format ISO 8601, ou `null` avant la première observation. Une observation devient `stale` après cinq minutes sans vérification réussie. Une fusion confirmée reste valable.
+
+`kiros web` et `kiros serve` actualisent les PR en arrière-plan avec le profil `gh` actif. Ils sollicitent GitHub au plus une fois par minute pour chaque URL. L’API rend immédiatement l’observation enregistrée dans le clone. `kiros api` lit la même observation, y compris quand GitHub est indisponible.
 
 ## Arrêter ou supprimer un objectif
 

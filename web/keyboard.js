@@ -7,8 +7,12 @@ function moveFocus(motion) {
 	const nav = document.getElementById("nav");
 	const root = active.closest("#rail") ? nav : document.getElementById("view");
 	const rows = root.querySelector("#rows");
-	const targets = rows?.querySelector(".queueRow")
-		? [...rows.querySelectorAll(".queueRow")]
+	const queue = [...(rows?.querySelectorAll(".queueRow") ?? [])];
+	const visible = queue.filter((item) => !item.closest("details:not([open])"));
+	const targets = queue.length
+		? visible.length
+			? visible
+			: [...rows.querySelectorAll("summary")]
 		: [...root.querySelectorAll(`${actionSelector}, ${readingPane}`)].filter(
 				(item) =>
 					item.checkVisibility() &&
@@ -28,15 +32,22 @@ function moveFocus(motion) {
 	target.focus();
 }
 
+function canScrollVertically(pane) {
+	return (
+		pane &&
+		pane.scrollHeight > pane.clientHeight &&
+		["auto", "scroll"].includes(getComputedStyle(pane).overflowY)
+	);
+}
+
 function scrollHalfPage(direction) {
-	const pane =
-		document.activeElement.closest(readingPane) ??
-		document.getElementById("rows");
-	if (pane && pane.scrollHeight > pane.clientHeight) {
-		pane.scrollBy(0, (direction * pane.clientHeight) / 2);
-	} else {
-		window.scrollBy(0, (direction * window.innerHeight) / 2);
-	}
+	const view = document.getElementById("view");
+	let pane = document.activeElement;
+	while (pane && !canScrollVertically(pane)) pane = pane.parentElement;
+	pane ??= [view.querySelector("#rows, #objective-body"), view].find(
+		canScrollVertically,
+	);
+	if (pane) pane.scrollBy(0, (direction * pane.clientHeight) / 2);
 }
 
 export function installKeyboard({

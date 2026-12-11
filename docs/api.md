@@ -41,9 +41,11 @@ Pass an optional `html` string alongside the Markdown `body` in `objective.finis
 
 For a PR planned through Kiros, keep the hidden `data-kiros-review-pr` paragraphs in the template included with `kiros skill kiros-feature-review`. The browser server fills both links using that version’s published PR URL.
 
-Creating, launching, and finishing an objective with a `pr` deliverable keep the work local. When the operator requests a PR, either in `deliverables` at creation or explicitly in the objective text, the agent calls `result.publish` after `objective.finish` saves a passing review. The request supplies approval for that call. A passing review with an agent-proposed PR still needs the operator’s authorization for publication. The same applies to a PR merely mentioned in the request.
+The owner plans a PR by default for repository changes to integrate. Explicit alternate delivery instructions, such as import only, take precedence. A default PR appears in the plan's `deliverables`. The `requestedDeliverables` field records explicit requests.
 
-Delivery is `patch`, `report`, `artifact` or `pr`. Publishing requires passing checks, a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. To export patch bytes directly, run `kiros patch ID > change.patch`.
+Creating, launching, and finishing an objective keep the work local. The owner calls `result.publish` separately to open or update the draft PR from a saved review. Publishing requires a current review with a `pr` deliverable, a non-empty patch and passing checks. It also requires a GitHub origin, push access and an authenticated `gh`. After changing a commit, finish again before publishing. Merging follows the repository's merge policy.
+
+Delivery is `patch`, `report`, `artifact` or `pr`. To export patch bytes directly, run `kiros patch ID > change.patch`.
 
 ## Private practices
 
@@ -89,6 +91,20 @@ Send the JSON boolean `true` to include two additional fields. Omitting `include
 | `ownerRuntime` | `"codex"`, `"claude"` or `null` when no owner is recorded. |
 
 An objective's `status` is `queued`, `active`, `ready`, `needs_attention`, `stopped`, or `done`. A successful delivery sets `ready` (**In review** in the web client). `phase` gives the current stage. It can also be `waiting` for a gate, `routing` for follow-up selection, or `framing` or `executing` for active work.
+
+### Pull request status
+
+`objective.list` and `objective.get` include `pullRequest` beside the objective lifecycle fields. The value comes from the newest review with a PR deliverable or publication. A newer PR review without a URL takes precedence over an older publication. A report-only review leaves the most recent PR visible. Each review in `objective.get.results` and in `result.get` has its own `pullRequest` value.
+
+| Value | Meaning |
+| --- | --- |
+| `null` | No PR for this objective or review. |
+| `{state: "unpublished", review}` | A PR deliverable has no published URL. `review` is the result number or `null` before the first PR review. |
+| `{state, review, url, reason, checkedAt, stale}` | A published PR. `state` is `open`, `merged`, `closed` (without merging), or `unknown`. `review` is the result number. |
+
+`reason` on an open PR is `draft`, `ci`, `review`, `conflicts`, `behind`, `blocked`, or `null`. The CI reason reflects pending or failing GitHub checks, including optional checks. `checkedAt` is the timestamp of the last successful GitHub check in ISO 8601 format, or `null` before the first observation. An observation other than a confirmed merge becomes `stale` after five minutes without a successful check.
+
+`kiros web` and `kiros serve` refresh PRs in the background using the active `gh` profile. They retry at most once per minute per GitHub URL. The API returns the locally saved observation immediately. `kiros api` reads that same observation, including when GitHub is unavailable.
 
 ## Stop or delete an objective
 

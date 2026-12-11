@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import {
 	mkdirSync,
@@ -363,6 +364,181 @@ test("web accepts a system-selected port or an explicit local port", () => {
 		["--port"],
 	])
 		expect(() => webPort(args)).toThrow("Usage");
+});
+
+test("PR observations appear on the queue and the published review without changing the objective lifecycle", async () => {
+	const root = mkdtempSync(join(tmpdir(), "kiros-web-pr-"));
+	const previousCatalog = process.env.KIROS_HOME;
+	const previousPath = process.env.PATH;
+	process.env.KIROS_HOME = join(root, "catalog");
+	process.env.PATH = `${root}:${previousPath}`;
+	writeFileSync(
+		join(root, "gh"),
+		`#!/bin/sh
+[ "$1 $2" = "pr view" ] || exit 1
+printf '%s\n' "$3" >> "$(dirname "$0")/gh-calls"
+case "$3" in
+  */pull/1) printf '%s\n' '{"state":"MERGED"}';;
+  */pull/2) printf '%s\n' '{"state":"OPEN","mergeStateStatus":"BLOCKED","reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[]}';;
+  */pull/3) printf '%s\n' '{"state":"CLOSED"}';;
+  *) exit 1;;
+esac
+`,
+		{ mode: 0o700 },
+	);
+	git(root, "init", "-q");
+	git(root, "config", "user.name", "Operator");
+	git(root, "config", "user.email", "operator@localhost");
+	git(root, "add", "gh");
+	git(root, "commit", "-qm", "Initial commit");
+	const core = new Kiros(root);
+	const db = new Database(join(core.state, "core.sqlite3"));
+	const { server, address } = serveWeb(core);
+	const call = (method: string, params = {}) => core.call({ method, params });
+	async function api(method: string, params = {}) {
+		const response = await fetch(new URL("api", address), {
+			method: "POST",
+			headers: {
+				Origin: new URL(address).origin,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({ method, params }),
+		});
+		expect(response.status).toBe(200);
+		return response.json();
+	}
+	const url = (number: number) =>
+		`https://github.com/example/project/pull/${number}`;
+	function save(id: string, deliverables: string[], publishedNumber?: number) {
+		const { number } = call("objective.finish", {
+			id,
+			body: `Review ${id} ${publishedNumber ?? ""}`,
+			deliverables,
+		}) as { number: number };
+		if (publishedNumber)
+			db.query(
+				"UPDATE results SET data=json_set(data,'$.url',?) WHERE number=?",
+			).run(url(publishedNumber), number);
+		return number;
+	}
+	try {
+		call("project.configure", {
+			storage: "local",
+			practices: { instructions: "", checks: [] },
+		});
+		for (const [id, kind, published] of [
+			["report", "report", undefined],
+			["merged", "pr", 1],
+			["open", "pr", 2],
+			["closed", "pr", 3],
+			["unknown", "pr", 4],
+		] as const) {
+			call("objective.add", { id, intent: id, deliverables: [kind] });
+			call("objective.start", { id });
+			const review = save(id, [kind], published);
+			call("objective.complete", { id, review });
+		}
+		call("objective.add", {
+			id: "planned",
+			intent: "Plan",
+			deliverables: ["pr"],
+		});
+		call("objective.add", {
+			id: "versions",
+			intent: "Versions",
+			deliverables: ["pr"],
+		});
+		call("objective.start", { id: "versions" });
+		const oldReview = save("versions", ["pr"], 1);
+		const latestReview = save("versions", ["pr"]);
+		call("objective.complete", { id: "versions", review: latestReview });
+
+		expect(await api("objective.get", { id: "planned" })).toMatchObject({
+			pullRequest: { state: "unpublished", review: null },
+		});
+		let rows: Record<
+			string,
+			{ status: string; phase: string; pullRequest: unknown }
+		> = {};
+		for (let attempt = 0; attempt < 40; attempt++) {
+			const { objectives } = await api("web.overview");
+			rows = Object.fromEntries(
+				objectives.map((row: { id: string }) => [row.id, row]),
+			);
+			if (
+				["open", "merged", "closed"].every(
+					(id) => (rows[id]?.pullRequest as { checkedAt?: string })?.checkedAt,
+				)
+			)
+				break;
+			await Bun.sleep(25);
+		}
+		expect(rows.report.pullRequest).toBeNull();
+		expect(rows.merged).toMatchObject({
+			status: "done",
+			phase: "done",
+			pullRequest: { state: "merged", url: url(1), stale: false },
+		});
+		expect(rows.open).toMatchObject({
+			status: "done",
+			pullRequest: { state: "open", reason: "review", url: url(2) },
+		});
+		expect(rows.closed.pullRequest).toMatchObject({
+			state: "closed",
+			reason: null,
+		});
+		expect(rows.unknown.pullRequest).toMatchObject({
+			state: "unknown",
+			checkedAt: null,
+		});
+		expect(rows.versions.pullRequest).toEqual({
+			state: "unpublished",
+			review: latestReview,
+		});
+		expect(
+			await api("result.get", { id: "versions", number: oldReview }),
+		).toMatchObject({
+			url: url(1),
+			pullRequest: { state: "merged", review: oldReview },
+		});
+		expect(await api("objective.get", { id: "versions" })).toMatchObject({
+			results: [
+				{ number: oldReview, pullRequest: { state: "merged" } },
+				{ number: latestReview, pullRequest: { state: "unpublished" } },
+			],
+		});
+		const second = new Kiros(root);
+		try {
+			expect(
+				second.call({ method: "objective.get", params: { id: "merged" } }),
+			).toMatchObject({
+				pullRequest: { state: "merged", checkedAt: expect.any(String) },
+			});
+		} finally {
+			second.close();
+		}
+		db.query(
+			"UPDATE pull_request_observations SET checkedAt=? WHERE url=?",
+		).run(Date.now() - 600_000, url(2));
+		expect(await api("objective.get", { id: "open" })).toMatchObject({
+			pullRequest: { state: "open", stale: true, reason: "review" },
+		});
+		expect(
+			readFileSync(join(root, "gh-calls"), "utf8")
+				.trim()
+				.split("\n")
+				.filter((line) => line === url(1)),
+		).toEqual([url(1)]);
+	} finally {
+		await server.stop(true);
+		db.close();
+		core.close();
+		if (previousCatalog === undefined) delete process.env.KIROS_HOME;
+		else process.env.KIROS_HOME = previousCatalog;
+		if (previousPath === undefined) delete process.env.PATH;
+		else process.env.PATH = previousPath;
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 test("the project web client edits rules and Markdown within project memory", async () => {

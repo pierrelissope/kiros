@@ -2,7 +2,7 @@
 
 > Fix empty exports and open a PR with a review artifact.
 
-Write the request in your own words. The owner uses `poteto-mode` to select the playbook and records its name. If the skill is unavailable or you explicitly choose another workflow, the owner records the reason in the objective notes. A handoff resumes the recorded playbook. An investigation can deliver a report. For a code change, ask for a PR, a patch, or a standalone Markdown artifact.
+Write the request in your own words. The owner uses `poteto-mode` to select the playbook and records its name. If the skill is unavailable or you explicitly choose another workflow, the owner records the reason in the objective notes. A handoff resumes the recorded playbook. An investigation can deliver a report. Repository changes to integrate are delivered by PR unless you choose another delivery mode.
 
 ## Launch and hand off
 
@@ -65,7 +65,7 @@ For a feature, the `kiros-feature-review` skill prepares a review for someone ne
 
 `kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. An objective can request several deliverables. Repeat `--as` for additional kinds or attach Markdown with `--report FILE` and `--artifact FILE`.
 
-If you asked for a PR in the objective text or with `kiros add PROMPT pr`, the owner publishes after the review passes. It calls `result.publish` separately and returns the draft PR link. To publish the review yourself, use `kiros publish ID`.
+The owner calls `result.publish` after a passing review with a PR deliverable and a non-empty patch, then shares the draft PR link. To publish a verified PR deliverable yourself, use `kiros publish ID`.
 
 Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. In Git mode, commit the project practice to share it with other clones. In local mode, the next objective receives the updated file at start. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
 

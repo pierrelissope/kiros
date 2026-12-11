@@ -60,6 +60,7 @@ import {
 	settings,
 	setupProject,
 } from "./project";
+import { type PullRequest, PullRequests } from "./pull-requests";
 import type { Review } from "./review";
 import { checkout, snapshot } from "./workspace";
 
@@ -76,12 +77,19 @@ type Objective = {
 	source: string | null;
 };
 type Result = Omit<Review, "number" | "stale">;
+type ResultSummary = {
+	number: number;
+	head: string;
+	url: string | null;
+	hasPr: number;
+};
 export type Request = { method: string; params?: Record<string, unknown> };
 
 export class Kiros {
 	readonly root: string;
 	readonly state: string;
 	private db: Database;
+	private pullRequests: PullRequests;
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
 		this.root = root;
@@ -93,6 +101,7 @@ export class Kiros {
       PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS objectives(id TEXT PRIMARY KEY, intent TEXT NOT NULL, delivery TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', base TEXT, branch TEXT, workspace TEXT, practices TEXT, source TEXT REFERENCES objectives(id));
       CREATE TABLE IF NOT EXISTS results(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), data TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS objective_results ON results(objective,number);
       CREATE TABLE IF NOT EXISTS follow_ups(review INTEGER PRIMARY KEY REFERENCES results(number),objective TEXT NOT NULL REFERENCES objectives(id),text TEXT NOT NULL,previousPlaybook TEXT,playbook TEXT,dispatch TEXT NOT NULL DEFAULT 'pending',answer INTEGER REFERENCES results(number));
       CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pr_risk_policy(id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);
@@ -111,6 +120,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS blocker_observations(objective TEXT NOT NULL REFERENCES objectives(id), cause TEXT NOT NULL, practice TEXT NOT NULL, PRIMARY KEY(objective,cause));
       CREATE TABLE IF NOT EXISTS measured_practices(cause TEXT NOT NULL, playbook TEXT NOT NULL, proposal TEXT UNIQUE NOT NULL REFERENCES inbox(ref), adoptedThrough INTEGER, fixCommit TEXT, PRIMARY KEY(cause,playbook));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
+		this.pullRequests = new PullRequests(this.db, this.root);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
 			this.db
@@ -160,7 +170,11 @@ export class Kiros {
 					.immediate();
 		}
 	}
+	enablePullRequestRefresh() {
+		this.pullRequests.refreshEnabled = true;
+	}
 	close() {
+		this.pullRequests.refreshEnabled = false;
 		this.db.close();
 	}
 	private objective(
@@ -267,6 +281,29 @@ export class Kiros {
 			delivery: kinds.length === 1 ? kinds[0] : null,
 		};
 	}
+	private resultSummaries(row: Objective, latestPr = false) {
+		return this.db
+			.query<ResultSummary, [string, string]>(`SELECT number,
+				json_extract(data,'$.head') AS head,
+				json_extract(data,'$.url') AS url,
+				CASE WHEN json_extract(data,'$.deliverables') IS NULL THEN ? = 'pr'
+				ELSE EXISTS(SELECT 1 FROM json_each(data,'$.deliverables')
+					WHERE json_extract(value,'$.kind') = 'pr') END AS hasPr
+				FROM results WHERE objective=?
+				${latestPr ? "AND (url IS NOT NULL OR hasPr) ORDER BY number DESC LIMIT 1" : "ORDER BY number"}`)
+			.all(row.delivery, row.id);
+	}
+	private pullRequest(
+		result?: ResultSummary,
+		refresh = true,
+	): PullRequest | null {
+		if (!result) return null;
+		if (result.url)
+			return this.pullRequests.read(result.number, result.url, refresh);
+		return result.hasPr
+			? { state: "unpublished", review: result.number }
+			: null;
+	}
 	private view(row: Objective) {
 		const config = localConfig(this.state, row.id);
 		const hasMemory =
@@ -278,10 +315,20 @@ export class Kiros {
 					));
 		const { requested: _stored, delivery: _legacy, ...fields } = row;
 		const progress = this.progress(row);
+		const deliveries = this.deliveries(row, progress.plan);
+		const results = this.resultSummaries(row);
+		const pullRequest =
+			this.pullRequest(
+				results.findLast((result) => result.url || result.hasPr),
+			) ??
+			(deliveries.deliverables.includes("pr")
+				? { state: "unpublished", review: null }
+				: null);
 		return {
 			...fields,
 			...progress,
-			...this.deliveries(row, progress.plan),
+			...deliveries,
+			pullRequest,
 			memory: hasMemory ? memoryIndex : null,
 			owner: owner(this.db, row.id),
 			signals: this.db
@@ -303,11 +350,12 @@ export class Kiros {
 					"SELECT number,kind,text FROM notes WHERE objective=? ORDER BY number",
 				)
 				.all(row.id),
-			results: this.db
-				.query(
-					"SELECT number,json_extract(data,'$.head') AS head,json_extract(data,'$.url') AS url FROM results WHERE objective=? ORDER BY number",
-				)
-				.all(row.id),
+			results: results.map(({ number, head, url, hasPr }) => ({
+				number,
+				head,
+				url,
+				pullRequest: this.pullRequest({ number, head, url, hasPr }, false),
+			})),
 		};
 	}
 	private observeBlocker(
@@ -805,11 +853,17 @@ export class Kiros {
 					.all()
 					.map((row) => {
 						const { phase, plan, gate, title } = this.progress(row);
+						const deliveries = this.deliveries(row, plan);
 						return {
 							id: row.id,
 							title,
 							intent: row.intent,
-							...this.deliveries(row, plan),
+							...deliveries,
+							pullRequest:
+								this.pullRequest(this.resultSummaries(row, true)[0]) ??
+								(deliveries.deliverables.includes("pr")
+									? { state: "unpublished", review: null }
+									: null),
 							status: row.status,
 							source: row.source,
 							blockedBy: gate.reasons,
@@ -890,6 +944,12 @@ export class Kiros {
 							data.head,
 							this.riskPolicy(),
 						),
+					}),
+					pullRequest: this.pullRequest({
+						number: saved.number,
+						head: data.head,
+						url: data.url ?? null,
+						hasPr: Number(deliverables.some((item) => item.kind === "pr")),
 					}),
 					current,
 					stale: current === null ? null : current !== data.head,

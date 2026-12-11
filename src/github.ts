@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { git } from "./project";
 import { markdown, type Review } from "./review";
 
@@ -12,6 +13,73 @@ export function githubRepository(root: string) {
 	if (!match)
 		throw Error("Expected a GitHub origin and an authenticated gh CLI.");
 	return match[1];
+}
+
+type WaitReason =
+	| "draft"
+	| "ci"
+	| "review"
+	| "conflicts"
+	| "behind"
+	| "blocked";
+export type PullRequestObservation =
+	| { state: "open"; reason: WaitReason | null }
+	| { state: "merged" | "closed"; reason: null };
+
+type Check = { status?: string; conclusion?: string; state?: string };
+
+export async function readPullRequest(
+	root: string,
+	url: string,
+): Promise<PullRequestObservation> {
+	const { stdout } = await promisify(execFile)(
+		"gh",
+		[
+			"pr",
+			"view",
+			url,
+			"--json",
+			"state,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup",
+		],
+		{ cwd: root, timeout: 10000 },
+	);
+	const pr = JSON.parse(stdout) as {
+		state: string;
+		isDraft: boolean;
+		reviewDecision: string;
+		mergeStateStatus: string;
+		statusCheckRollup: Check[] | null;
+	};
+	if (pr.state === "MERGED") return { state: "merged", reason: null };
+	if (pr.state === "CLOSED") return { state: "closed", reason: null };
+	if (pr.state !== "OPEN") throw Error("Unknown GitHub pull request state.");
+
+	let reason: WaitReason | null = null;
+	if (pr.isDraft || pr.mergeStateStatus === "DRAFT") reason = "draft";
+	else if (pr.mergeStateStatus === "DIRTY") reason = "conflicts";
+	else if (["REVIEW_REQUIRED", "CHANGES_REQUESTED"].includes(pr.reviewDecision))
+		reason = "review";
+	else if (pr.mergeStateStatus === "BEHIND") reason = "behind";
+	else if (
+		pr.mergeStateStatus === "UNSTABLE" ||
+		pr.statusCheckRollup?.some(
+			(check) =>
+				(check.status && check.status !== "COMPLETED") ||
+				["ERROR", "EXPECTED", "FAILURE", "PENDING"].includes(
+					check.state ?? "",
+				) ||
+				[
+					"ACTION_REQUIRED",
+					"CANCELLED",
+					"FAILURE",
+					"STARTUP_FAILURE",
+					"TIMED_OUT",
+				].includes(check.conclusion ?? ""),
+		)
+	)
+		reason = "ci";
+	else if (pr.mergeStateStatus === "BLOCKED") reason = "blocked";
+	return { state: "open", reason };
 }
 
 function pullRequestTitle(
