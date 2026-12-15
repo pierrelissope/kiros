@@ -44,6 +44,8 @@ The owner can refine the plan as it learns. Completed steps retain their evidenc
 | What this objective needs | Append to `kiros add "…"` |
 | --- | --- |
 | A verified result from another objective | `--after PARENT_ID` |
+| Human acceptance of the review | `--done PARENT_ID` |
+| A GitHub merge of the latest review’s PR | `--merged PARENT_ID` |
 | Its verified commit in the starting history | `--integrated PARENT_ID` |
 | A specific fact, such as a validated contract | `--signal PARENT_ID contract` |
 

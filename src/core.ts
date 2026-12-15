@@ -163,11 +163,11 @@ export class Kiros {
 					.immediate();
 		}
 	}
-	enablePullRequestRefresh() {
-		this.pullRequests.refreshEnabled = true;
+	enablePullRequestRefresh(background = true) {
+		this.pullRequests.start(background);
 	}
 	close() {
-		this.pullRequests.refreshEnabled = false;
+		this.pullRequests.close();
 		this.db.close();
 	}
 	private objective(
@@ -207,7 +207,7 @@ export class Kiros {
 		if (row.status === "stopped") reasons.unshift("Objective is stopped.");
 		const check =
 			!row.base && edges.length
-				? blockers(this.db, edges, this.root, base ?? "HEAD")
+				? blockers(this.db, edges, this.root, base ?? "HEAD", this.pullRequests)
 				: { blocked: [], proofs: [] };
 		reasons.push(...check.blocked);
 		const proofs = row.base
@@ -700,6 +700,12 @@ export class Kiros {
 				return this.db
 					.transaction(() => {
 						const row = this.objective(p.id);
+						if (
+							p.previous !== undefined &&
+							JSON.stringify(dependencies(p.previous)) !==
+								JSON.stringify(waitsFor(this.db, row.id))
+						)
+							throw Error("Prerequisites changed. Reopen this objective.");
 						setDependencies(this.db, row.id, dependencies(p.waitsFor));
 						return this.gate(row);
 					})
@@ -809,8 +815,18 @@ export class Kiros {
 			}
 			case "objective.list":
 				return this.db
-					.query<Objective, []>(
-						"SELECT * FROM objectives WHERE status!='deleted' ORDER BY rowid",
+					.query<
+						Objective & {
+							createdOrder: number;
+							completedOrder: number | null;
+							reviewOrder: number | null;
+						},
+						[]
+					>(
+						`SELECT *, rowid AS createdOrder,
+                         (SELECT max(number) FROM notes WHERE objective=objectives.id AND kind='completion') AS completedOrder,
+                         (SELECT max(number) FROM results WHERE objective=objectives.id) AS reviewOrder
+                         FROM objectives WHERE status!='deleted' ORDER BY rowid`,
 					)
 					.all()
 					.map((row) => {
@@ -834,6 +850,10 @@ export class Kiros {
 								? { done: plan.done, total: plan.steps.length }
 								: null,
 							...(p.includeSteps === true && {
+								createdOrder: row.createdOrder,
+								completedOrder:
+									row.status === "done" ? row.completedOrder : null,
+								reviewOrder: row.reviewOrder,
 								steps:
 									plan?.steps.map(({ title, state }) => ({ title, state })) ??
 									[],

@@ -14,7 +14,8 @@ type WaitReason =
 	| "blocked";
 export type PullRequestObservation =
 	| { state: "open"; reason: WaitReason | null }
-	| { state: "merged" | "closed"; reason: null };
+	| { state: "merged"; mergedAt: string | null; reason: null }
+	| { state: "closed"; reason: null };
 
 type Check = { status?: string; conclusion?: string; state?: string };
 
@@ -22,25 +23,25 @@ export async function readPullRequest(
 	root: string,
 	url: string,
 ): Promise<PullRequestObservation> {
-	const { stdout } = await promisify(execFile)(
-		"gh",
-		[
-			"pr",
-			"view",
-			url,
-			"--json",
-			"state,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup",
-		],
-		{ cwd: root, timeout: 10000 },
-	);
+	const view = (fields: string) =>
+		promisify(execFile)("gh", ["pr", "view", url, "--json", fields], {
+			cwd: root,
+			timeout: 10000,
+		});
+	// GitHub may allow PR reads without granting access to check runs.
+	const { stdout } = await view(
+		"state,mergedAt,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup",
+	).catch(() => view("state,mergedAt,isDraft"));
 	const pr = JSON.parse(stdout) as {
 		state: string;
+		mergedAt?: string;
 		isDraft: boolean;
 		reviewDecision: string;
 		mergeStateStatus: string;
 		statusCheckRollup: Check[] | null;
 	};
-	if (pr.state === "MERGED") return { state: "merged", reason: null };
+	if (pr.state === "MERGED")
+		return { state: "merged", mergedAt: pr.mergedAt ?? null, reason: null };
 	if (pr.state === "CLOSED") return { state: "closed", reason: null };
 	if (pr.state !== "OPEN") throw Error("Unknown GitHub pull request state.");
 

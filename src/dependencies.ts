@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { PullRequests } from "./pull-requests";
 
 export type Dependency = { id: string; when: string };
 
@@ -12,11 +13,11 @@ export function dependencies(value: unknown): Dependency[] {
 			typeof id !== "string" ||
 			!id ||
 			typeof when !== "string" ||
-			(!["ready", "integrated"].includes(when) &&
+			(!["ready", "done", "merged", "integrated"].includes(when) &&
 				!/^signal:[A-Za-z0-9_-]{1,80}$/.test(when))
 		)
 			throw Error(
-				"Use an objective ID or {id, when: 'ready', 'integrated' or 'signal:NAME'}.",
+				"Use an objective ID or {id, when: 'ready', 'done', 'merged', 'integrated' or 'signal:NAME'}.",
 			);
 		unique.set(`${id}\0${when}`, { id, when });
 	}
@@ -67,6 +68,7 @@ export function blockers(
 	edges: Dependency[],
 	root: string,
 	candidate: string,
+	pullRequests: PullRequests,
 ) {
 	const blocked: string[] = [];
 	const proofs: { id: string; when: string; proof: string }[] = [];
@@ -97,13 +99,39 @@ export function blockers(
 		}
 		const result = db
 			.query<
-				{ head: string; workspace: string; status: string; number: number },
+				{
+					url: string | null;
+					head: string;
+					workspace: string;
+					status: string;
+					number: number;
+				},
 				[string]
-			>(`SELECT o.workspace,o.status,r.number,json_extract(r.data,'$.head') AS head
+			>(`SELECT o.workspace,o.status,r.number,json_extract(r.data,'$.url') AS url,json_extract(r.data,'$.head') AS head
       FROM objectives o JOIN results r ON r.objective=o.id WHERE o.id=? ORDER BY r.number DESC LIMIT 1`)
 			.get(edge.id);
 		if (!result || (result.status !== "ready" && result.status !== "done")) {
 			blocked.push(stopped ?? `${edge.id}: no passing result`);
+			continue;
+		}
+		if (edge.when === "done" && result.status !== "done") {
+			blocked.push(`${edge.id}: waiting for review acceptance`);
+			continue;
+		}
+		if (edge.when === "merged") {
+			const pr = result.url
+				? pullRequests.read(result.number, result.url)
+				: null;
+			if (pr?.state !== "merged") {
+				blocked.push(
+					`${edge.id}: ${pr ? "waiting for GitHub merge" : "no PR on latest review"}`,
+				);
+				continue;
+			}
+			proofs.push({
+				...edge,
+				proof: `Result ${result.number} merged · ${pr.url}`,
+			});
 			continue;
 		}
 		const current = Bun.spawnSync([

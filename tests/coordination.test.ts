@@ -180,6 +180,14 @@ test("accepting the latest verified review closes work and preserves ready and i
 			expect(() => api("objective.complete", params)).toThrow();
 		}
 		expect(api("objective.get", { id })).toMatchObject({ status: "ready" });
+		api("objective.add", {
+			id: "after-approval",
+			intent: "Wait",
+			waitsFor: [{ id, when: "done" }],
+		});
+		expect(api("objective.gate", { id: "after-approval" })).toMatchObject({
+			open: false,
+		});
 		const accept = { id, review: latest.number };
 		const cli = Bun.$.escape(resolve(import.meta.dir, "../src/cli.ts"));
 		expect(() =>
@@ -193,6 +201,9 @@ test("accepting the latest verified review closes work and preserves ready and i
 		expect(api("objective.complete", accept)).toMatchObject({
 			status: "done",
 			phase: "done",
+		});
+		expect(api("objective.gate", { id: "after-approval" })).toMatchObject({
+			open: true,
 		});
 		const reopenedClient = f.connect(root);
 		const accepted = reopenedClient("objective.get", { id });

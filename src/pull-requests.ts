@@ -27,7 +27,9 @@ const githubPullRequest =
 
 export class PullRequests {
 	private refreshing = 0;
-	refreshEnabled = false;
+	private pending = new Set<string>();
+	private refreshEnabled = false;
+	private timer?: ReturnType<typeof setInterval>;
 
 	constructor(
 		private db: Database,
@@ -38,6 +40,30 @@ export class PullRequests {
 		)`);
 	}
 
+	start(background: boolean) {
+		this.refreshEnabled = true;
+		if (!background || this.timer) return;
+		this.refreshPublished();
+		this.timer = setInterval(() => this.refreshPublished(), refreshInterval);
+		this.timer.unref();
+	}
+	close() {
+		this.refreshEnabled = false;
+		this.pending.clear();
+		clearInterval(this.timer);
+	}
+	private refreshPublished() {
+		const published = this.db
+			.query<{ number: number; url: string }, []>(`
+ SELECT number,json_extract(data,'$.url') AS url FROM results
+ WHERE number IN (
+   SELECT max(number) FROM results JOIN objectives ON objectives.id=results.objective
+   WHERE objectives.status NOT IN ('deleted','stopped') AND json_extract(data,'$.url') IS NOT NULL
+   GROUP BY objective
+ )`)
+			.all();
+		for (const { number, url } of published) this.read(number, url);
+	}
 	read(review: number, url: string, refresh = true): PullRequest {
 		const key = githubPullRequest.test(url) ? url.replace(/\/$/, "") : null;
 		const cached = key
@@ -55,11 +81,12 @@ export class PullRequests {
 			refresh &&
 			key &&
 			this.refreshEnabled &&
-			state.state !== "merged" &&
-			this.refreshing < concurrency &&
+			(state.state !== "merged" || !("mergedAt" in state)) &&
 			(!cached || now - cached.attemptedAt >= refreshInterval)
-		)
-			this.refresh(key, now);
+		) {
+			this.pending.add(key);
+			this.drain();
+		}
 		const checkedAt = cached?.checkedAt ?? null;
 		return {
 			...state,
@@ -73,6 +100,14 @@ export class PullRequests {
 		};
 	}
 
+	private drain() {
+		while (this.refreshEnabled && this.refreshing < concurrency) {
+			const next = this.pending.values().next();
+			if (next.done) return;
+			this.pending.delete(next.value);
+			this.refresh(next.value, Date.now());
+		}
+	}
 	private refresh(url: string, now: number) {
 		const claim = this.db
 			.query(`INSERT INTO pull_request_observations(url, attemptedAt)
@@ -93,6 +128,7 @@ export class PullRequests {
 			.catch(() => {})
 			.finally(() => {
 				this.refreshing--;
+				this.drain();
 			});
 	}
 }

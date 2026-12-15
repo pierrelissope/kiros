@@ -21,8 +21,8 @@ const help = `Kiros · a local software factory
   kiros private-practice add "TEXT"
   kiros private-practice update ID REVISION "TEXT"
   kiros private-practice delete ID REVISION
-  kiros add "objective" [pr patch report artifact ...] [--id ID] [--source ID] [--after ID | --integrated ID | --signal ID NAME] ...
-  kiros depend ID [--after ID | --integrated ID | --signal ID NAME] ...   Replace prerequisites before admission
+  kiros add "objective" [pr patch report artifact ...] [--id ID] [--source ID] [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...
+  kiros depend ID [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...   Replace prerequisites before admission
   kiros list                    List objectives
   kiros run ID [codex|claude]     Launch the main agent in its checkout
   kiros follow-up ID REVIEW "request"   Route a new turn on a saved review
@@ -93,11 +93,17 @@ function prerequisites(rest: string[]) {
 			waitsFor.push({ id: parent, when: `signal:${rest.shift()}` });
 			continue;
 		}
-		if ((flag !== "--after" && flag !== "--integrated") || !parent)
-			throw Error("Expected --after ID, --integrated ID or --signal ID NAME.");
+		if (
+			!flag ||
+			!["--after", "--done", "--merged", "--integrated"].includes(flag) ||
+			!parent
+		)
+			throw Error(
+				"Expected --after ID, --done ID, --merged ID, --integrated ID or --signal ID NAME.",
+			);
 		waitsFor.push({
 			id: parent,
-			when: flag === "--after" ? "ready" : "integrated",
+			when: flag === "--after" ? "ready" : flag.slice(2),
 		});
 	}
 	return waitsFor;
@@ -377,6 +383,7 @@ async function main() {
 				};
 				break;
 			case "wait": {
+				core.enablePullRequestRefresh(false);
 				for (;;) {
 					const gate = core.call({
 						method: "objective.gate",

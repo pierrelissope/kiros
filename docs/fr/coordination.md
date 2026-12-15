@@ -44,6 +44,8 @@ L’agent peut préciser le plan au fil de ses découvertes. Les étapes termin�
 | Cet objectif a besoin… | À ajouter à `kiros add "…"` |
 | --- | --- |
 | du résultat vérifié d’un autre objectif | `--after ID_PARENT` |
+| de l’acceptation de la revue | `--done ID_PARENT` |
+| de la fusion sur GitHub de la PR de la dernière revue | `--merged ID_PARENT` |
 | de son commit vérifié dans l’historique de départ | `--integrated ID_PARENT` |
 | d’un fait précis, par exemple un contrat validé | `--signal ID_PARENT contrat` |
 
