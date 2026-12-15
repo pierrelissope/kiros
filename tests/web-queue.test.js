@@ -2,28 +2,79 @@ import { expect, test } from "bun:test";
 import { inboxView, needsAttention } from "../web/inbox.js";
 import { newestFirst } from "../web/ui.js";
 
-test("sort by GitHub merge, then acceptance, review or creation within a group", () => {
-	const a = { status: "done", createdOrder: 1, completedOrder: 4 };
-	const b = { status: "done", createdOrder: 2, completedOrder: 3 };
-	const merged = (job, day) => ({
-		...job,
-		pullRequest: { state: "merged", mergedAt: `2026-01-0${day}T12:00:00Z` },
+const sortedIds = (group, jobs) =>
+	jobs.sort((a, b) => newestFirst(a, b, group)).map((job) => job.id);
+
+test("Merged uses GitHub merge times and creation order for undated objectives", () => {
+	const merged = (id, createdOrder, completedOrder, date = {}) => ({
+		id,
+		status: "done",
+		createdOrder,
+		completedOrder,
+		pullRequest: { state: "merged", ...date },
 	});
-	expect([merged(a, 1), merged(b, 2)].sort(newestFirst)[0].createdOrder).toBe(
-		2,
-	);
-	expect([b, a].sort(newestFirst)).toEqual([a, b]);
 	expect(
-		[
-			{ phase: "ready", reviewOrder: 3 },
-			{ phase: "ready", reviewOrder: 4 },
-		].sort(newestFirst)[0].reviewOrder,
-	).toBe(4);
-	expect(
-		[{ createdOrder: 1 }, { createdOrder: 2 }].sort(newestFirst)[0]
-			.createdOrder,
-	).toBe(2);
+		sortedIds("merged", [
+			merged("earlier-merge", 2, 6, { mergedAt: "2026-01-01T12:00:00Z" }),
+			merged("missing-date", 4, 5),
+			merged("latest-merge", 1, 3, { mergedAt: "2026-01-02T12:00:00Z" }),
+			merged("null-date", 3, 4, { mergedAt: null }),
+			merged("invalid-date", 5, 2, { mergedAt: "invalid" }),
+			merged("latest-merge-tie", 6, 1, { mergedAt: "2026-01-02T12:00:00Z" }),
+		]),
+	).toEqual([
+		"latest-merge-tie",
+		"latest-merge",
+		"earlier-merge",
+		"invalid-date",
+		"missing-date",
+		"null-date",
+	]);
 });
+
+for (const group of ["done", "pr-open", "pr-attention"]) {
+	test(`${group} uses acceptance order and falls back to creation order`, () => {
+		expect(
+			sortedIds(group, [
+				{ id: "accepted-first", createdOrder: 2, completedOrder: 3 },
+				{ id: "legacy-first", createdOrder: 3 },
+				{ id: "accepted-last", createdOrder: 1, completedOrder: 4 },
+				{ id: "legacy-last", createdOrder: 4, completedOrder: null },
+			]),
+		).toEqual([
+			"accepted-last",
+			"accepted-first",
+			"legacy-last",
+			"legacy-first",
+		]);
+	});
+}
+
+test("In review uses review order and falls back to creation order", () => {
+	expect(
+		sortedIds("review", [
+			{ id: "reviewed-first", phase: "ready", createdOrder: 2, reviewOrder: 3 },
+			{ id: "legacy-first", phase: "ready", createdOrder: 3 },
+			{
+				id: "reviewed-last",
+				phase: "needs_attention",
+				createdOrder: 1,
+				reviewOrder: 4,
+			},
+			{ id: "legacy-last", phase: "ready", createdOrder: 4, reviewOrder: null },
+		]),
+	).toEqual(["reviewed-last", "reviewed-first", "legacy-last", "legacy-first"]);
+});
+
+test("Needs you uses creation order even when an objective has a review", () => {
+	expect(
+		sortedIds("decision", [
+			{ id: "older", phase: "ready", createdOrder: 1, reviewOrder: 3 },
+			{ id: "newer", phase: "executing", createdOrder: 2 },
+		]),
+	).toEqual(["newer", "older"]);
+});
+
 test("ordinary notices stay accessible outside the action count", () => {
 	const notice = { kind: "notice", priority: "normal", text: "Update" };
 	const critical = { ...notice, priority: "critical", text: "Urgent" };
