@@ -308,7 +308,7 @@ test("PR observations appear on the queue and the published review without chang
 [ "$1 $2" = "pr view" ] || exit 1
 printf '%s\n' "$3" >> "$(dirname "$0")/gh-calls"
 case "$3" in
-  */pull/1) printf '%s\n' '{"state":"MERGED"}';;
+  */pull/1) printf '%s\n' '{"state":"MERGED","mergedAt":"2026-03-01T10:00:00Z"}';;
   */pull/2) printf '%s\n' '{"state":"OPEN","mergeStateStatus":"BLOCKED","reviewDecision":"REVIEW_REQUIRED","statusCheckRollup":[]}';;
   */pull/3) printf '%s\n' '{"state":"CLOSED"}';;
   *) exit 1;;
@@ -407,7 +407,43 @@ esac
 		expect(rows.merged).toMatchObject({
 			status: "done",
 			phase: "done",
-			pullRequest: { state: "merged", url: url(1), stale: false },
+			pullRequest: {
+				state: "merged",
+				mergedAt: "2026-03-01T10:00:00Z",
+				url: url(1),
+				stale: false,
+			},
+		});
+		const child = {
+			id: "child",
+			intent: "Wait for PR",
+			waitsFor: [{ id: "merged", when: "merged" }],
+		};
+		expect(await api("objective.add", child)).toMatchObject({
+			gate: { open: true },
+		});
+		expect(
+			await api("objective.dependencies", {
+				id: "child",
+				previous: child.waitsFor,
+				waitsFor: [{ id: "open", when: "merged" }],
+			}),
+		).toMatchObject({ open: false });
+		expect(() =>
+			call("objective.dependencies", {
+				id: "child",
+				previous: child.waitsFor,
+				waitsFor: [],
+			}),
+		).toThrow("changed");
+		const hold = await api("web.waitForInput", {
+			id: "child",
+			key: "hold",
+			text: "Which dataset?",
+		});
+		expect(hold).toMatchObject({ kind: "decision", status: "pending" });
+		expect(call("objective.gate", { id: "child" })).toMatchObject({
+			open: false,
 		});
 		expect(rows.open).toMatchObject({
 			status: "done",

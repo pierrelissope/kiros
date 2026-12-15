@@ -106,7 +106,10 @@ function detailHeader(objective, review) {
 		<div class="facts">${icon("terminal")}${esc(runtime ?? "No agent assigned")}
 			${objective.deliverables.length ? `<i></i>${icon("file-text")}${objective.deliverables.map((kind) => esc(kinds[kind] ?? kind)).join(" · ")}` : ""}
 			${canComplete ? '<button class="btn primary" data-action="complete">Mark as done</button>' : ""}
-			${canLaunch ? '<button class="btn" data-action="run">Launch agent</button>' : ""}
+			${objective.status === "queued" ? '<button class="btn" data-action="depend">Add prerequisite</button>' : ""}
+ ${["queued", "active"].includes(objective.status) ? '<button class="btn" data-action="hold">Wait for my input</button>' : ""}
+ ${owner && objective.status !== "stopped" ? '<button class="btn" data-action="ask-worker">Ask worker</button>' : ""}
+ ${canLaunch ? '<button class="btn" data-action="run">Launch agent</button>' : ""}
 			${["queued", "active", "ready", "needs_attention"].includes(objective.status) ? '<button class="btn" data-action="stop">Stop objective</button>' : ""}
 			${["queued", "stopped", "done"].includes(objective.status) ? '<button class="btn" data-action="delete">Delete objective</button>' : ""}
 		</div>
@@ -264,7 +267,7 @@ function savedReview(objective, review) {
 	</section>`;
 }
 
-function executionFeed(objective, review) {
+function executionFeed(objective, review, objectives) {
 	// Kiros orders notes within their own stream. Decisions and signals have separate histories.
 	const notes = objective.notes.map(
 		(note) =>
@@ -278,14 +281,24 @@ function executionFeed(objective, review) {
 		(signal) =>
 			`<div class="evt"><b>${esc(signal.name)}</b><p>${esc(signal.evidence)}</p></div>`,
 	);
-	const reasons = objective.gate.reasons.filter(
-		(reason) =>
-			!pending.some((item) => reason === `Decision pending: ${item.ref}`),
-	);
+	const prerequisites = objective.gate.waitsFor.map((edge, index) => {
+		const met = objective.gate.proofs.some(
+			(p) => p.id === edge.id && p.when === edge.when,
+		);
+		const title =
+			objectives.find((job) => job.id === edge.id)?.title || edge.id;
+		const condition = conditions[edge.when] ?? edge.when;
+		const reason = objective.gate.reasons
+			.find((reason) => reason.startsWith(`${edge.id}: `))
+			?.slice(edge.id.length + 2);
+		return `<div class="prerequisite"><div><a href="#objective/${encodeURIComponent(edge.id)}">${esc(title)}</a>
+ <p class="fine">${met ? "Satisfied" : "Waiting"} · ${esc(condition)}${!met && reason ? ` (${esc(reason)})` : ""}</p></div>
+ ${objective.status === "queued" ? `<button class="btn" data-action="remove-dependency" data-id="${index}">Remove</button>` : ""}</div>`;
+	});
 	return `<section class="feed"><div class="asideTitle"><h2>Execution log</h2></div>
 		${pending.map((entry) => inboxItem(entry, objective, false)).join("")}
-		${objective.status !== "stopped" && reasons.length ? `<section class="proof"><strong>Objective prerequisites</strong>${reasons.map((reason) => `<p>${esc(reason)}</p>`).join("")}</section>` : ""}
-		${savedReview(objective, review)}
+		${prerequisites.length ? `<section class="prerequisites"><strong>Objective prerequisites</strong>${prerequisites.join("")}</section>` : ""}
+  ${savedReview(objective, review)}
 		${notes.join("")}
 		${!notes.length && !pending.length && !review && !signals.length && !decisions.length ? '<p class="fine">No notes yet.</p>' : ""}
 		${objective.status === "stopped" ? "" : `<button class="btn note" data-action="context">${icon("plus")}Add context</button>`}
@@ -294,10 +307,20 @@ function executionFeed(objective, review) {
 	</section>`;
 }
 
-export function objectiveView(objective, { filter, step, review, workerList }) {
+export const conditions = {
+	ready: "Review available",
+	done: "Review accepted",
+	merged: "PR merged",
+	integrated: "Commit in starting history",
+};
+
+export function objectiveView(
+	objective,
+	{ filter, step, review, workerList, objectives },
+) {
 	const steps = objective.plan?.steps ?? [];
 	return `${detailHeader(objective, review)}
 		<div id="objective-body">${pipeline(steps, step)}
-			<div class="split">${executionFeed(objective, review)}<aside class="inspector">${workersPanel(workerList)}${stepInspector(objective, steps, filter, step)}</aside></div>
+			<div class="split">${executionFeed(objective, review, objectives)}<aside class="inspector">${workersPanel(workerList)}${stepInspector(objective, steps, filter, step)}</aside></div>
 		</div>`;
 }

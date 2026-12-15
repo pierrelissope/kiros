@@ -133,7 +133,10 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `web.workerScreen` | `id`, `session` |
 | `web.openWorker` | `id`, `session` |
 | `objective.get` | `id` |
-| `objective.add` | `intent`, [`id`], [`deliverables`] |
+| `objective.add` | `intent`, [`id`], [`deliverables`], [`waitsFor`] |
+| `objective.dependencies` | `id`, `waitsFor`, [`previous`] |
+| `web.waitForInput` | `id`, `key`, `text` |
+| `web.clarify` | `id`, `owner`, `question`, `history`, [`ref`, `revision`] |
 | `objective.run` | `id`, [`runtime`] |
 | `objective.stop` | `id` |
 | `objective.delete` | `id` |
@@ -145,6 +148,8 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists.
+
+`web.waitForInput` opens a blocking decision. `web.clarify` returns `{answer}` from a temporary fork of the owner session. Pass `owner.token` as `owner` and an empty array followed by up to ten alternating messages as `history`. Include the reference and revision for a pending decision. Reopen the chat if the owner or decision changes. Prerequisite changes reject mismatched `previous` lists. Use `done` for human acceptance and `merged` for the latest verified review’s GitHub merge.
 
 Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` for rendered Markdown. For a saved HTML document, it returns `htmlPath` in place of the raw `html` string. `GET /review?objective=ID&number=REVIEW` serves the document for that version. Add `&download=1` to request it as an HTML attachment. The browser server sandboxes the document and blocks scripts and network resource loads.
 
@@ -164,7 +169,7 @@ Send one JSON object with `method` and an optional `params` object. The request 
 | `objective.plan` | id, [followUpOf], [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Send the short objective title with the first steps. Omitting it on revisions keeps the current title. |
 | `step.start` | id, step | Start a ready step. Multiple independent steps can run. |
 | `step.done` | id, step, evidence | Complete a running step with evidence. |
-| `objective.dependencies` | id, waitsFor | Replace prerequisites before admission. |
+| `objective.dependencies` | id, waitsFor, [previous] | Replace prerequisites before admission. |
 | `objective.gate` | id, [step] | Read open, reasons, waitsFor and proofs. |
 | `objective.signal` | id, name, evidence | Record an immutable named milestone. |
 | `objective.context` | id, text, [notify], [priority], [key] | Add context for all workers. |

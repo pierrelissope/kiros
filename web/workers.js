@@ -31,7 +31,7 @@ export function previewWorker(session, id, { api, modal, openDialog }) {
 	fields.hidden = false;
 	fields.innerHTML = `<p class="terminal-meta" role="status">Reading terminal…</p>
 		<pre class="worker-output" tabindex="0" aria-label="Terminal output"></pre>
-		<div class="terminal-actions"><button type="button" class="btn" data-open-herdr>${icon("terminal")}Open in Herdr</button><button type="button" class="btn" data-close>Close</button></div>`;
+		<div class="live-terminal" hidden></div><div class="terminal-actions"><button type="button" class="btn primary" data-connect>Connect</button><button type="button" class="btn" data-open-herdr>${icon("terminal")}Open in Herdr</button><button type="button" class="btn" data-close>Close</button></div>`;
 	const params = { id, session: session.key };
 	const output = fields.querySelector("pre");
 	const meta = fields.querySelector(".terminal-meta");
@@ -61,12 +61,82 @@ export function previewWorker(session, id, { api, modal, openDialog }) {
 		}
 	};
 	let timer;
+	const connect = fields.querySelector("[data-connect]");
+	const panel = fields.querySelector(".live-terminal");
+	connect.onclick = async () => {
+		connect.disabled = true;
+		try {
+			const [{ Terminal }, { FitAddon }] = await Promise.all([
+				import("./xterm.js"),
+				import("./fit.js"),
+			]);
+			if (!output.isConnected || !modal.open) return;
+			clearTimeout(timer);
+			output.hidden = true;
+			panel.hidden = false;
+			const terminal = new Terminal({
+				fontSize: 14,
+				theme: { background: "#101216" },
+				scrollback: 5000,
+			});
+			const fit = new FitAddon();
+			terminal.loadAddon(fit);
+			terminal.open(panel);
+			fit.fit();
+			const query = new URLSearchParams({
+				...params,
+				address: session.address,
+			});
+			const socket = new WebSocket(`ws://${location.host}/terminal?${query}`);
+			socket.binaryType = "arraybuffer";
+			const resize = () => {
+				if (socket.readyState === 1)
+					socket.send(`${terminal.cols},${terminal.rows}`);
+			};
+			const observer = new ResizeObserver(() => fit.fit());
+			observer.observe(panel);
+			terminal.onResize(resize);
+			const encoder = new TextEncoder();
+			terminal.onData((data) => {
+				if (socket.readyState === 1) socket.send(encoder.encode(data));
+			});
+			meta.textContent = "Connecting…";
+			socket.onmessage = (event) => terminal.write(new Uint8Array(event.data));
+			socket.onopen = () => {
+				resize();
+				terminal.focus();
+				connect.hidden = true;
+				modal.querySelector("#description").textContent =
+					`${session.role} · ${session.address} · Live terminal`;
+				meta.textContent = "Input goes directly to Herdr. Close to detach.";
+			};
+			socket.onclose = () => {
+				meta.textContent =
+					"Disconnected. Reopen the terminal to connect again.";
+				terminal.options.disableStdin = true;
+			};
+			modal.addEventListener(
+				"close",
+				() => {
+					observer.disconnect();
+					socket.onmessage = null;
+					socket.onclose = null;
+					socket.close();
+					terminal.dispose();
+				},
+				{ once: true },
+			);
+		} catch (error) {
+			meta.textContent = error.message;
+			connect.disabled = false;
+		}
+	};
 	async function read() {
 		if (!output.isConnected || !modal.open) return;
 		if (!document.hidden) {
 			try {
 				const result = await api("web.workerScreen", params);
-				if (!output.isConnected || !modal.open) return;
+				if (!output.isConnected || !modal.open || output.hidden) return;
 				const text = result.text || "No output yet.";
 				if (output.textContent !== text) {
 					const atEnd =
@@ -79,7 +149,8 @@ export function previewWorker(session, id, { api, modal, openDialog }) {
 				meta.textContent = error.message;
 			}
 		}
-		if (output.isConnected && modal.open) timer = setTimeout(read, 4000);
+		if (!output.hidden && output.isConnected && modal.open)
+			timer = setTimeout(read, 4000);
 	}
 	modal.addEventListener("close", () => clearTimeout(timer), { once: true });
 	read();

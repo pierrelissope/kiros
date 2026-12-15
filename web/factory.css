@@ -823,17 +823,6 @@ details:not([open]) > summary.group .group-toggle {
 .evt.pending:before {
 	background: #bc8e42;
 }
-.proof {
-	margin: 8px 0 0;
-	padding: 13px 15px;
-	background: #faf7ef;
-	border: 1px solid #e8dfcb;
-	border-radius: 7px;
-}
-.proof strong {
-	display: block;
-	margin-bottom: 4px;
-}
 .respond {
 	margin-top: 10px;
 	flex-wrap: wrap;
@@ -1445,7 +1434,15 @@ a {
 }
 
 #factoryDialog[data-mode="terminal"] {
-	width: min(800px, calc(100vw - 32px));
+	width: min(1200px, calc(100vw - 32px));
+}
+.live-terminal {
+	height: min(66dvh, 800px);
+	background: #101216;
+	padding: 10px;
+	margin: 8px 0 16px;
+	border-radius: 8px;
+	overflow: hidden;
 }
 .worker-output {
 	white-space: pre;

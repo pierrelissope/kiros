@@ -60,7 +60,13 @@ To hear when an agent requests a decision, open **Settings** and select **Play a
 
 In **Settings → Private practices**, choose **Add private practice** to write a rule for future objectives in this clone. Use **Edit** or **Delete** next to an existing rule. Rules you adopt in the **Inbox** with **Adopt for me in this clone** also appear here. [Manage private practices from the CLI](cli.md#manage-private-practices)
 
-**Workers** lists the owner, registered workers and their live Herdr child terminals. Choose **View terminal** for a read-only preview that refreshes every four seconds while visible. Choose **Open in Herdr** to interact with the same terminal. A worker registered with the `web` provider has an **Open session** link.
+Each group shows the newest objectives first. **Merged** uses GitHub merge time when available. Other groups use acceptance, review or creation order. The server checks PRs in the background using `gh`.
+
+Before launch, use **Add prerequisite** to combine conditions. Review availability, acceptance, GitHub merge and commit ancestry are separate conditions. Once all are met, **Launch agent** becomes available. **Wait for my input** blocks progress until you answer. Running agents see the hold at the next Kiros gate check.
+
+**Ask worker** opens a side conversation from the objective or a pending decision. Each question forks the owner’s Claude or Codex session with up to ten recent chat messages. The decision stays pending. Closing the dialog clears the chat. Older Claude sessions lack a recorded ID. Codex registers on its first Kiros call from the owner terminal. The inbox groups ordinary notices under **Notifications** and excludes them from its badge.
+
+**Workers** lists the owner, registered workers and their live Herdr child terminals. Choose **View terminal** for a read-only preview that refreshes every four seconds while visible. Choose **Connect** for interactive input in the existing Herdr terminal. Closing the dialog detaches the browser and leaves the process running. Choose **Open in Herdr** to interact with the same terminal. A worker registered with the `web` provider has an **Open session** link.
 
 Status icons use the same cues in the queue and objective view. Amber marks decisions and blocks, blue marks active work, violet marks reviews, green marks completion or passing checks, and red marks failures.
 

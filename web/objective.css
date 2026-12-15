@@ -242,3 +242,25 @@
 		overscroll-behavior: contain;
 	}
 }
+
+.prerequisites {
+	margin: 12px 0;
+	padding: 14px;
+	border: 1px solid var(--edge);
+	border-radius: 9px;
+}
+.prerequisite {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	align-items: center;
+	margin-top: 10px;
+	overflow-wrap: anywhere;
+}
+.prerequisite a {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.prerequisite p {
+	margin: 4px 0 0;
+}

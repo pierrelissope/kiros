@@ -37,6 +37,21 @@ const statusSymbols = {
 	waiting: "clock-counter-clockwise",
 };
 
+export function newestFirst(a, b) {
+	const merged = (job) =>
+		job.status === "done" && job.pullRequest?.state === "merged"
+			? Date.parse(job.pullRequest.mergedAt) || 0
+			: 0;
+	const review = (job) =>
+		["ready", "needs_attention"].includes(job.phase) ? job.reviewOrder : 0;
+	return (
+		merged(b) - merged(a) ||
+		(b.completedOrder ?? 0) - (a.completedOrder ?? 0) ||
+		(review(b) ?? 0) - (review(a) ?? 0) ||
+		(b.createdOrder ?? 0) - (a.createdOrder ?? 0)
+	);
+}
+
 export function objectiveGroup(job, pendingDecision) {
 	if (job.status === "done" || job.status === "stopped") return job.status;
 	if (pendingDecision) return "decision";
@@ -123,22 +138,24 @@ function placeDialogMenu(root) {
 		`${opensUp ? box.top - menu.offsetHeight - gap : box.bottom + gap}px`,
 	);
 }
-document.addEventListener("basecoat:popover", ({ detail }) => {
-	const root = detail?.source;
-	if (root?.matches("dialog .select"))
-		queueMicrotask(() => placeDialogMenu(root));
-});
-function repositionDialogMenu() {
-	const trigger = document.querySelector(
-		'dialog[open] .select > [aria-expanded="true"]',
+export function installDialogMenus() {
+	document.addEventListener("basecoat:popover", ({ detail }) => {
+		const root = detail?.source;
+		if (root?.matches("dialog .select"))
+			queueMicrotask(() => placeDialogMenu(root));
+	});
+	function repositionDialogMenu() {
+		const trigger = document.querySelector(
+			'dialog[open] .select > [aria-expanded="true"]',
+		);
+		if (trigger) placeDialogMenu(trigger.parentElement);
+	}
+	window.addEventListener("resize", repositionDialogMenu);
+	document.addEventListener(
+		"scroll",
+		(event) => {
+			if (event.target.matches?.("dialog")) repositionDialogMenu();
+		},
+		true,
 	);
-	if (trigger) placeDialogMenu(trigger.parentElement);
 }
-window.addEventListener("resize", repositionDialogMenu);
-document.addEventListener(
-	"scroll",
-	(event) => {
-		if (event.target.matches?.("dialog")) repositionDialogMenu();
-	},
-	true,
-);

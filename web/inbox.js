@@ -16,7 +16,7 @@ function actionButton(entry, action, label, primary = false) {
 	return `<button type="button" class="btn${primary ? " primary" : ""}" data-action="inbox-${action}" data-id="${esc(entry.ref)}">${label}</button>`;
 }
 
-function itemActions(entry) {
+function itemActions(entry, objective) {
 	if (entry.answer != null) return "";
 	if (entry.kind === "notice")
 		return actionButton(entry, "read", "Mark as read");
@@ -35,6 +35,9 @@ function itemActions(entry) {
 			? actionButton(entry, "choose", "Choose an option", true)
 			: "") +
 		actionButton(entry, "answer", "Write an answer", !hasOptions) +
+		(objective?.ownerRuntime || objective?.owner
+			? actionButton(entry, "clarify", "Ask worker")
+			: "") +
 		actionButton(entry, "reject", "Reject")
 	);
 }
@@ -93,7 +96,7 @@ export function inboxItem(entry, objective, showLink = true) {
 		${entry.recommendation ? `<p class="inbox-copy"><b>Recommendation</b> · ${esc(entry.recommendation)}</p>` : ""}
 		${entry.reason ? `<p class="inbox-copy"><b>Reason</b> · ${esc(entry.reason)}</p>` : ""}
 		${entry.answer != null ? `<p class="inbox-copy"><b>Answer</b> · ${esc(entry.answer)}</p>` : ""}
-		${objective?.status === "stopped" ? "" : `<div class="respond">${itemActions(entry)}</div>`}
+		${objective?.status === "stopped" ? "" : `<div class="respond">${itemActions(entry, objective)}</div>`}
 		<details id="request-${esc(entry.ref)}"><summary>Request details</summary><dl class="inbox-facts">
 			${facts
 				.filter(([, value]) => value)
@@ -103,18 +106,23 @@ export function inboxItem(entry, objective, showLink = true) {
 	</section>`;
 }
 
+export function needsAttention(entry) {
+	return entry.kind !== "notice" || entry.priority === "critical";
+}
+
 export function inboxView(items, objectives) {
 	const byId = new Map(
 		objectives.map((objective) => [objective.id, objective]),
 	);
-	return `<div class="head"><h1>Inbox</h1><span class="total">${items.length}</span></div>
-		<div class="inbox">${
-			items.length
-				? items
-						.map((entry) => inboxItem(entry, byId.get(entry.objective)))
-						.join("")
-				: '<p class="empty">You’re all caught up.</p>'
-		}</div>`;
+	const actions = items.filter(needsAttention);
+	const notices = items.filter((item) => !needsAttention(item));
+	const render = (entries) =>
+		entries
+			.map((entry) => inboxItem(entry, byId.get(entry.objective)))
+			.join("");
+	return `<div class="head"><h1>Inbox</h1><span class="total">${actions.length}</span></div>
+ <div class="inbox">${render(actions) || '<p class="empty">You’re all caught up.</p>'}
+ ${notices.length ? `<details id="notifications"><summary>Notifications (${notices.length})</summary>${render(notices)}</details>` : ""}</div>`;
 }
 
 function decisionReceipt(result) {

@@ -60,7 +60,13 @@ Pour entendre une alerte quand un agent demande une décision, ouvre **Settings*
 
 Dans **Settings → Private practices**, sélectionne **Add private practice** pour écrire une règle qui s’appliquera aux prochains objectifs dans ce clone. Utilise **Edit** ou **Delete** à côté d’une règle existante. Les règles que tu adoptes dans l’**Inbox** avec **Adopt for me in this clone** apparaissent aussi ici. [Gérer les règles privées depuis la CLI](cli.md#gerer-les-regles-privees)
 
-Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et leurs terminaux enfants actifs dans Herdr. **View terminal** affiche la sortie en lecture seule, actualisée toutes les quatre secondes tant que la fenêtre est visible. **Open in Herdr** ouvre le même terminal pour interagir avec l’agent. Un worker rattaché avec le fournisseur `web` possède un lien **Open session**.
+Les objectifs les plus récents apparaissent en premier dans chaque groupe. **Merged** utilise la date de fusion GitHub quand elle est connue. Les autres groupes utilisent l’ordre d’acceptation, de revue ou de création. Le serveur vérifie les PR en arrière-plan avec `gh`.
+
+Avant le lancement, **Add prerequisite** permet de combiner plusieurs conditions. Une revue disponible, une revue acceptée, une PR fusionnée et un commit présent dans l’historique de départ correspondent à quatre conditions distinctes. Quand elles sont toutes remplies, **Launch agent** devient disponible. **Wait for my input** bloque la progression jusqu’à ta réponse. Sur un objectif en cours, l’agent voit ce blocage au prochain contrôle Kiros.
+
+**Ask worker** ouvre une discussion depuis l’objectif ou une décision en attente. Chaque envoi crée une copie temporaire de la session Claude ou Codex de l’agent principal avec les dix derniers messages du chat. La réponse ne tranche aucune décision. Fermer la fenêtre efface la conversation. Les sessions Claude antérieures à cette version n’ont pas d’identifiant enregistré. Codex s’enregistre au premier appel à Kiros depuis son terminal. Dans l’inbox, les notifications ordinaires sont regroupées sous **Notifications** et exclues du compteur.
+
+Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et leurs terminaux enfants actifs dans Herdr. **View terminal** affiche la sortie en lecture seule, actualisée toutes les quatre secondes tant que la fenêtre est visible. **Connect** permet de saisir du texte directement dans le terminal Herdr. Fermer la fenêtre détache le navigateur et laisse le processus actif. **Open in Herdr** ouvre le même terminal pour interagir avec l’agent. Un worker rattaché avec le fournisseur `web` possède un lien **Open session**.
 
 Les icônes de la file et de la fiche utilisent les mêmes repères. L’ambre indique une décision ou un blocage, le bleu une activité en cours, le violet une revue à lire, le vert une étape terminée ou un contrôle réussi et le rouge un échec.
 

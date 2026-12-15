@@ -248,7 +248,7 @@ try {
 		});
 	}
 	const rows = page.locator("#rows");
-	const last = rows.getByRole("link", { name: /Scroll objective 24\b/ });
+	const last = rows.getByRole("link", { name: /Scroll objective 1\b/ });
 	const scrollOffset = () => rows.evaluate((el) => el.scrollTop);
 	for (const { route, heading, width, height, count } of [
 		{
@@ -278,7 +278,7 @@ try {
 		await page.mouse.wheel(0, 3000);
 		await page.waitForFunction(() => {
 			const last = document.querySelector(
-				'#rows a[href="#objective/scroll-24"]',
+				'#rows a[href="#objective/scroll-1"]',
 			);
 			return last && last.getBoundingClientRect().bottom <= window.innerHeight;
 		});
@@ -346,7 +346,7 @@ try {
 	await owners.click();
 	await page.getByRole("option", { name: "Codex" }).click();
 	assert.equal(await rows.getByRole("link").count(), 1);
-	await last.click();
+	await rows.getByRole("link").click();
 	await page.getByRole("heading", { name: "Scroll objective 24" }).waitFor();
 
 	await page.setViewportSize({ width: 390, height: 700 });
@@ -497,6 +497,22 @@ try {
 	ciMerged = true;
 	await merged.getByText("3", { exact: true }).waitFor();
 	assert.ok(await merged.evaluate((el) => el.matches(":focus")));
+	await page.goto(new URL("#objective/scroll-1", address).href);
+	await page.getByRole("button", { name: "Add prerequisite" }).click();
+	await page.getByRole("combobox", { name: "Start after" }).click();
+	await page.getByRole("option", { name: "PR merged" }).click();
+	await page.locator("#ok").click();
+	const remove = page.locator('[data-action="remove-dependency"]');
+	await remove.waitFor();
+	assert.equal(await page.locator('[data-action="run"]').count(), 0);
+	await remove.click();
+	await page.locator("#ok").click();
+	await page.locator('[data-action="run"]').waitFor();
+	await page.locator('[data-action="hold"]').click();
+	await page.locator("#field-text").fill("Which dataset?");
+	await page.locator("#ok").click();
+	await page.getByRole("heading", { name: "Which dataset?" }).waitFor();
+	assert.equal(await page.locator('[data-action="run"]').count(), 0);
 	console.log(
 		"Passed objective list scrolling, PR groups and filters, prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
 	);

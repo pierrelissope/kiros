@@ -124,7 +124,10 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `web.workerScreen` | `id`, `session` |
 | `web.openWorker` | `id`, `session` |
 | `objective.get` | `id` |
-| `objective.add` | `intent`, [`id`], [`deliverables`] |
+| `objective.add` | `intent`, [`id`], [`deliverables`], [`waitsFor`] |
+| `objective.dependencies` | `id`, `waitsFor`, [`previous`] |
+| `web.waitForInput` | `id`, `key`, `text` |
+| `web.clarify` | `id`, `owner`, `question`, `history`, [`ref`, `revision`] |
 | `objective.run` | `id`, [`runtime`] |
 | `objective.stop` | `id` |
 | `objective.delete` | `id` |
@@ -136,6 +139,8 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides.
+
+`web.waitForInput` crée une décision bloquante. `web.clarify` renvoie `{answer}` depuis une copie temporaire de la session de l’agent principal. Utilise son jeton `owner.token` comme paramètre `owner`, et `[]` puis les dix derniers messages alternés comme `history`. Pour une décision, indique sa référence et sa révision. Si l’agent ou la décision change, rouvre la conversation. Le serveur refuse une modification des prérequis si `previous` diffère de la liste courante. `done` attend l’acceptation humaine, `merged` la fusion de la PR de la dernière revue vérifiée.
 
 Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` pour le rendu Markdown. Si la revue contient un document HTML, la réponse fournit `htmlPath` à la place du champ `html` brut. `GET /review?objective=ID&number=REVUE` sert le document de cette version. Ajoute `&download=1` pour le télécharger comme fichier HTML. Le serveur web isole le document et bloque les scripts ainsi que le chargement de ressources réseau.
 
@@ -155,7 +160,7 @@ Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le cor
 | `objective.plan` | id, [followUpOf], [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Envoie le titre court avec les premières étapes. Omettre le titre lors des révisions conserve sa valeur. |
 | `step.start` | id, step | Démarre une étape disponible. Plusieurs étapes indépendantes peuvent avancer ensemble. |
 | `step.done` | id, step, evidence | Termine une étape en cours avec sa preuve. |
-| `objective.dependencies` | id, waitsFor | Remplace les prérequis avant le démarrage. |
+| `objective.dependencies` | id, waitsFor, [previous] | Remplace les prérequis avant le démarrage. |
 | `objective.gate` | id, [step] | Renvoie open, reasons, waitsFor et proofs. |
 | `objective.signal` | id, name, evidence | Enregistre un jalon nommé et sa preuve. |
 | `objective.context` | id, text, [notify], [priority], [key] | Ajoute du contexte pour les workers. |

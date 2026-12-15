@@ -1,7 +1,8 @@
-import { inboxAction, inboxView } from "./inbox.js";
+import { inboxAction, inboxView, needsAttention } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
 import {
 	bindObjectiveIntent,
+	conditions,
 	downloadPatch,
 	objectiveView,
 } from "./objective.js";
@@ -18,6 +19,8 @@ import {
 import {
 	esc,
 	icon,
+	installDialogMenus,
+	newestFirst,
 	objectiveGroup,
 	pullRequestLabel,
 	selectControl,
@@ -26,6 +29,7 @@ import {
 
 import { previewWorker } from "./workers.js";
 
+installDialogMenus();
 const $ = (selector) => document.querySelector(selector);
 const groups = {
 	decision: "Needs you",
@@ -128,7 +132,10 @@ function signal(job) {
 	if (decision) return decision.text;
 	if (job.phase === "waiting")
 		return job.blockedBy.join(" · ") || "Waiting for prerequisites";
-	if (job.phase === "ready") return "Review available";
+	if (job.phase === "ready")
+		return [pullRequestLabel(job.pullRequest), "Review available"]
+			.filter(Boolean)
+			.join(" · ");
 	if (job.phase === "needs_attention") return "Verification failed";
 	if (job.phase === "routing") return "Selecting a playbook";
 	const running = job.steps.filter((s) => s.state === "running");
@@ -167,7 +174,7 @@ function updateNav() {
 	);
 	const html = `<div class="label">Workspace</div>
    ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
-   ${navLink("inbox", pages.inbox, icon("tray"), overview.items.length)}
+   ${navLink("inbox", pages.inbox, icon("tray"), overview.items.filter(needsAttention).length)}
    ${navLink("settings", pages.settings, icon("sliders"))}
    <div class="label">Work queue</div>
    ${sections.map(([key, label]) => navLink(key, label, statusIcon(key), counts[key])).join("")}
@@ -239,7 +246,7 @@ function updateRows() {
 	);
 	$("#count").textContent = visible.length;
 	const sections = Object.entries(groups).map(([key, label]) => {
-		const jobs = visible.filter((j) => group(j) === key);
+		const jobs = visible.filter((j) => group(j) === key).sort(newestFirst);
 		if (!jobs.length) return "";
 		const heading = `${statusIcon(key)}${label}<small>${jobs.length}</small>`;
 		const rows = jobs.map(queueRow).join("");
@@ -299,6 +306,7 @@ function render() {
 		html =
 			objective?.id === id
 				? objectiveView(objective, {
+						objectives: overview.objectives,
 						workerList,
 						filter: stepFilter,
 						step: selectedStep,
@@ -505,6 +513,32 @@ function form(config, callback) {
 	);
 	(first || $("#cancel")).focus();
 }
+function prerequisiteFields(id, optional) {
+	const choices = overview.objectives
+		.filter((job) => job.id !== id && job.status !== "stopped")
+		.sort((a, b) => b.createdOrder - a.createdOrder)
+		.map((job) => ({ value: job.id, label: job.title || job.id }));
+	if (optional && !choices.length) return [];
+	if (optional) choices.unshift({ value: "", label: "None" });
+	return [
+		{
+			name: "parent",
+			label: "Wait for objective",
+			type: "select",
+			required: !optional,
+			options: choices,
+		},
+		{
+			name: "condition",
+			label: "Start after",
+			type: "select",
+			options: Object.entries(conditions).map(([value, label]) => ({
+				value,
+				label,
+			})),
+		},
+	];
+}
 function newObjective() {
 	const id = crypto.randomUUID();
 	form(
@@ -517,20 +551,122 @@ function newObjective() {
 					type: "textarea",
 					required: true,
 				},
+				...prerequisiteFields(id, true),
 			],
 			submit: "Add to queue",
 		},
-		async ({ intent }) => {
-			const row = await api("objective.add", { id, intent });
+		async ({ intent, parent, condition }) => {
+			const row = await api("objective.add", {
+				id,
+				intent,
+				waitsFor: parent ? [{ id: parent, when: condition }] : [],
+			});
 			location.hash = href(row.id);
 			return "Objective queued.";
 		},
 	);
 }
-function objectiveAction(action, retry) {
+async function askWorker(id, entry) {
+	const { owner } = await api("objective.get", { id });
+	if (!owner) throw Error("No worker assigned.");
+	if (modal.open) return;
+	const history = [];
+	form(
+		{
+			title: `Ask ${names[owner.runtime]} · ${owner.address ?? "Starting"}`,
+			description: `${entry ? `${entry.text}\n\n` : ""}A private fork uses the worker’s conversation. Questions leave the main session and pending decisions unchanged. Closing clears this chat.`,
+			fields: [
+				{
+					name: "question",
+					label: "Your question",
+					type: "textarea",
+					required: true,
+				},
+			],
+			submit: "Ask",
+		},
+		async ({ question }) => {
+			const { answer } = await api("web.clarify", {
+				id,
+				owner: owner.token,
+				ref: entry?.ref,
+				revision: entry?.revision,
+				question,
+				history: history.slice(-10),
+			});
+			history.push(question, answer.slice(0, 12000));
+			const turn = document.createElement("div");
+			turn.className = "inbox-copy";
+			const prompt = document.createElement("strong");
+			prompt.textContent = question;
+			const response = document.createElement("p");
+			response.textContent = answer;
+			turn.append(prompt, response);
+			$("#field-question").closest(".field").before(turn);
+			const input = $("#field-question");
+			input.value = "";
+			input.focus();
+			input.scrollIntoView({ block: "nearest" });
+			return false;
+		},
+	);
+	$("#cancel").textContent = "Close";
+	modal.addEventListener(
+		"close",
+		() => {
+			$("#cancel").textContent = "Cancel";
+		},
+		{ once: true },
+	);
+}
+function objectiveAction(action, retry, index) {
 	const id = objective.id,
 		number = review?.number;
-	if (action === "stop" || action === "delete") {
+	if (action === "hold") {
+		const key = crypto.randomUUID();
+		form(
+			{
+				title: "Wait for my input",
+				description: "Blocks work until you answer this question in the inbox.",
+				fields: [
+					{
+						name: "text",
+						label: "What do you need to provide?",
+						type: "textarea",
+						required: true,
+					},
+				],
+				submit: "Wait for input",
+			},
+			async ({ text }) => {
+				await api("web.waitForInput", { id, key, text });
+				return "Waiting for your answer.";
+			},
+		);
+	} else if (action === "depend" || action === "remove-dependency") {
+		const previous = objective.gate.waitsFor;
+		const adding = action === "depend";
+		const fields = adding ? prerequisiteFields(id, false) : [];
+		if (adding && !fields[0].options.length)
+			return tell("No other objectives available.");
+		form(
+			{
+				title: adding ? "Add prerequisite" : "Remove prerequisite?",
+				description: adding
+					? "All prerequisites must be satisfied before launch."
+					: previous[index].id,
+				fields,
+				submit: adding ? "Add" : "Remove",
+			},
+			async ({ parent, condition }) => {
+				const waitsFor = adding
+					? [...previous, { id: parent, when: condition }]
+					: previous.filter((_, i) => i !== Number(index));
+				await api("objective.dependencies", { id, previous, waitsFor });
+				return "Prerequisites updated.";
+			},
+		);
+	} else if (action === "stop" || action === "delete") {
 		const deleting = action === "delete";
 		form(
 			{
@@ -732,6 +868,7 @@ $("#form").onsubmit = async (event) => {
 	$("#formError").hidden = true;
 	try {
 		const receipt = await submitForm(values, data);
+		if (receipt === false) return;
 		modal.close();
 		tell(receipt || "Saved.");
 		await refresh();
@@ -867,9 +1004,13 @@ document.addEventListener("click", (event) => {
 		const entry =
 			overview.items.find((i) => i.ref === id) ||
 			objective?.inbox.find((i) => i.ref === id);
-		if (entry) inboxAction(action, entry, { api, form });
+		if (entry && action === "inbox-clarify")
+			askWorker(entry.objective, entry).catch((error) => tell(error.message));
+		else if (entry) inboxAction(action, entry, { api, form });
 	} else if (objective) {
-		if (action === "worker") {
+		if (action === "ask-worker")
+			askWorker(objective.id).catch((error) => tell(error.message));
+		else if (action === "worker") {
 			const session = workerList.sessions.find((s) => s.key === id);
 			if (session) {
 				submitForm = null;
@@ -897,7 +1038,7 @@ document.addEventListener("click", (event) => {
 				.then(() => tell("Review link copied."))
 				.catch(() => tell("Couldn’t copy the review link."));
 		} else if (action === "patch" && review) downloadPatch(objective, review);
-		else objectiveAction(action, button.dataset.retry === "true");
+		else objectiveAction(action, button.dataset.retry === "true", id);
 	}
 });
 window.addEventListener("hashchange", () => {
