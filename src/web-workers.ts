@@ -111,16 +111,23 @@ export async function workerSessions(objective: WorkerObjective) {
 	return { sessions, available: true };
 }
 
-export async function workerAction(
+export async function checkedTerminal(
 	objective: WorkerObjective,
 	key: unknown,
-	open: boolean,
 ) {
 	const { sessions } = await workerSessions(objective);
 	const session = sessions.find((s) => s.key === key);
 	const address = session?.address;
 	if (!session?.terminal || !address || !/^t[a-z0-9]+$/i.test(address))
 		throw Error("This terminal is unavailable for this objective.");
+	return { session, address };
+}
+export async function workerAction(
+	objective: WorkerObjective,
+	key: unknown,
+	open: boolean,
+) {
+	const { session, address } = await checkedTerminal(objective, key);
 	if (!open) {
 		try {
 			const screen = await command("hc", [

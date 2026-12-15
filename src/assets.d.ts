@@ -22,3 +22,8 @@ declare module "*.woff2" {
 	const path: string;
 	export default path;
 }
+
+declare module "*.mjs" {
+	const text: string;
+	export default text;
+}
