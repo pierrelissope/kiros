@@ -49,6 +49,37 @@ try {
 	const page = await browser.newPage();
 	const press = (key: string) => page.keyboard.press(key);
 	await page.goto(address);
+	const terminalColors = await page.evaluate(async () => {
+		const module = "/xterm.js";
+		const { Terminal } = await import(module);
+		const host = document.createElement("div");
+		document.body.append(host);
+		const terminal = new Terminal();
+		try {
+			terminal.open(host);
+			await new Promise<void>((resolve) =>
+				terminal.write("\x1b[38;2;0;255;0;48;2;16;32;48mRGB\x1b[0m", resolve),
+			);
+			const rows = host.querySelector(".xterm-rows");
+			for (let frame = 0; frame < 10; frame++) {
+				const cell = [...(rows?.querySelectorAll("span") ?? [])].find(
+					(span) => span.textContent === "RGB",
+				);
+				if (cell) {
+					const { color, backgroundColor } = getComputedStyle(cell);
+					return { color, backgroundColor };
+				}
+				await new Promise(requestAnimationFrame);
+			}
+		} finally {
+			terminal.dispose();
+			host.remove();
+		}
+	});
+	assert.deepEqual(terminalColors, {
+		color: "rgb(0, 255, 0)",
+		backgroundColor: "rgb(16, 32, 48)",
+	});
 	const row = page
 		.locator("#rows")
 		.getByRole("link", { name: /Review release notes/ });
