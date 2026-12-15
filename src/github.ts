@@ -5,6 +5,16 @@ import { markdown, type Review } from "./review";
 
 type TitleSources = { intent: string; planTitle?: string };
 
+export function githubRepository(root: string) {
+	const origin = git(root, "remote", "get-url", "--push", "origin").trim();
+	const match = origin.match(
+		/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/,
+	);
+	if (!match)
+		throw Error("Expected a GitHub origin and an authenticated gh CLI.");
+	return match[1];
+}
+
 type WaitReason =
 	| "draft"
 	| "ci"
@@ -128,15 +138,7 @@ export function publish(
 			"Refresh the review and resolve failing checks before publishing.",
 		);
 	if (!result.patch) throw Error("The objective contains no code changes.");
-	const origin = git(root, "remote", "get-url", "--push", "origin").trim();
-	const match = origin.match(
-		/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/,
-	);
-	if (!match)
-		throw Error(
-			"Publishing requires a GitHub origin and an authenticated gh CLI.",
-		);
-	const repo = match[1];
+	const repo = githubRepository(root);
 	const branch = `kiros/${id.replace(/[A-Z]/g, (c) => `+${c.toLowerCase()}`)}`;
 	function gh(args: string[], body?: string) {
 		return execFileSync("gh", [...args, "--repo", repo], {

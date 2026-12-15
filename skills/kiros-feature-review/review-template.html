@@ -57,6 +57,7 @@
 		dl { display: grid; grid-template-columns: 160px minmax(0, 1fr); }
 		dt, dd { margin: 0; padding: 8px 12px 8px 0; border-top: 1px solid var(--rule); }
 		dt { color: var(--muted); }
+		dd[data-kiros-review-risk] { overflow-wrap: anywhere; }
 		details { border-top: 1px solid var(--rule); }
 		details:first-of-type { margin-top: 32px; }
 		summary { cursor: pointer; padding: 10px 0; }
@@ -136,11 +137,11 @@
 	<p class="muted">[Comportement couvert par les tests.]</p>
 
 	<h2>Vérifications</h2>
-	<p>[Scénarios joués, révision, environnement, données et résultats réellement observés.]</p>
+	<p data-kiros-review-evidence>[Scénarios joués, révision, environnement, données et résultats réellement observés.]</p>
 	<p>[Contrôles automatisés, en distinguant Kiros des autres tests.]</p>
 	<dl>
 		<dt>Hors périmètre</dt><dd>[Écarts constatés par rapport à la demande.]</dd>
-		<dt>Risque</dt><dd>[Risque utile à la décision.]</dd>
+		<dt>Risque</dt><dd data-kiros-review-risk>[Risque utile à la décision.]</dd>
 		<dt>Retour arrière</dt><dd>[Procédure et limites.]</dd>
 		<dt>Pas vérifié</dt><dd>[Ce qui reste à tester.]</dd>
 	</dl>

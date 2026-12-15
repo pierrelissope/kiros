@@ -21,6 +21,8 @@ const help = `Kiros · a local software factory
   kiros private-practice add "TEXT"
   kiros private-practice update ID REVISION "TEXT"
   kiros private-practice delete ID REVISION
+  kiros risk-policy show
+  kiros risk-policy set PREVIOUS.json POLICY.json
   kiros add "objective" [pr patch report artifact ...] [--id ID] [--source ID] [--after ID | --integrated ID | --signal ID NAME] ...
   kiros depend ID [--after ID | --integrated ID | --signal ID NAME] ...   Replace prerequisites before admission
   kiros list                    List objectives
@@ -50,11 +52,14 @@ const help = `Kiros · a local software factory
   kiros renew REF REVISION [EXPIRY]
   kiros applied REF COMMIT      Record the integrated fix for a measured cause
   kiros improvements             Show recurrence before and after adoption
-  kiros finish ID FILE [--html FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
+  kiros finish ID FILE [--html FILE] [--merge-proof FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
   kiros review ID [REVIEW]               Read the review artifact or report
   kiros complete ID REVIEW      Accept the verified review and mark the objective done
   kiros patch ID                Write the verified patch to stdout
   kiros publish ID              Open or update a verified GitHub draft PR
+  kiros merge ID PR METHOD      Try to merge a verified PR (merge, squash, rebase)
+  kiros merge-history ID        Read the project's PR merge attempts for the objective
+  kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE
   kiros api                     Read one JSON request from stdin
   kiros serve                   Serve the same API on a local Unix socket
   kiros web [--port PORT]       Open a local HTTP server for the factory web client
@@ -314,6 +319,24 @@ async function main() {
 			case "api":
 				request = JSON.parse(await Bun.stdin.text());
 				break;
+			case "risk-policy": {
+				const [action, previous, policy] = args;
+				if (action === "show" && args.length === 1)
+					request = { method: "project.riskPolicy" };
+				else if (action === "set" && args.length === 3)
+					request = {
+						method: "project.setRiskPolicy",
+						params: {
+							previous: JSON.parse(readFileSync(previous, "utf8")),
+							policy: JSON.parse(readFileSync(policy, "utf8")),
+						},
+					};
+				else
+					throw Error(
+						"Usage: kiros risk-policy show | set PREVIOUS.json POLICY.json",
+					);
+				break;
+			}
 			case "private-practice": {
 				const [action, first, revision, text] = args;
 				if (action === "list" && args.length === 1) {
@@ -640,6 +663,7 @@ async function main() {
 				if (!args[1]) throw Error("Usage: kiros finish ID FILE [--html FILE]");
 				const checks: string[] = [];
 				let htmlFile: string | undefined;
+				let proofFile: string | undefined;
 				const deliverables: (
 					| string
 					| { kind: string; title: string; body: string }
@@ -656,9 +680,10 @@ async function main() {
 						});
 					else if (args[index] === "--check") checks.push(value);
 					else if (args[index] === "--html") htmlFile = value;
+					else if (args[index] === "--merge-proof") proofFile = value;
 					else
 						throw Error(
-							"Expected --html FILE, --as KIND, --report FILE, --artifact FILE or --check COMMAND.",
+							"Expected --html FILE, --merge-proof FILE, --as KIND, --report FILE, --artifact FILE or --check COMMAND.",
 						);
 				}
 				request = {
@@ -670,6 +695,10 @@ async function main() {
 							htmlFile === undefined
 								? undefined
 								: readFileSync(htmlFile, "utf8"),
+						mergeProof:
+							proofFile === undefined
+								? undefined
+								: JSON.parse(readFileSync(proofFile, "utf8")),
 						deliverables: deliverables.length ? deliverables : undefined,
 						checks,
 					},
@@ -689,6 +718,33 @@ async function main() {
 			case "publish":
 				request = { method: "result.publish", params: { id } };
 				break;
+			case "merge":
+				if (args.length !== 3 || !/^\d+$/.test(args[1]))
+					throw Error("Usage: kiros merge ID PR METHOD");
+				request = {
+					method: "result.merge",
+					params: { id, number: Number(args[1]), method: args[2] },
+				};
+				break;
+			case "merge-history":
+				if (args.length !== 1) throw Error("Usage: kiros merge-history ID");
+				request = { method: "result.mergeHistory", params: { id } };
+				break;
+			case "merge-outcome":
+				if (args.length !== 4 || !/^\d+$/.test(args[1]))
+					throw Error(
+						"Usage: kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE",
+					);
+				request = {
+					method: "result.recordMergeOutcome",
+					params: {
+						id,
+						attempt: Number(args[1]),
+						outcome: args[2],
+						evidence: args[3],
+					},
+				};
+				break;
 			default:
 				throw Error(help);
 		}
@@ -696,6 +752,14 @@ async function main() {
 		if (cmd === "review") {
 			const review = result as Review;
 			process.stdout.write(markdown(review));
+			if (review.risk) {
+				const { level, reasons, disposition, policy } = review.risk;
+				console.log(
+					`\n## PR risk for verified diff\n\nLevel ${level ?? "unknown"} · ${disposition}\n` +
+						reasons.map((reason) => `- ${JSON.stringify(reason)}`).join("\n") +
+						`\n\nPolicy: ${JSON.stringify(policy)}\nGitHub merge conditions are evaluated separately.`,
+				);
+			}
 			if (review.html)
 				console.log(
 					`\nHTML review: run kiros web in this repository and open ${reviewPath(id, review.number)} on the printed server address.`,
@@ -738,7 +802,21 @@ async function main() {
 				`Follow-up to review ${f.review}: ${f.dispatch}${f.reason ? ` · ${f.reason}` : ""}`,
 			);
 			if (f.dispatch !== "sent") process.exitCode = 1;
-		} else if (cmd === "api" || cmd === "private-practice")
+		} else if (cmd === "merge") {
+			console.log(JSON.stringify(result));
+			if (
+				!["merged", "already-merged", "would-merge"].includes(
+					(result as { status: string }).status,
+				)
+			)
+				process.exitCode = 1;
+		} else if (
+			cmd === "api" ||
+			cmd === "private-practice" ||
+			cmd === "risk-policy" ||
+			cmd === "merge-history" ||
+			cmd === "merge-outcome"
+		)
 			console.log(JSON.stringify(result));
 		else if (cmd === "friction") {
 			const rows = result as {
