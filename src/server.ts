@@ -37,7 +37,8 @@ export function serve(core: Kiros) {
 					call.method === "objective.delete" ||
 					call.method === "objective.finish" ||
 					call.method === "inbox.resolve" ||
-					call.method === "result.publish"
+					call.method === "result.publish" ||
+					call.method === "result.merge"
 				) {
 					server.timeout(request, 0);
 					const out = await runApi(core.root, call);

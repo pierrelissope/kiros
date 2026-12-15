@@ -2,6 +2,8 @@ import template from "../skills/kiros-feature-review/review-template.html" with 
 	type: "text",
 };
 import type { Deliverable } from "./deliverables";
+import type { RiskAssessment } from "./pr-risk";
+import type { MergeProof } from "./pr-risk-proof";
 import type { snapshot } from "./workspace";
 
 const templateStyles =
@@ -27,6 +29,8 @@ export type Review = ReturnType<typeof snapshot> & {
 	stale: boolean | null;
 	number: number;
 	followUpOf?: number;
+	risk?: RiskAssessment;
+	mergeProof?: MergeProof;
 };
 
 export function reviewPath(id: string, number: number) {

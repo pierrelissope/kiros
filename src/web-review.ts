@@ -31,21 +31,49 @@ export function serveReview(core: Kiros, url: URL, headers: HeadersInit) {
 		);
 	const response = new Response(review.html, { headers: responseHeaders });
 	const pr = review.url && URL.parse(review.url);
-	if (!pr || !["http:", "https:"].includes(pr.protocol)) return response;
-	return new HTMLRewriter()
-		.on("[data-kiros-review-pr]", {
-			element(slot) {
-				slot.removeAttribute("hidden");
-			},
-		})
-		.on("[data-kiros-review-pr] a", {
-			element(link) {
-				link.setAttribute("href", pr.href);
-				link.setAttribute("target", "_blank");
-				link.setAttribute("rel", "noopener noreferrer");
-			},
-		})
-		.transform(response);
+	const risk = review.risk;
+	const linkedPr = pr && ["http:", "https:"].includes(pr.protocol) ? pr : null;
+	if (!risk && !linkedPr) return response;
+	const rewriter = new HTMLRewriter();
+	if (linkedPr)
+		rewriter
+			.on("[data-kiros-review-pr]", {
+				element(slot) {
+					slot.removeAttribute("hidden");
+				},
+			})
+			.on("[data-kiros-review-pr] a", {
+				element(link) {
+					link.setAttribute("href", linkedPr.href);
+					link.setAttribute("target", "_blank");
+					link.setAttribute("rel", "noopener noreferrer");
+				},
+			});
+	if (risk) {
+		let french = false;
+		rewriter
+			.on("html", {
+				element(page) {
+					french = /^fr(?:-|$)/i.test(page.getAttribute("lang") ?? "");
+				},
+			})
+			.on("dd[data-kiros-review-risk]", {
+				element(slot) {
+					let level = french ? "Niveau indéterminé" : "Unknown level";
+					if (risk.level !== null)
+						level = french
+							? `Niveau ${risk.level} sur 5`
+							: `Level ${risk.level} of 5`;
+					const reasons = risk.reasons
+						.map((reason) => `<li>${Bun.escapeHTML(reason)}</li>`)
+						.join("");
+					slot.prepend(`<p><strong>${level}</strong></p><ul>${reasons}</ul>`, {
+						html: true,
+					});
+				},
+			});
+	}
+	return rewriter.transform(response);
 }
 
 const tag = (name: string) => (children: string) =>
