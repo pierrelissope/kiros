@@ -37,19 +37,28 @@ const statusSymbols = {
 	waiting: "clock-counter-clockwise",
 };
 
-export function newestFirst(a, b) {
-	const merged = (job) =>
-		job.status === "done" && job.pullRequest?.state === "merged"
-			? Date.parse(job.pullRequest.mergedAt) || 0
-			: 0;
-	const review = (job) =>
-		["ready", "needs_attention"].includes(job.phase) ? job.reviewOrder : 0;
-	return (
-		merged(b) - merged(a) ||
-		(b.completedOrder ?? 0) - (a.completedOrder ?? 0) ||
-		(review(b) ?? 0) - (review(a) ?? 0) ||
-		(b.createdOrder ?? 0) - (a.createdOrder ?? 0)
-	);
+function groupEventOrder(job, group) {
+	switch (group) {
+		case "merged": {
+			const mergedAt = Date.parse(job.pullRequest?.mergedAt);
+			return Number.isFinite(mergedAt) ? mergedAt : -Infinity;
+		}
+		case "done":
+		case "pr-open":
+		case "pr-attention":
+			return job.completedOrder ?? -Infinity;
+		case "review":
+			return job.reviewOrder ?? -Infinity;
+		default:
+			return -Infinity;
+	}
+}
+
+export function newestFirst(a, b, group) {
+	const aOrder = groupEventOrder(a, group);
+	const bOrder = groupEventOrder(b, group);
+	if (aOrder !== bOrder) return bOrder - aOrder;
+	return (b.createdOrder ?? 0) - (a.createdOrder ?? 0);
 }
 
 export function objectiveGroup(job, pendingDecision) {

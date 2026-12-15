@@ -246,7 +246,9 @@ function updateRows() {
 	);
 	$("#count").textContent = visible.length;
 	const sections = Object.entries(groups).map(([key, label]) => {
-		const jobs = visible.filter((j) => group(j) === key).sort(newestFirst);
+		const jobs = visible
+			.filter((j) => group(j) === key)
+			.sort((a, b) => newestFirst(a, b, key));
 		if (!jobs.length) return "";
 		const heading = `${statusIcon(key)}${label}<small>${jobs.length}</small>`;
 		const rows = jobs.map(queueRow).join("");
