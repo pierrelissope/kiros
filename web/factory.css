@@ -1414,6 +1414,13 @@ a {
 	gap: 8px;
 	padding-block: 6px;
 }
+.worker-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+	max-width: min(200px, 30vw);
+}
 .workers-panel li > svg {
 	width: 15px;
 	height: 15px;

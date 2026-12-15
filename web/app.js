@@ -27,7 +27,7 @@ import {
 	statusIcon,
 } from "./ui.js";
 
-import { previewWorker } from "./workers.js";
+import { openWorkerTerminal } from "./workers.js";
 
 installDialogMenus();
 const $ = (selector) => document.querySelector(selector);
@@ -1014,7 +1014,7 @@ document.addEventListener("click", (event) => {
 			const session = workerList.sessions.find((s) => s.key === id);
 			if (session) {
 				submitForm = null;
-				previewWorker(session, objective.id, { api, modal, openDialog });
+				openWorkerTerminal(session, objective.id, { api, modal, openDialog });
 			}
 		} else if (action === "filter") {
 			stepFilter = stepFilter === id ? "" : id;

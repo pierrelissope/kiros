@@ -108,7 +108,6 @@ function detailHeader(objective, review) {
 			${canComplete ? '<button class="btn primary" data-action="complete">Mark as done</button>' : ""}
 			${objective.status === "queued" ? '<button class="btn" data-action="depend">Add prerequisite</button>' : ""}
  ${["queued", "active"].includes(objective.status) ? '<button class="btn" data-action="hold">Wait for my input</button>' : ""}
- ${owner && objective.status !== "stopped" ? '<button class="btn" data-action="ask-worker">Ask worker</button>' : ""}
  ${canLaunch ? '<button class="btn" data-action="run">Launch agent</button>' : ""}
 			${["queued", "active", "ready", "needs_attention"].includes(objective.status) ? '<button class="btn" data-action="stop">Stop objective</button>' : ""}
 			${["queued", "stopped", "done"].includes(objective.status) ? '<button class="btn" data-action="delete">Delete objective</button>' : ""}

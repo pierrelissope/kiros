@@ -36,7 +36,7 @@ function itemActions(entry, objective) {
 			: "") +
 		actionButton(entry, "answer", "Write an answer", !hasOptions) +
 		(objective?.ownerRuntime || objective?.owner
-			? actionButton(entry, "clarify", "Ask worker")
+			? actionButton(entry, "clarify", "Ask Question")
 			: "") +
 		actionButton(entry, "reject", "Reject")
 	);
