@@ -89,7 +89,7 @@ Every command below calls the same method as `kiros api`. The [API reference](ap
 | `kiros web` | Serve this project's factory on the loopback address printed in the terminal. Keep it running while using the client. |
 | `kiros web --port 8080` | Serve the same client on a chosen local port. An omitted port or port 0 lets Kiros choose an available port. |
 | `kiros update` or `kiros upgrade` | Update the installed CLI, bundled web client and skills from the official main branch. |
-| `kiros update --auto` / `kiros update --no-auto` | Enable or disable the daily background update check triggered by CLI use. Automatic checks start disabled. |
+| `kiros update --auto` / `kiros update --no-auto` | Enable or disable automatic checks by the web server (about every five minutes) and CLI (daily). Automatic checks start disabled. |
 | `kiros api` / `kiros serve` | Read one JSON request from stdin, or serve the project API on a local Unix socket for a separate client. |
 
 Run the update from the same installation that started the web server. A successful upgrade drains active requests, then serves the new build on the same address. An open tab refreshes after its dialog closes, so a draft survives the upgrade. If the server was started with a version predating live updates, restart `kiros web` once after upgrading. For a development checkout, update the source with Git and restart your development build. [API reference](api.md) · [Build a client](build.md)

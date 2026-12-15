@@ -23,7 +23,9 @@ Kiros includes the pstack skills and playbooks. Run `kiros skill` or `kiros play
 
 Run `kiros update` (or `kiros upgrade`) from any directory to install the latest commit on the official `main` branch with its bundled web client and the Claude Code and Codex skills. A running installed web server switches to the new version on the same local address after active requests finish. An open tab picks up the new interface on its next refresh after you close any open dialog.
 
-Opt in with `kiros update --auto`. Using the CLI then triggers a background check at most once every 24 hours. Subsequent commands use the updated installation. Automatic updates start disabled. Turn them off with `kiros update --no-auto`.
+Opt in with `kiros update --auto`. The installed web server checks the official `main` branch about every five minutes, even without CLI activity. Servers sharing an installation share the check. Updates include the web interface, CLI and skills. While an interactive terminal is connected, the server continues serving its current version. Once all terminals disconnect, the tab waits for open dialogs to close before reloading at the same address. It restores filters, collapsed groups and scroll position. Herdr agents continue running.
+
+Without a running web server, CLI use triggers a check at most once every 24 hours. Automatic updates start disabled. Turn them off with `kiros update --no-auto`.
 
 If your version predates `update`, repeat the installation above once. For a standalone binary, run `git pull --ff-only && ./install.sh` in your Kiros clone on `main`.
 

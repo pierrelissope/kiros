@@ -22,6 +22,7 @@ const stateDir = join(
 );
 const stateFile = join(stateDir, "updates.sqlite3");
 const day = 86_400_000;
+const webCheckInterval = 5 * 60_000;
 
 function run(command: string, args: string[], cwd: string, env = process.env) {
 	return execFileSync(command, args, {
@@ -66,9 +67,15 @@ function webUpdateFile(command: string) {
 	return join(stateDir, `web-${Bun.hash(command).toString(16)}.revision`);
 }
 
-export function followWebUpdates(port: number, drain: () => Promise<void>) {
+export function followWebUpdates(
+	server: Pick<
+		Bun.Server<unknown>,
+		"port" | "pendingWebSockets" | "pendingRequests" | "stop"
+	>,
+) {
 	const execve = process.execve;
-	if (!execve) return;
+	const port = server.port;
+	if (!execve || !port) return;
 	let command: string;
 	try {
 		command = installation(process.cwd()).globalCli ?? cli;
@@ -79,11 +86,23 @@ export function followWebUpdates(port: number, drain: () => Promise<void>) {
 	const file = webUpdateFile(command);
 	const modified = () => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 	const initial = modified();
+	// Several repositories can share an installation. Only the server that
+	// claims the due check in SQLite starts an updater.
+	let nextPoll = 0;
 	const timer = setInterval(async () => {
 		const current = modified();
-		if (current === undefined || current === initial) return;
+		if (current === undefined || current === initial) {
+			if (Date.now() >= nextPoll) {
+				nextPoll = Date.now() + 10_000;
+				checkForAutomaticUpdate(webCheckInterval);
+			}
+			return;
+		}
+		// stop(false) stops accepting requests while it waits for open sockets.
+		// Keep serving all tabs until the last interactive terminal detaches.
+		if (server.pendingWebSockets || server.pendingRequests) return;
 		clearInterval(timer);
-		await drain();
+		await server.stop(false);
 		const argv = [
 			process.execPath,
 			...(compiled ? [] : [command]),
@@ -192,7 +211,7 @@ export function update(args: string[]) {
 	}
 }
 
-export function checkForAutomaticUpdate() {
+export function checkForAutomaticUpdate(interval = day) {
 	if (!existsSync(stateFile)) return;
 	try {
 		const db = new Database(stateFile);
@@ -205,7 +224,7 @@ export function checkForAutomaticUpdate() {
 					.query(
 						"UPDATE updates SET checked=? WHERE cli=? AND enabled=1 AND checked<=?",
 					)
-					.run(now, cli, now - day).changes > 0;
+					.run(now, cli, now - interval).changes > 0;
 		} finally {
 			db.close();
 		}

@@ -79,7 +79,7 @@ Chaque commande ci-dessous appelle la même méthode que `kiros api`. La [réfé
 | `kiros web` | Sert la factory du projet à l’adresse locale indiquée dans le terminal. Garde ce terminal ouvert pendant l’utilisation. |
 | `kiros web --port 8080` | Utilise le port local choisi. Si tu omets le port ou indiques 0, Kiros choisit un port disponible. |
 | `kiros update` ou `kiros upgrade` | Met à jour la CLI installée, son client web et les skills depuis la branche officielle main. |
-| `kiros update --auto` / `kiros update --no-auto` | Active ou désactive la recherche quotidienne de mises à jour déclenchée par l’usage de la CLI. Elle est désactivée par défaut. |
+| `kiros update --auto` / `kiros update --no-auto` | Active ou désactive les vérifications automatiques du serveur web (environ toutes les cinq minutes) et de la CLI (quotidiennes). Elles sont désactivées par défaut. |
 | `kiros api` / `kiros serve` | Lit une requête JSON sur l’entrée standard ou expose l’API du projet sur un socket Unix local pour un autre client. |
 
 Lance la mise à jour depuis l’installation qui sert le client web. Après une mise à jour réussie, le serveur termine les requêtes en cours puis sert la nouvelle version à la même adresse. Un onglet ouvert conserve le brouillon en cours et recharge l’interface après fermeture du formulaire. Si le serveur utilisait une version antérieure à la mise à jour à chaud, relance `kiros web` une fois après la mise à niveau. Pour une copie de développement, mets les sources à jour avec Git puis relance ta version. [Référence API](api.md) · [Construire un client](build.md)

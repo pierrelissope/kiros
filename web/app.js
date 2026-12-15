@@ -80,6 +80,59 @@ let toastTimer;
 const modal = $("dialog");
 loadSoundPreference();
 
+// Keep this snapshot on the current history entry only, for one reload.
+let updateView = history.state?.kirosUpdate;
+if (updateView) {
+	history.replaceState(null, "");
+	query = updateView.query;
+	agent = updateView.agent;
+	selectedStep = updateView.selectedStep;
+	stepFilter = updateView.stepFilter;
+	reviewNumber = updateView.reviewNumber;
+	for (const key of updateView.collapsed) collapsedGroups.add(key);
+	for (const id of updateView.recent) rememberObjective(id);
+}
+function reloadForUpdate() {
+	const scroll = [
+		"#view",
+		"#rows",
+		"#objective-body",
+		".detailHead",
+		"#nav",
+	].map((selector) => [selector, $(selector)?.scrollTop]);
+	history.replaceState(
+		{
+			kirosUpdate: {
+				query,
+				agent,
+				selectedStep,
+				stepFilter,
+				reviewNumber,
+				collapsed: [...collapsedGroups],
+				recent: [...recent.keys()],
+				scroll,
+				expanded: Array.from(
+					document.querySelectorAll("#view details[open][id]"),
+					(el) => el.id,
+				),
+			},
+		},
+		"",
+	);
+	location.reload();
+}
+function restoreUpdatedView() {
+	if (!updateView) return;
+	for (const id of updateView.expanded) {
+		const details = document.getElementById(id);
+		if (details instanceof HTMLDetailsElement) details.open = true;
+	}
+	for (const [selector, top] of updateView.scroll)
+		if (top) $(selector)?.scrollTo(0, top);
+	updateView = null;
+	tell("Kiros updated.");
+}
+
 async function api(method, params = {}) {
 	const response = await fetch("/api", {
 		method: "POST",
@@ -94,7 +147,7 @@ async function api(method, params = {}) {
 		!busy &&
 		document.activeElement?.id !== "query"
 	) {
-		location.reload();
+		reloadForUpdate();
 	}
 	const result = await response.json();
 	if (!response.ok) throw Error(result.error || "The factory is unavailable.");
@@ -421,6 +474,7 @@ async function refresh(soundsOnly = false) {
 		review = saved;
 		$("#network").hidden = true;
 		render();
+		restoreUpdatedView();
 	} catch (error) {
 		if (soundsOnly || version !== requestVersion) return;
 		if (screen === "objective" && error.message === "Unknown objective.") {
@@ -1042,6 +1096,7 @@ document.addEventListener("click", (event) => {
 	}
 });
 window.addEventListener("hashchange", () => {
+	updateView = null;
 	if (modal.open && modal.dataset.mode === "terminal") modal.close();
 	stepFilter = "";
 	selectedStep = "";

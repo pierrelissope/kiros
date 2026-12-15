@@ -23,7 +23,9 @@ Kiros inclut les skills et playbooks pstack. Lance `kiros skill` ou `kiros playb
 
 Lance `kiros update` (ou `kiros upgrade`) depuis n’importe quel dossier. La CLI récupère le dernier commit de la branche `main` officielle avec le client web et les skills pour Claude Code et Codex. Un serveur web lancé depuis cette installation passe à la nouvelle version à la même adresse locale dès que les requêtes en cours sont terminées. Un onglet ouvert recharge l’interface à la prochaine actualisation, après fermeture du formulaire en cours.
 
-Avec `kiros update --auto`, l’utilisation de la CLI déclenche une vérification en arrière-plan au plus une fois par 24 heures. La nouvelle version sert aux prochaines commandes. Cette option est désactivée par défaut. Utilise `kiros update --no-auto` pour la désactiver.
+Avec `kiros update --auto`, le serveur web installé vérifie la branche officielle `main` environ toutes les cinq minutes, même sans autre commande. Plusieurs serveurs d’une même installation partagent cette vérification. La mise à jour comprend l’interface, la CLI et les skills. Tant qu’un terminal interactif reste connecté, le serveur continue de répondre avec sa version actuelle. Après déconnexion, l’onglet attend la fermeture des dialogues avant de recharger la page à la même adresse. Il retrouve les filtres, les groupes repliés et la position de défilement. Les agents Herdr continuent de travailler.
+
+Sans serveur web, l’utilisation de la CLI déclenche une vérification au plus une fois par 24 heures. Les mises à jour automatiques sont désactivées par défaut. Utilise `kiros update --no-auto` pour les désactiver.
 
 Si ta version ne connaît pas encore `update`, refais une fois l’installation ci-dessus. Pour le binaire autonome, lance `git pull --ff-only && ./install.sh` dans le clone de Kiros sur `main`.
 

@@ -513,6 +513,37 @@ try {
 	await page.locator("#ok").click();
 	await page.getByRole("heading", { name: "Which dataset?" }).waitFor();
 	assert.equal(await page.locator('[data-action="run"]').count(), 0);
+	const updating = await browser.newPage({
+		viewport: { width: 950, height: 440 },
+	});
+	await updating.goto(new URL("#all", address).href);
+	const search = updating.locator("#query");
+	await search.fill("Scroll objective");
+	await updating.locator("#view").focus();
+	const queueOffset = await updating.locator("#rows").evaluate((el) => {
+		el.scrollTop = 180;
+		return el.scrollTop;
+	});
+	assert.ok(queueOffset > 0);
+	await updating.getByRole("button", { name: "New objective" }).click();
+	const draft = updating.locator("#field-intent");
+	await draft.fill("Keep my draft");
+	await updating.evaluate(() => {
+		document.documentElement.dataset.instance = "previous";
+		document.dispatchEvent(new Event("visibilitychange"));
+	});
+	assert.equal(await draft.inputValue(), "Keep my draft");
+	await updating.locator("#cancel").click();
+	await updating.evaluate(() =>
+		document.dispatchEvent(new Event("visibilitychange")),
+	);
+	await updating.getByText("Kiros updated.", { exact: true }).waitFor();
+	assert.equal(await search.inputValue(), "Scroll objective");
+	assert.equal(
+		await updating.locator("#rows").evaluate((el) => el.scrollTop),
+		queueOffset,
+	);
+	assert.equal(new URL(updating.url()).hash, "#all");
 	console.log(
 		"Passed objective list scrolling, PR groups and filters, prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
 	);

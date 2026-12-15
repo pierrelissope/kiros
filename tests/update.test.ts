@@ -106,9 +106,20 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		run(temp, exe, "--version");
 		expect(existsSync(state)).toBe(false);
 
+		writeFileSync(
+			join(bin, "hc"),
+			`#!/bin/sh
+case "$1" in
+ls) echo '{"terminals":[{"address":"t1","state":"live"}]}' ;;
+attach) exec cat ;;
+esac`,
+			{ mode: 0o755 },
+		);
+		run(upstream, exe, "add", "Terminal", "--id", "live");
+		run(upstream, exe, "attach", "live", "demo", "herdr", "t1");
 		const listener = Bun.spawn([exe, "web"], {
 			cwd: upstream,
-			env,
+			env: { ...env, PATH: `${bin}:${process.env.PATH}` },
 			stdout: "pipe",
 			stderr: "inherit",
 		});
@@ -133,7 +144,7 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 			} // The same port is briefly rebound during an update.
 		};
 		async function waitForTitle(expected: string) {
-			const deadline = Date.now() + 10000;
+			const deadline = Date.now() + 20000;
 			while (Date.now() < deadline) {
 				if ((await pageTitle()) === expected) return;
 				await Bun.sleep(100);
@@ -168,17 +179,38 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 			join(upstream, feature),
 			`${original}\nUpdated feature playbook.\n`,
 		);
+		const socketUrl = new URL(
+			"/terminal?id=live&session=worker%3Ademo&address=t1",
+			address,
+		);
+		socketUrl.protocol = "ws:";
+		const BunSocket = WebSocket as unknown as new (
+			url: string,
+			options: Bun.WebSocketOptions,
+		) => WebSocket;
+		const terminal = new BunSocket(socketUrl.href, {
+			headers: { Origin: new URL(address).origin },
+		});
+		await new Promise<void>((resolve, reject) => {
+			terminal.onopen = () => resolve();
+			terminal.onerror = () => reject(Error("Terminal failed to connect"));
+		});
 		const next = commit("Update skill and playbook");
 		run(temp, exe, "update", "--auto");
-		expect(run(temp, exe, "--version")).toMatch(/^\d/);
+		// The idle web server must detect this update without another CLI call.
 		for (
 			let i = 0;
-			i < 200 && readFileSync(marker, "utf8").trim() !== next;
+			i < 400 && readFileSync(marker, "utf8").trim() !== next;
 			i++
 		)
 			await Bun.sleep(50);
 		expect(readFileSync(marker, "utf8").trim()).toBe(next);
 		expect(readFileSync(installedGuide, "utf8")).toBe(nextSkill);
+		// An active terminal must keep the original web server reachable.
+		await Bun.sleep(2000);
+		expect(terminal.readyState).toBe(WebSocket.OPEN);
+		expect(await pageTitle()).toBe("Factory · Kiros");
+		terminal.close();
 		await waitForTitle("Factory v2");
 		expect(
 			readFileSync(run(temp, exe, "playbook", "feature"), "utf8"),
@@ -237,4 +269,4 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		}
 		rmSync(temp, { recursive: true, force: true });
 	}
-}, 30_000);
+}, 60_000);

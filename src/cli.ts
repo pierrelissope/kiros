@@ -16,7 +16,7 @@ import { serveWeb, webPort } from "./web";
 
 const help = `Kiros · a local software factory
 
-  kiros update [--auto | --no-auto]  Update Kiros or toggle daily automatic updates (alias: upgrade)
+  kiros update [--auto | --no-auto]  Update Kiros or toggle automatic updates for the CLI and web server (alias: upgrade)
   kiros setup [--local | --versioned]  Configure practices or choose how to store .kiros/
   kiros private-practice list
   kiros private-practice add "TEXT"
@@ -286,11 +286,7 @@ async function main() {
 			const listener =
 				cmd === "web" ? serveWeb(core, webPort(args)) : serve(core);
 			const { server } = listener;
-			if ("address" in listener) {
-				followWebUpdates(Number(new URL(listener.address).port), () =>
-					server.stop(false),
-				);
-			}
+			if ("address" in listener) followWebUpdates(server);
 			console.log("address" in listener ? listener.address : listener.unix);
 			await new Promise<void>((resolve) => {
 				const stop = () => {
