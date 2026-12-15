@@ -58,7 +58,7 @@ import {
 	setupProject,
 } from "./project";
 import { type PullRequest, PullRequests } from "./pull-requests";
-import type { Review } from "./review";
+import { checkReviewTemplate, type Review } from "./review";
 import { checkout, snapshot } from "./workspace";
 
 type Objective = {
@@ -87,6 +87,7 @@ export class Kiros {
 	readonly state: string;
 	private db: Database;
 	private pullRequests: PullRequests;
+
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
 		this.root = root;
@@ -102,6 +103,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS follow_ups(review INTEGER PRIMARY KEY REFERENCES results(number),objective TEXT NOT NULL REFERENCES objectives(id),text TEXT NOT NULL,previousPlaybook TEXT,playbook TEXT,dispatch TEXT NOT NULL DEFAULT 'pending',answer INTEGER REFERENCES results(number));
       CREATE TABLE IF NOT EXISTS publications(objective TEXT PRIMARY KEY REFERENCES objectives(id), head TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS owner_sessions(token TEXT PRIMARY KEY REFERENCES owners(token), session TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
       CREATE TABLE IF NOT EXISTS plans(objective TEXT PRIMARY KEY REFERENCES objectives(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS flexible_deliveries(objective TEXT PRIMARY KEY REFERENCES objectives(id));
@@ -112,7 +114,20 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS decision_wakes(ref TEXT REFERENCES inbox(ref),revision INTEGER,outcome TEXT,state TEXT NOT NULL,PRIMARY KEY(ref,revision,outcome));
       CREATE TABLE IF NOT EXISTS blocker_observations(objective TEXT NOT NULL REFERENCES objectives(id), cause TEXT NOT NULL, practice TEXT NOT NULL, PRIMARY KEY(objective,cause));
       CREATE TABLE IF NOT EXISTS measured_practices(cause TEXT NOT NULL, playbook TEXT NOT NULL, proposal TEXT UNIQUE NOT NULL REFERENCES inbox(ref), adoptedThrough INTEGER, fixCommit TEXT, PRIMARY KEY(cause,playbook));
-      CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS objective_notes ON notes(objective,kind,number);`);
+		const { HC_TERMINAL_ID, CODEX_THREAD_ID } = process.env;
+		if (
+			HC_TERMINAL_ID &&
+			CODEX_THREAD_ID &&
+			/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(CODEX_THREAD_ID)
+		) {
+			this.db
+				.query(`INSERT OR IGNORE INTO owner_sessions(token,session)
+                SELECT owners.token,? FROM owners JOIN objectives ON owners.objective=objectives.id
+                WHERE owners.runtime='codex' AND owners.retired=0 AND owners.address=? AND objectives.workspace=?`)
+				.run(CODEX_THREAD_ID, HC_TERMINAL_ID, this.root);
+		}
 		this.pullRequests = new PullRequests(this.db, this.root);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
@@ -463,6 +478,8 @@ export class Kiros {
 		const review = required(body, "review or report Markdown");
 		if (html !== undefined && (typeof html !== "string" || !html.trim()))
 			throw Error("HTML review must be a non-empty string.");
+		if (typeof html === "string" && owner(this.db, row.id))
+			checkReviewTemplate(html);
 		const expected = () => {
 			const plan = readPlan(this.db, row.id);
 			return (

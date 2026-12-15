@@ -70,8 +70,11 @@ export function requestFollowUp(
 		.immediate();
 }
 
+export const claudeRouting =
+	"If this arrived as pasted text, read the SKILL.md path printed by kiros skill poteto-mode and its Claude Code adapter directly. Apply the routing instructions as written without invoking the Skill tool or asking for a second slash command. Record objective.plan with the selected playbook and steps, then call step.start before working.";
+
 export function routerInvocation(runtime: "codex" | "claude") {
-	return runtime === "codex" ? "$poteto-mode" : "/poteto-mode";
+	return runtime === "codex" ? "$poteto-mode" : `/poteto-mode ${claudeRouting}`;
 }
 
 export function routingPrompt(runtime: "codex" | "claude", f: FollowUp) {

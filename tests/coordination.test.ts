@@ -569,6 +569,13 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 			).stdout.toString();
 		expect(JSON.parse(guard({}))).toMatchObject({ decision: "block" });
 		expect(guard({ stop_hook_active: true })).toBe("");
+		expect(() =>
+			api("objective.finish", {
+				id,
+				body: "Bad template",
+				html: "<h1>Review</h1>",
+			}),
+		).toThrow("review-template.html");
 		const handoff = {
 			id,
 			runtime: "codex",
@@ -583,12 +590,15 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 		const rows = JSON.parse(readFileSync(registry, "utf8"));
 		expect(rows).toHaveLength(2);
 		expect(rows[0].argv.at(-1)).toStartWith("/poteto-mode ");
+		expect(rows[0].argv.at(-1)).toContain("kiros skill poteto-mode");
 		expect(rows[1].argv.at(-1)).toStartWith("$poteto-mode ");
 		expect(rows[0]).toMatchObject({
 			state: "finished",
 			argv: [
 				join(f.temp, "claude"),
 				"--dangerously-skip-permissions",
+				"--session-id",
+				expect.any(String),
 				"--settings",
 				expect.stringContaining(`stop-guard ${id}`),
 				expect.stringContaining("kiros show export"),

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Kiros, type Request } from "./core";
+import { claudeRouting } from "./follow-up";
 import { sharedInbox } from "./inbox";
 import type { metrics } from "./learning";
 import type { PlanView } from "./plan";
@@ -301,15 +302,24 @@ async function main() {
 			// Claude Code Stop hook. Nudge an owner that ends its turn before recording a plan.
 			try {
 				const input = JSON.parse((await Bun.stdin.text()) || "{}");
-				const { phase } = core.call({
+				const { phase, plan } = core.call({
 					method: "objective.get",
 					params: { id },
-				}) as { phase: string };
-				if (!input.stop_hook_active && phase === "framing")
+				}) as { phase: string; plan: PlanView | null };
+				const unstarted =
+					phase === "executing" &&
+					plan?.steps.some((step) => step.state === "ready") &&
+					!plan.steps.some((step) => step.started);
+				if (
+					!input.stop_hook_active &&
+					(phase === "framing" || phase === "routing" || unstarted)
+				)
 					console.log(
 						JSON.stringify({
 							decision: "block",
-							reason: `No plan is recorded for Kiros objective ${id}. Read the Kiros skill, select the playbook with kiros playbook NAME, and publish the title and first steps with objective.plan before ending your turn.`,
+							reason: unstarted
+								? `Read kiros show ${id}. Start the first eligible step with step.start before working, or record the blocker with decision.ask.`
+								: `Kiros objective ${id} is still in ${phase}. Read kiros show ${id}. ${claudeRouting} For follow-ups include followUpOf and the current revision in objective.plan.`,
 						}),
 					);
 			} catch {}

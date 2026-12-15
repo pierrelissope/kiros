@@ -9,7 +9,7 @@ Read the objective, requested deliverables and recorded practices during framing
 
 ## Build the page
 
-Run `kiros skill kiros-feature-review` and copy `review-template.html` from the directory of the printed skill. Write in the reader’s language and assume they have never seen the ticket. Aim for two to three minutes. A small change can use the objective, context, result and verification alone.
+Run `kiros skill kiros-feature-review` and copy `review-template.html` from the directory of the printed skill. Keep both style blocks (including the embedded fonts), `<main>` and `<h1>` intact. Kiros checks these on HTML submissions from managed agents. Write in the reader’s language and assume they have never seen the ticket. Aim for two to three minutes. A small change can use the objective, context, result and verification alone.
 
 1. **Objective.** Use the goal as the only heading at the top. Its PR link follows the same rule as the PR link at the bottom.
 2. **Context.** Describe what people experienced before, what prompted the work and what they can do now.

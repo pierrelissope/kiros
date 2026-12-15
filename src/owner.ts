@@ -13,6 +13,7 @@ const prDeliveryInstructions =
 	"Plan a PR by default for repository changes to integrate. Honor explicit alternate delivery instructions, such as import only or no PR. Record a default PR in deliverables only. If there is no patch, remove any default PR from the plan before finishing. Give the PR deliverable a short, descriptive title that follows repository conventions. Call result.publish without asking again only after objective.finish saves a passing review with a PR deliverable and a non-empty patch. Follow the repository's merge policy separately.";
 
 type Owner = {
+	session: string | null;
 	token: string;
 	runtime: "claude" | "codex";
 	address: string | null;
@@ -24,7 +25,7 @@ type Owner = {
 export function owner(db: Database, id: string) {
 	return db
 		.query<Owner, [string]>(
-			"SELECT * FROM owners WHERE objective=? AND retired=0 ORDER BY rowid DESC LIMIT 1",
+			"SELECT owners.*,owner_sessions.session FROM owners LEFT JOIN owner_sessions USING(token) WHERE objective=? AND retired=0 ORDER BY owners.rowid DESC LIMIT 1",
 		)
 		.get(id);
 }
@@ -299,6 +300,11 @@ export function launch(
 				current?.token ?? null,
 				transfer?.checkpoint ?? "",
 			);
+			if (selected === "claude")
+				db.query("INSERT INTO owner_sessions(token,session) VALUES(?,?)").run(
+					token,
+					randomUUID(),
+				);
 			return owner(db, id) as Owner;
 		})
 		.immediate();
@@ -346,7 +352,7 @@ export function launch(
 				: hasPlan
 					? "Resume the recorded playbook and plan from objective.get. Locate its file with kiros playbook NAME or kiros skill NAME."
 					: "Use the invoked poteto-mode skill and its runtime adapter to select the playbook unless the operator prescribed another workflow. Read the selected file with kiros playbook NAME or kiros skill NAME, then record its name with objective.plan.";
-			const prompt = `${invocation ? `${invocation} ` : ""}You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} For a feature, architecture report, QA artifact or required delivery review, read the file printed by kiros skill kiros-feature-review during framing. Plan the review destination and capture evidence during verification. Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. ${prDeliveryInstructions} Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
+			const prompt = `${invocation ? `${invocation} ` : ""}You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} For a feature, architecture report, QA artifact or required delivery review, read the file printed by kiros skill kiros-feature-review during framing. Copy review-template.html from that skill directory, preserve its styles and fonts, and fill it in with evidence captured during verification. Use notify:false for routine notes. Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. ${prDeliveryInstructions} Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
 			const term = hc([
 				"run",
 				"--json",
@@ -366,6 +372,7 @@ export function launch(
 					? ["--no-daemon", "--yolo", "--model", "gpt-6.2-sol"]
 					: [
 							"--dangerously-skip-permissions",
+							...(reserved.session ? ["--session-id", reserved.session] : []),
 							"--settings",
 							JSON.stringify({
 								hooks: {
