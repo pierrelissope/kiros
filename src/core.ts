@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Attachment, Attachments } from "./attachments";
+import { codexModel, setCodexModel } from "./codex-model";
 import {
 	inputDeliverables,
 	type Kind,
@@ -126,6 +127,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS pr_merge_attempts(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), review INTEGER NOT NULL REFERENCES results(number), pr INTEGER NOT NULL, head TEXT NOT NULL, data TEXT NOT NULL, attemptedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
       CREATE INDEX IF NOT EXISTS pr_merge_attempts_objective ON pr_merge_attempts(objective,number);
       CREATE TABLE IF NOT EXISTS pr_merge_outcomes(attempt INTEGER NOT NULL REFERENCES pr_merge_attempts(number), outcome TEXT NOT NULL, evidence TEXT NOT NULL, recordedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(attempt,outcome,evidence));
+      CREATE TABLE IF NOT EXISTS codex_models(objective TEXT PRIMARY KEY REFERENCES objectives(id), model TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS owner_sessions(token TEXT PRIMARY KEY REFERENCES owners(token), session TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
@@ -1298,6 +1300,17 @@ export class Kiros {
 	}
 	call({ method, params: p = {} }: Request): unknown {
 		switch (method) {
+			case "codexModel.get":
+				return codexModel(
+					this.db,
+					p.id === undefined ? undefined : this.objective(p.id, "read").id,
+				);
+			case "codexModel.set":
+				return setCodexModel(
+					this.db,
+					p.id === undefined ? undefined : this.openObjective(p.id).id,
+					p.model,
+				);
 			case "project.inspect":
 				return {
 					...settings(this.root),

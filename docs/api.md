@@ -217,6 +217,8 @@ Send one JSON object with `method` and an optional `params` object. The request 
 
 | Method | Parameters | Result |
 | --- | --- | --- |
+| `codexModel.get` | [id] | Return the model for the next Codex launch and its source (`objective`, `user` or `default`). |
+| `codexModel.set` | model, [id] | Set a model name or pass JSON `null` to reset. Include an objective ID for an override, omit it for the user preference across repositories. Returns the same result as `codexModel.get`. See [model precedence](cli.md#choose-the-codex-model). |
 | `objective.run` | id, [runtime] | Launch or find the owner terminal. Runtime is codex or claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Use the current owner token as from. Save the checkpoint and switch sessions. |
 | `objective.followUp` | id, review, text, [fileIds] | Reopen the latest saved review, dispatch the request to the router and return its dispatch status. |

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
+import { codexModel } from "./codex-model";
 import {
 	currentFollowUp,
 	type FollowUp,
@@ -325,6 +326,10 @@ export function launch(
 		})
 		.immediate();
 
+	const modelArgs =
+		reserved.runtime === "codex" && !reserved.address
+			? ["--model", codexModel(db, id).model]
+			: [];
 	// Commit the dispatch claim before touching the terminal. An ambiguous launch can never spawn twice.
 	const claimed = db
 		.query("UPDATE owners SET attempted=1 WHERE token=? AND attempted=0")
@@ -386,7 +391,7 @@ export function launch(
 				"--",
 				runtimeBinary(reserved.runtime) ?? reserved.runtime,
 				...(reserved.runtime === "codex"
-					? ["--no-daemon", "--yolo", "--model", "gpt-6.2-sol"]
+					? ["--no-daemon", "--yolo", ...modelArgs]
 					: [
 							"--dangerously-skip-permissions",
 							...(reserved.session ? ["--session-id", reserved.session] : []),
