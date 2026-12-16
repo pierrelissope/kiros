@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { type Attachment, Attachments } from "./attachments";
 import {
 	inputDeliverables,
 	type Kind,
@@ -15,6 +16,7 @@ import {
 	setDependencies,
 	waitsFor,
 } from "./dependencies";
+import { Dispatch } from "./dispatch";
 import {
 	currentFollowUp,
 	requestFollowUp,
@@ -30,6 +32,10 @@ import {
 	sharedInbox,
 	submitEntry,
 } from "./inbox";
+import { IndependentReviews } from "./independent-review";
+import { Initiatives } from "./initiative";
+import { InitiativeQa } from "./initiative-qa";
+import { Intake } from "./intake";
 import { metrics, observeCause, suggestPractices } from "./learning";
 import { captureConfig, localConfig } from "./local-config";
 import {
@@ -37,6 +43,7 @@ import {
 	launch,
 	notifyDecision,
 	owner,
+	ownerFinished,
 	retireOwners,
 } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
@@ -62,6 +69,8 @@ import {
 } from "./project";
 import { type PullRequest, PullRequests } from "./pull-requests";
 import { checkReviewTemplate, type Review } from "./review";
+import { ReviewFeedback } from "./review-feedback";
+import { WorkflowSessions } from "./workflow-sessions";
 import { checkout, snapshot } from "./workspace";
 
 type Objective = {
@@ -88,8 +97,16 @@ export type Request = { method: string; params?: Record<string, unknown> };
 export class Kiros {
 	readonly root: string;
 	readonly state: string;
+	readonly attachments: Attachments;
 	private db: Database;
 	private pullRequests: PullRequests;
+	private intake: Intake;
+	private initiatives: Initiatives;
+	private dispatch: Dispatch;
+	private reviews: IndependentReviews;
+	private feedback: ReviewFeedback;
+	private workflowSessions: WorkflowSessions;
+	private initiativeQa: InitiativeQa;
 
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
@@ -123,6 +140,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS measured_practices(cause TEXT NOT NULL, playbook TEXT NOT NULL, proposal TEXT UNIQUE NOT NULL REFERENCES inbox(ref), adoptedThrough INTEGER, fixCommit TEXT, PRIMARY KEY(cause,playbook));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS objective_notes ON notes(objective,kind,number);`);
+		this.attachments = new Attachments(this.db, state);
 		const { HC_TERMINAL_ID, CODEX_THREAD_ID } = process.env;
 		if (
 			HC_TERMINAL_ID &&
@@ -135,7 +153,31 @@ export class Kiros {
                 WHERE owners.runtime='codex' AND owners.retired=0 AND owners.address=? AND objectives.workspace=?`)
 				.run(CODEX_THREAD_ID, HC_TERMINAL_ID, this.root);
 		}
+		this.intake = new Intake(this.db);
+		this.initiatives = new Initiatives(this.db);
+		this.dispatch = new Dispatch(this.db);
+		this.reviews = new IndependentReviews(
+			this.db,
+			() => this.dispatch.policy().review,
+		);
 		this.pullRequests = new PullRequests(this.db, this.root);
+		this.feedback = new ReviewFeedback(this.db, this.attachments);
+		this.workflowSessions = new WorkflowSessions(this.db);
+		this.initiativeQa = new InitiativeQa(
+			this.db,
+			this.root,
+			this.initiatives,
+			(id, number) => this.reviewBlocked(id, number),
+			(id, commit) =>
+				blockers(
+					this.db,
+					waitsFor(this.db, id),
+					this.root,
+					commit,
+					this.pullRequests,
+					(prerequisite, number) => this.reviewBlocked(prerequisite, number),
+				).blocked,
+		);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
 			this.db
@@ -229,7 +271,14 @@ export class Kiros {
 		if (row.status === "stopped") reasons.unshift("Objective is stopped.");
 		const check =
 			!row.base && edges.length
-				? blockers(this.db, edges, this.root, base ?? "HEAD", this.pullRequests)
+				? blockers(
+						this.db,
+						edges,
+						this.root,
+						base ?? this.startingRef(row.id),
+						this.pullRequests,
+						(id, number) => this.reviewBlocked(id, number),
+					)
 				: { blocked: [], proofs: [] };
 		reasons.push(...check.blocked);
 		const proofs = row.base
@@ -259,7 +308,12 @@ export class Kiros {
 		else if (row.status === "active")
 			phase = plan?.steps.length ? "executing" : "framing";
 		const title =
-			plan?.title ?? row.intent.split(/[\r\n\u2028\u2029]/u, 1)[0].trimEnd();
+			plan?.title ??
+			(row.intent
+				.replace(/\[attachment:[a-f0-9-]{36}\]/g, "")
+				.trim()
+				.split(/[\r\n\u2028\u2029]/u, 1)[0] ||
+				"Attached request");
 		return { gate, phase, plan, title, followUp };
 	}
 	private checkDelivery(row: Objective) {
@@ -319,6 +373,82 @@ export class Kiros {
 			? { state: "unpublished", review: result.number }
 			: null;
 	}
+	private objectiveFiles(id: string): Attachment[] {
+		return this.db
+			.query<Attachment, [string]>(`WITH RECURSIVE lineage(id) AS (
+			SELECT ? UNION SELECT source FROM objectives JOIN lineage USING(id) WHERE source IS NOT NULL
+		)
+		SELECT DISTINCT a.* FROM attachment_links l JOIN attachments a ON a.id=l.id
+		WHERE (l.scope='objective' AND subject IN (SELECT id FROM lineage))
+		   OR (l.scope='context' AND subject IN (SELECT CAST(number AS TEXT) FROM notes WHERE objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='decision' AND subject IN (SELECT ref || ':' || COALESCE(json_extract(details,'$.revision'),0) FROM inbox WHERE objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='follow-up' AND subject IN (SELECT CAST(review AS TEXT) FROM follow_ups WHERE objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='feedback' AND subject IN (SELECT CAST(f.result AS TEXT) FROM review_feedback f JOIN results r ON r.number=f.result WHERE f.submitted=1 AND r.objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='arbitration' AND subject IN (SELECT CAST(number AS TEXT) FROM results WHERE objective IN (SELECT id FROM lineage)))
+		ORDER BY a.rowid`)
+			.all(id);
+	}
+
+	private manifest(files: Attachment[]) {
+		return files.map((file) => {
+			const path = this.attachments.locate(file);
+			return path ? { ...file, path } : { ...file, unavailable: true };
+		});
+	}
+
+	private carriedRequest(id: string) {
+		const request = this.intake.get({ id });
+		const triage = this.workflowSessions.find("triage", id);
+		return [
+			...new Map(
+				[
+					...(request.fileIds ?? []).map((fileId) =>
+						this.attachments.get(fileId),
+					),
+					...(triage ? this.objectiveFiles(triage.objective) : []),
+				].map((file) => [file.id, file]),
+			).values(),
+		];
+	}
+
+	private approveInitiative(p: Record<string, unknown>) {
+		const { request } = this.initiatives.get(required(p.id, "initiative id"));
+		const original = this.intake.get({ id: request });
+		const files = this.carriedRequest(request);
+		const constraints = [
+			...new Set(
+				[...original.requirements, ...(original.route?.requirements ?? [])].map(
+					(line) => `Requirement: ${line}`,
+				),
+			),
+			...new Set(
+				[...original.decisions, ...(original.route?.decisions ?? [])].map(
+					(line) => `Prior decision: ${line}`,
+				),
+			),
+		];
+		return this.initiatives.approve(p, (params) => {
+			const added = this.call({
+				method: "objective.add",
+				params: {
+					...params,
+					intent: [params.intent, ...constraints].join("\n"),
+				},
+			});
+			this.attachments.link("objective", params.id, files);
+			return added;
+		});
+	}
+
+	private admitRequest(p: Record<string, unknown>) {
+		const files = this.carriedRequest(required(p.id, "request id"));
+		return this.intake.admit(p, (params) => {
+			const added = this.call({ method: "objective.add", params });
+			this.attachments.link("objective", params.id, files);
+			return added;
+		});
+	}
+
 	private view(row: Objective) {
 		const config = localConfig(this.state, row.id);
 		const hasMemory =
@@ -330,6 +460,15 @@ export class Kiros {
 					));
 		const { requested: _stored, delivery: _legacy, ...fields } = row;
 		const progress = this.progress(row);
+		const role = this.workflowSessions.forObjective(row.id);
+		const files = [
+			...this.objectiveFiles(row.id),
+			...(role?.role === "triage" ? this.carriedRequest(role.subject) : []),
+			...(role?.role === "coordinator"
+				? this.carriedRequest(this.initiatives.get(role.subject).request)
+				: []),
+			...(role?.role === "review" ? this.objectiveFiles(role.subject) : []),
+		];
 		const deliveries = this.deliveries(row, progress.plan);
 		const results = this.resultSummaries(row);
 		const pullRequest =
@@ -342,6 +481,14 @@ export class Kiros {
 		return {
 			...fields,
 			...progress,
+			...(files.length && {
+				files: this.manifest([
+					...new Map(files.map((file) => [file.id, file])).values(),
+				]),
+			}),
+			...(this.workflowSessions.forObjective(row.id) && {
+				workflowRole: this.workflowSessions.forObjective(row.id)?.role,
+			}),
 			...deliveries,
 			pullRequest,
 			memory: hasMemory ? memoryIndex : null,
@@ -356,7 +503,13 @@ export class Kiros {
 					"SELECT name,provider,address FROM workers WHERE objective=? ORDER BY name",
 				)
 				.all(row.id),
-			inbox: objectiveEntries(this.db, row.id),
+			inbox: objectiveEntries(this.db, row.id).map((item) => {
+				const files = this.attachments.list(
+					"decision",
+					`${item.ref}:${item.revision}`,
+				);
+				return files.length ? { ...item, files: this.manifest(files) } : item;
+			}),
 			practices: row.practices
 				? (JSON.parse(row.practices) as Practices)
 				: null,
@@ -364,7 +517,12 @@ export class Kiros {
 				.query(
 					"SELECT number,kind,text FROM notes WHERE objective=? ORDER BY number",
 				)
-				.all(row.id),
+				.all(row.id)
+				.map((value) => {
+					const note = value as { number: number; kind: string; text: string };
+					const files = this.attachments.list("context", String(note.number));
+					return files.length ? { ...note, files: this.manifest(files) } : note;
+				}),
 			results: results.map(({ number, head, url, hasPr }) => ({
 				number,
 				head,
@@ -402,6 +560,411 @@ export class Kiros {
 				).ref,
 		);
 	}
+	private requireOperator() {
+		if (this.workflowSessions.fromTerminal(process.env.HC_TERMINAL_ID))
+			throw Error(
+				"This action requires the operator. A workflow terminal cannot grant approval.",
+			);
+	}
+
+	private addWorkflowObjective(id: string, intent: string) {
+		return this.call({ method: "objective.add", params: { id, intent } });
+	}
+
+	private runTicket(id: string) {
+		try {
+			return this.dispatch.run(
+				{ id },
+				(objective) => this.dispatchBlock(objective),
+				(objective, runtime) => this.runOwner(objective, runtime),
+			);
+		} catch (error) {
+			return {
+				objective: null,
+				blocked: error instanceof Error ? error.message : String(error),
+			};
+		}
+	}
+
+	private drainAuthorized() {
+		const outcomes = [];
+		for (let slot = 0; slot < this.dispatch.policy().total; slot++) {
+			try {
+				const result = this.dispatch.run(
+					{},
+					(id) => this.dispatchBlock(id),
+					(id, runtime) => this.runOwner(id, runtime),
+				);
+				if (!result.objective) break;
+				outcomes.push(result);
+			} catch (error) {
+				outcomes.push({
+					blocked: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		return outcomes;
+	}
+
+	private initiativeEvents(p: Record<string, unknown>) {
+		const id = required(p.id, "initiative id");
+		if (this.workflowSessions.find("coordinator", id)) {
+			const graph = this.initiatives
+				.get(id)
+				.revisions.find((revision) => revision.approval)?.graph;
+			if (graph) {
+				const head = Bun.spawnSync(
+					[
+						"git",
+						"-C",
+						this.root,
+						"rev-parse",
+						"--verify",
+						`refs/heads/${graph.target}^{commit}`,
+					],
+					{
+						stdout: "pipe",
+						stderr: "ignore",
+					},
+				);
+				if (head.exitCode === 0)
+					this.workflowSessions.observeTarget(
+						id,
+						head.stdout.toString().trim(),
+					);
+			}
+		}
+		return this.initiatives.events(p);
+	}
+
+	private runWorkflow(
+		session: { objective: string; runtime: "codex" | "claude" },
+		review = false,
+	) {
+		const previous = ownerFinished(this.db, session.objective);
+		if (previous)
+			return {
+				objective: session.objective,
+				owner: this.runOwner(session.objective, session.runtime, {
+					from: previous.token,
+					checkpoint: "Resume the durable workflow record.",
+				}),
+			};
+		return review ||
+			this.workflowSessions.forObjective(session.objective)?.role ===
+				"coordinator"
+			? {
+					objective: session.objective,
+					owner: this.runOwner(session.objective, session.runtime),
+				}
+			: this.runTicket(session.objective);
+	}
+
+	private requestView(id: string) {
+		const request = this.intake.get({ id });
+		const session = this.workflowSessions.find("triage", id);
+		return {
+			...request,
+			...(request.fileIds?.length && {
+				files: this.manifest(
+					request.fileIds.map((id) => this.attachments.get(id)),
+				),
+			}),
+			triage: session
+				? { ...session, terminal: this.workflowSessions.terminal(session) }
+				: null,
+		};
+	}
+
+	private launchTriage(p: Record<string, unknown>) {
+		const id = required(p.id, "request id");
+		const request = this.intake.get({ id });
+		if (
+			request.route &&
+			request.route.kind !== "decision" &&
+			request.route.kind !== "prototype"
+		)
+			return this.requestView(id);
+		const session = this.workflowSessions.create(
+			"triage",
+			id,
+			0,
+			p.runtime,
+			p.authorizeWork === true,
+			(objective, intent) => this.addWorkflowObjective(objective, intent),
+		);
+		this.dispatch.enqueue({
+			id: session.objective,
+			runtime: session.runtime,
+			mode: "manual",
+		});
+		const launch = this.runWorkflow(session);
+		return { ...this.requestView(id), launch };
+	}
+
+	private completeTriage(p: Record<string, unknown>) {
+		const id = required(p.id, "request id");
+		const session = this.workflowSessions.find("triage", id);
+		if (!session)
+			throw Error("Launch the intake worker before submitting triage.");
+		this.workflowSessions.checkTerminal(session, process.env.HC_TERMINAL_ID);
+		this.checkGate(this.objective(session.objective, "read"));
+		const admitted = this.db
+			.transaction(() => {
+				const routed = this.intake.route(p, (objective) =>
+					this.objective(objective, "read"),
+				);
+				switch (routed.route?.kind) {
+					case "objective":
+					case "reproduced": {
+						const request = this.admitRequest({
+							id,
+							revision: routed.revision,
+						});
+						if (request.objective && session.authorizeWork)
+							this.dispatch.enqueue({
+								id: request.objective,
+								runtime: session.runtime,
+								mode: "manual",
+							});
+						break;
+					}
+					case "initiative":
+						this.initiatives.propose({
+							id,
+							request: id,
+							requestRevision: routed.revision,
+							revision: 0,
+							graph: p.graph,
+						});
+						break;
+					case "decision":
+						this.call({
+							method: "decision.ask",
+							params: {
+								id: session.objective,
+								key: `triage-${routed.revision}`,
+								category: "product",
+								owner: "operator",
+								text: routed.route.question,
+								evidence: routed.route.evidence.join("\n"),
+								options: routed.route.options,
+							},
+						});
+						return null;
+					case "prototype":
+						return null;
+				}
+				this.workflowSessions.finish(session);
+				return this.intake.get({ id }).objective;
+			})
+			.immediate();
+		if (admitted && session.authorizeWork) this.runTicket(admitted);
+		this.drainAuthorized();
+		return this.requestView(id);
+	}
+
+	private initiativeGrant(objective: string) {
+		const active = this.initiatives.assignment(objective);
+		return active
+			? this.workflowSessions.grant(active.initiative, active.revision)
+			: null;
+	}
+
+	private beginInitiative(p: Record<string, unknown>) {
+		const id = required(p.id, "initiative id");
+		const revision = reviewNumber(p.revision);
+		const session = this.db
+			.transaction(() => {
+				const state = this.initiatives.get(id);
+				const current = state.revisions[0];
+				if (!current || current.revision !== revision)
+					throw Error(
+						"Read the latest initiative revision before approving it.",
+					);
+				if (!current.approval) this.approveInitiative(p);
+				if (p.authorizeQa === true)
+					this.initiativeQa.authorize({ id, revision, commands: p.qaCommands });
+				this.workflowSessions.authorize(
+					id,
+					revision,
+					p.runtime,
+					p.authorizeMembers === true,
+					p.authorizeReviews === true,
+				);
+				return this.workflowSessions.create(
+					"coordinator",
+					id,
+					0,
+					p.runtime,
+					false,
+					(objective, intent) => this.addWorkflowObjective(objective, intent),
+				);
+			})
+			.immediate();
+		const launch = this.runWorkflow(session);
+		return {
+			initiative: this.call({ method: "initiative.get", params: { id } }),
+			launch,
+		};
+	}
+
+	private advanceInitiative(p: Record<string, unknown>) {
+		const id = required(p.id, "initiative id");
+		const initiative = this.initiatives.get(id);
+		const active = initiative.revisions.find((revision) => revision.approval);
+		if (!active || active.revision !== p.revision)
+			throw Error(
+				"Read the current approved initiative revision before advancing.",
+			);
+		const coordinator = this.workflowSessions.find("coordinator", id);
+		if (!coordinator) throw Error("Start the initiative coordinator from Web.");
+		this.workflowSessions.checkTerminal(
+			coordinator,
+			process.env.HC_TERMINAL_ID,
+		);
+		const cursor = this.workflowSessions.cursor(coordinator.objective);
+		const events = this.initiativeEvents({ id, after: cursor }) as {
+			number: number;
+		}[];
+		const grant = this.workflowSessions.grant(id, active.revision);
+		const outcomes = [];
+		for (const { key, objective } of active.assignments) {
+			const row = this.objective(objective, "delete");
+			let outcome: unknown = null;
+			if (["queued", "active"].includes(row.status)) {
+				const blocked = this.dispatchBlock(objective);
+				if (blocked) outcome = { blocked };
+				else if (!owner(this.db, objective) && grant?.members) {
+					this.dispatch.enqueue({
+						id: objective,
+						runtime: grant.runtime,
+						mode: "manual",
+					});
+					outcome = this.runTicket(objective);
+				} else if (!owner(this.db, objective))
+					outcome = { blocked: "Approve an owner launch in Web." };
+			}
+			const latest = this.latest(objective);
+			if (
+				row.status === "ready" &&
+				latest &&
+				this.reviewBlocked(objective, latest.number)
+			) {
+				if (grant?.reviews) {
+					try {
+						outcome = this.launchReview({
+							id: objective,
+							result: latest.number,
+							runtime: grant.runtime,
+						});
+					} catch (error) {
+						outcome = {
+							blocked: error instanceof Error ? error.message : String(error),
+						};
+					}
+				} else
+					outcome = {
+						blocked: "Approve an independent reviewer launch in Web.",
+					};
+			}
+			if (outcome) outcomes.push({ key, objective, outcome });
+		}
+		let qa: unknown;
+		if (this.initiativeQa.preview(id).authorized) {
+			try {
+				const result = this.initiativeQa.run({
+					id,
+					revision: active.revision,
+					automatic: true,
+				});
+				qa = { closed: result.closed };
+			} catch (error) {
+				qa = {
+					blocked: error instanceof Error ? error.message : String(error),
+				};
+			}
+		}
+		const lastSeen = events.at(-1)?.number ?? cursor;
+		this.workflowSessions.saveCursor(coordinator.objective, lastSeen);
+		this.workflowSessions.saveProgress(coordinator.objective, outcomes);
+		return { cursor: lastSeen, outcomes, qa };
+	}
+
+	private launchReview(p: Record<string, unknown>) {
+		const id = required(p.id, "objective id");
+		const result = reviewNumber(p.result);
+		const session = this.db
+			.transaction(() => {
+				const row = this.objective(id);
+				if (row.status !== "ready" || this.latest(id)?.number !== result)
+					throw Error(
+						"Choose the latest passing result before starting review.",
+					);
+				const existing = this.workflowSessions.find("review", id, result);
+				if (existing) return existing;
+				this.reviews.checkEscalation(id);
+				if (this.reviews.list(id).some((round) => round.result === result))
+					throw Error("This result already has an assigned reviewer.");
+				if (
+					this.workflowSessions.reviewSlotsInUse() >=
+					this.dispatch.policy().review
+				)
+					throw Error(
+						"Independent review capacity is full. Retry when a slot is available.",
+					);
+				return this.workflowSessions.create(
+					"review",
+					id,
+					result,
+					p.runtime,
+					p.authorizeCorrection === true,
+					(objective, intent) => this.addWorkflowObjective(objective, intent),
+				);
+			})
+			.immediate();
+		if (this.objective(session.objective, "read").status === "done") {
+			const verdict = this.reviews
+				.list(id)
+				.find((round) => round.result === result);
+			if (verdict?.verdict === "changes")
+				return {
+					blocked:
+						"Independent review requested changes. Resolve or start the correction in Web.",
+				};
+			return { objective: session.objective, verdict: verdict?.verdict };
+		}
+		return this.runWorkflow(session, true);
+	}
+
+	private reviewSession(id: string, result: number) {
+		const session = this.workflowSessions.find("review", id, result);
+		if (!session) return null;
+		const terminal = process.env.HC_TERMINAL_ID;
+		this.workflowSessions.checkTerminal(session, terminal);
+		const round = this.reviews
+			.list(id)
+			.find((round) => round.result === result);
+		if (terminal && round?.reviewer !== terminal)
+			this.reviews.assign(
+				id,
+				{
+					result,
+					reviewer: terminal,
+					previous: round?.reviewer,
+					evidence:
+						"Kiros recovered this managed reviewer session after terminal loss.",
+				},
+				undefined,
+			);
+		return session;
+	}
+
+	private startingRef(id: string) {
+		const target = this.initiatives.targetOf(id);
+		return target ? `refs/heads/${target}` : "HEAD";
+	}
+
 	private start(id: unknown) {
 		// Persist the intended base before creating a worktree so a retry can recover it.
 		this.db
@@ -414,7 +977,13 @@ export class Kiros {
 				const config = settings(this.root);
 				if (!config.configured)
 					throw Error("Configure the repository with kiros setup first.");
-				const base = git(this.root, "rev-parse", "HEAD").trim();
+				const target = this.initiatives.targetOf(row.id);
+				const base = git(
+					this.root,
+					"rev-parse",
+					"--verify",
+					target ? `refs/heads/${target}^{commit}` : "HEAD",
+				).trim();
 				const admission = this.checkGate(row, base);
 				captureConfig(
 					this.root,
@@ -440,7 +1009,8 @@ export class Kiros {
 				this.db
 					.query("INSERT OR IGNORE INTO learning_runs(objective) VALUES(?)")
 					.run(row.id);
-				const branch = git(this.root, "branch", "--show-current").trim();
+				const branch =
+					target ?? git(this.root, "branch", "--show-current").trim();
 				this.db
 					.query("UPDATE objectives SET base=?,branch=?,practices=? WHERE id=?")
 					.run(base, branch, JSON.stringify(practices), row.id);
@@ -470,6 +1040,41 @@ export class Kiros {
 			})
 			.immediate();
 	}
+	private dispatchBlock(id: string) {
+		if (this.initiatives.isSuperseded(id))
+			return "This initiative assignment was superseded.";
+		const row = this.openObjective(id);
+		const gate = this.gate(row);
+		return gate.open ? null : gate.reasons.join("; ");
+	}
+
+	private runOwner(
+		id: unknown,
+		runtime: unknown,
+		transfer?: { from: string; checkpoint: string },
+	) {
+		const row = this.openObjective(id);
+		if (this.initiatives.isSuperseded(row.id))
+			throw Error("This initiative assignment was superseded.");
+		const workspace = row.workspace ?? this.start(row.id).workspace;
+		this.checkGate(this.objective(row.id));
+		if (!workspace || !existsSync(workspace))
+			throw Error("Objective checkout is missing.");
+		return launch(
+			this.db,
+			row.id,
+			workspace,
+			runtime,
+			transfer,
+			() => {
+				if (this.initiatives.isSuperseded(row.id))
+					throw Error("This initiative assignment was superseded.");
+				this.checkGate(this.objective(row.id));
+			},
+			this.workflowSessions.prompt(row.id),
+		);
+	}
+
 	private finish(
 		id: unknown,
 		body: unknown,
@@ -526,6 +1131,20 @@ export class Kiros {
 			...(followUp && { followUpOf: followUp.review }),
 			deliverables,
 		};
+		this.attachments.assertShareable(
+			this.objectiveFiles(row.id),
+			row.workspace,
+			`${result.base}..${result.head}`,
+			[
+				review,
+				typeof html === "string" ? html : "",
+				...deliverables.flatMap((item) => [item.title ?? "", item.body ?? ""]),
+				...result.checks.flatMap((check) => [check.command, check.output]),
+				result.patchEncoding === "utf8"
+					? result.patch
+					: Buffer.from(result.patch, "base64").toString("utf8"),
+			],
+		);
 		return this.db
 			.transaction(() => {
 				this.checkDelivery(this.openObjective(id));
@@ -552,6 +1171,10 @@ export class Kiros {
 				const saved = this.db
 					.query("INSERT INTO results(objective,data) VALUES(?,?)")
 					.run(row.id, JSON.stringify(result));
+				this.reviews.recordAuthor(
+					Number(saved.lastInsertRowid),
+					process.env.HC_TERMINAL_ID,
+				);
 				this.db
 					.query("UPDATE objectives SET status=? WHERE id=?")
 					.run(
@@ -583,6 +1206,10 @@ export class Kiros {
 						"Only an objective in review with passing checks can be completed.",
 					);
 				this.checkDelivery(row);
+				if (this.reviewBlocked(row.id, review))
+					throw Error(
+						"The latest result requires a passing independent review.",
+					);
 				if (decisions(this.db, row.id).length)
 					throw Error(
 						"Resolve pending decisions before accepting this review.",
@@ -649,6 +1276,18 @@ export class Kiros {
 			)
 			.get(id);
 	}
+	private reviewBlocked(id: string, number: number) {
+		const saved = this.latest(id);
+		if (!saved || saved.number !== number) return true;
+		const result = JSON.parse(saved.data) as Result;
+		const level = result.deliverables?.some((item) => item.kind === "pr")
+			? assessRisk(this.root, result.base, result.head, this.riskPolicy()).level
+			: undefined;
+		return (
+			this.reviews.needsReview(id, level) && !this.reviews.passed(id, number)
+		);
+	}
+
 	private riskPolicy() {
 		const saved = this.db
 			.query<{ data: string }, []>("SELECT data FROM pr_risk_policy WHERE id=1")
@@ -705,6 +1344,261 @@ export class Kiros {
 						setupProject(this.root, p.practices, p.previous, p.storage),
 					)
 					.immediate();
+			case "feedback.list":
+				return this.feedback.list(this.objective(p.id, "read").id);
+			case "feedback.get":
+				return this.feedback.read(this.objective(p.id, "read").id, p.result);
+			case "feedback.save":
+				return this.feedback.save(this.objective(p.id).id, p);
+			case "feedback.submit": {
+				const row = this.objective(p.id);
+				const feedback = this.feedback.submit(row.id, p);
+				const follow = currentFollowUp(this.db, row.id);
+				return {
+					...feedback,
+					followUp:
+						follow?.review === feedback.result &&
+						row.workspace &&
+						this.gate(this.objective(row.id)).open
+							? dispatchFollowUp(this.db, follow, row.workspace)
+							: null,
+				};
+			}
+			case "review.policy":
+				return this.reviews.policy();
+			case "review.configure":
+				return this.reviews.configure(p);
+			case "review.list":
+				return this.reviews.list(this.objective(p.id, "read").id);
+			case "review.assign":
+				return this.reviews.assign(
+					this.objective(p.id).id,
+					p,
+					process.env.HC_TERMINAL_ID,
+				);
+			case "review.status": {
+				const id = this.objective(p.id, "read").id;
+				const result = reviewNumber(p.result);
+				const session = this.workflowSessions.find("review", id, result);
+				return {
+					required: this.reviewBlocked(id, result),
+					latest: this.latest(id)?.number === result,
+					session: session
+						? { ...session, terminal: this.workflowSessions.terminal(session) }
+						: null,
+				};
+			}
+			case "review.launch":
+				this.requireOperator();
+				return this.launchReview(p);
+			case "review.checkout": {
+				const row = this.objective(p.id, "read");
+				this.reviewSession(row.id, reviewNumber(p.result));
+				const terminal = process.env.HC_TERMINAL_ID;
+				const review = this.reviews.checkout(row.id, p.result, terminal);
+				const workspace = checkout(
+					this.root,
+					join(this.state, "reviewers"),
+					`result-${review.number}-${terminal}`,
+					review.head,
+				);
+				return {
+					...review,
+					workspace,
+					intent: row.intent,
+					files: this.manifest(this.objectiveFiles(row.id)),
+					practices: row.practices ? JSON.parse(row.practices) : null,
+				};
+			}
+			case "review.submit": {
+				const id = this.objective(p.id).id;
+				const saved = this.call({
+					method: "result.get",
+					params: { id },
+				}) as Review;
+				if (saved.stale !== false)
+					throw Error("The reviewed checkout has changed or is unavailable.");
+				const session = this.reviewSession(id, reviewNumber(p.result));
+				const result = this.db
+					.transaction(() => {
+						const verdict = this.reviews.submit(
+							id,
+							p,
+							process.env.HC_TERMINAL_ID,
+						);
+						if (session) this.workflowSessions.finish(session);
+						if (
+							session &&
+							verdict?.verdict === "changes" &&
+							(session.authorizeWork || this.initiativeGrant(id)?.members) &&
+							this.reviews
+								.list(id)
+								.filter((round) => round.verdict === "changes").length < 3
+						) {
+							const findings = (
+								JSON.parse(verdict.findings ?? "[]") as {
+									severity: string;
+									text: string;
+									evidence: string;
+								}[]
+							)
+								.filter(({ severity }) => severity === "blocking")
+								.map(({ text, evidence }) => `${text} Evidence: ${evidence}`)
+								.join("\n");
+							this.reviews.correct(id, {
+								result: p.result,
+								correction: findings,
+							});
+						}
+						return verdict;
+					})
+					.immediate();
+				const row = this.objective(id);
+				const follow = currentFollowUp(this.db, id);
+				if (
+					session &&
+					follow?.review === saved.number &&
+					row.workspace &&
+					this.gate(row).open
+				)
+					dispatchFollowUp(this.db, follow, row.workspace);
+				return result;
+			}
+			case "review.respond":
+				return this.reviews.respond(this.objective(p.id).id, p);
+			case "review.arbitrate":
+				this.requireOperator();
+				return this.db
+					.transaction(() => {
+						const result = this.reviews.arbitrate(this.objective(p.id).id, p);
+						if (p.fileIds !== undefined)
+							this.attachments.link(
+								"arbitration",
+								String(p.result),
+								this.attachments.validate(p.fileIds),
+							);
+						return result;
+					})
+					.immediate();
+			case "review.correct":
+				return this.db
+					.transaction(() => {
+						const review = reviewNumber(p.result);
+						const existing = this.db
+							.query("SELECT 1 FROM follow_ups WHERE review=?")
+							.get(review);
+						const result = this.reviews.correct(this.objective(p.id).id, p);
+						this.attachments.record(
+							"follow-up",
+							String(review),
+							p.fileIds,
+							!existing,
+						);
+						return result;
+					})
+					.immediate();
+			case "review.resume": {
+				const row = this.openObjective(p.id);
+				const follow = currentFollowUp(this.db, row.id);
+				if (!follow || !row.workspace)
+					throw Error("No saved correction to resume.");
+				this.checkGate(row);
+				return dispatchFollowUp(this.db, follow, row.workspace);
+			}
+			case "initiative.begin":
+				this.requireOperator();
+				return this.beginInitiative(p);
+			case "initiative.advance":
+				return this.advanceInitiative(p);
+			case "initiative.qa":
+				return this.initiativeQa.run(p);
+			case "initiative.qaAuthorize":
+				this.requireOperator();
+				return this.initiativeQa.authorize(p);
+			case "initiative.qaStatus":
+				return this.initiativeQa.status(required(p.id, "initiative id"));
+			case "initiative.correct": {
+				const follow = this.db
+					.transaction(() => {
+						return this.initiativeQa.correct(p, (review) => {
+							const existing = this.db
+								.query("SELECT 1 FROM follow_ups WHERE review=?")
+								.get(review);
+							this.attachments.record(
+								"follow-up",
+								String(review),
+								p.fileIds,
+								!existing,
+							);
+						});
+					})
+					.immediate();
+				const row = this.objective(follow.objective);
+				return p.launch === true && row.workspace && this.gate(row).open
+					? dispatchFollowUp(this.db, follow, row.workspace)
+					: follow;
+			}
+			case "initiative.events":
+				return this.initiativeEvents(p);
+			case "initiative.list":
+				return this.initiatives.list();
+			case "initiative.get": {
+				const initiative = this.initiatives.get(
+					required(p.id, "initiative id"),
+				);
+				const active = initiative.revisions.find(
+					(revision) => revision.approval,
+				);
+				return {
+					...initiative,
+					files: this.manifest(this.carriedRequest(initiative.request)),
+					coordinator: (() => {
+						const session = this.workflowSessions.find(
+							"coordinator",
+							initiative.id,
+						);
+						return session
+							? {
+									...session,
+									terminal: this.workflowSessions.terminal(session),
+									cursor: this.workflowSessions.cursor(session.objective),
+									outcomes: this.workflowSessions.progress(session.objective),
+								}
+							: null;
+					})(),
+					grant: active
+						? this.workflowSessions.grant(initiative.id, active.revision)
+						: null,
+					qa: this.initiativeQa.status(initiative.id),
+					qaPlan: this.initiativeQa.preview(initiative.id),
+					members:
+						active?.assignments.map(({ key, objective }) => ({
+							key,
+							...this.view(this.objective(objective, "delete")),
+						})) ?? [],
+				};
+			}
+			case "initiative.propose":
+				return this.initiatives.propose(p);
+			case "initiative.approve":
+				this.requireOperator();
+				return this.approveInitiative(p);
+			case "request.list":
+				return this.intake.list().map(({ id }) => this.requestView(id));
+			case "request.get":
+				return this.requestView(required(p.id, "request id"));
+			case "request.launch":
+				this.requireOperator();
+				return this.launchTriage(p);
+			case "request.completeTriage":
+				return this.completeTriage(p);
+			case "request.submit":
+				this.attachments.validate(p.fileIds);
+				return this.intake.submit(p);
+			case "request.route":
+				return this.intake.route(p, (id) => this.objective(id, "read"));
+			case "request.admit":
+				return this.admitRequest(p);
 			case "objective.add":
 				return this.db
 					.transaction(() => {
@@ -728,6 +1622,12 @@ export class Kiros {
 								source,
 								JSON.stringify(requested),
 							);
+						this.attachments.record(
+							"objective",
+							id,
+							p.fileIds,
+							inserted.changes > 0,
+						);
 						const row = this.objective(id, "read");
 						if (
 							row.intent !== intent ||
@@ -793,7 +1693,22 @@ export class Kiros {
 				const row = this.objective(p.id);
 				if (!row.workspace || !existsSync(row.workspace))
 					throw Error("Objective checkout is missing.");
-				const f = requestFollowUp(this.db, row.id, p.review, p.text);
+				const f = this.db
+					.transaction(() => {
+						const review = reviewNumber(p.review);
+						const existing = this.db
+							.query("SELECT 1 FROM follow_ups WHERE review=?")
+							.get(review);
+						const next = requestFollowUp(this.db, row.id, review, p.text);
+						this.attachments.record(
+							"follow-up",
+							String(review),
+							p.fileIds,
+							!existing,
+						);
+						return next;
+					})
+					.immediate();
 				return dispatchFollowUp(this.db, f, row.workspace);
 			}
 			case "objective.plan":
@@ -803,6 +1718,8 @@ export class Kiros {
 					.transaction(() => {
 						const row = this.openObjective(p.id);
 						if (!row.workspace) throw Error("Start this objective first.");
+						if (this.workflowSessions.forObjective(row.id))
+							throw Error("Use the role workflow for this internal session.");
 						const f = currentFollowUp(this.db, row.id);
 						if (method === "objective.plan") {
 							if (p.followUpOf !== undefined && p.followUpOf !== f?.review)
@@ -881,7 +1798,9 @@ export class Kiros {
 						`SELECT *, rowid AS createdOrder,
                          (SELECT max(number) FROM notes WHERE objective=objectives.id AND kind='completion') AS completedOrder,
                          (SELECT max(number) FROM results WHERE objective=objectives.id) AS reviewOrder
-                         FROM objectives WHERE status!='deleted' ORDER BY rowid`,
+                         FROM objectives WHERE status!='deleted'
+                         AND NOT EXISTS(SELECT 1 FROM workflow_sessions w WHERE w.objective=objectives.id)
+                         ORDER BY rowid`,
 					)
 					.all()
 					.map((row) => {
@@ -925,9 +1844,13 @@ export class Kiros {
 			case "objective.start":
 				return this.start(p.id);
 			case "objective.complete":
+				this.requireOperator();
 				return this.complete(p.id, reviewNumber(p.review));
-			case "objective.finish":
-				return this.finish(
+			case "objective.finish": {
+				const id = this.objective(p.id).id;
+				if (this.workflowSessions.forObjective(id))
+					throw Error("Use the role workflow for this internal session.");
+				const saved = this.finish(
 					p.id,
 					p.body,
 					inputDeliverables(p),
@@ -935,23 +1858,66 @@ export class Kiros {
 					p.html,
 					p.mergeProof,
 				);
-			case "objective.run":
+				this.drainAuthorized();
+				const grant = this.workflowSessions.lastReviewAuthorization(id);
+				if (
+					grant &&
+					grant.revision < saved.number &&
+					this.objective(id).status === "ready"
+				) {
+					try {
+						this.launchReview({
+							id,
+							result: saved.number,
+							runtime: grant.runtime,
+							authorizeCorrection: true,
+						});
+					} catch (error) {
+						return {
+							...saved,
+							reviewLaunchBlocked:
+								error instanceof Error ? error.message : String(error),
+						};
+					}
+				}
+				return saved;
+			}
+			case "dispatch.reconcile":
+				return this.drainAuthorized();
+			case "dispatch.status":
+				return this.dispatch.status((id) => this.dispatchBlock(id));
+			case "dispatch.configure":
+				return this.dispatch.configure(p);
+			case "dispatch.enqueue":
+				this.openObjective(p.id);
+				return this.dispatch.enqueue(p);
+			case "dispatch.run":
+				return this.dispatch.run(
+					p,
+					(id) => this.dispatchBlock(id),
+					(id, runtime) => this.runOwner(id, runtime),
+				);
+			case "objective.run": {
+				const row = this.openObjective(p.id);
+				if (!this.initiatives.hasAssignment(row.id) || owner(this.db, row.id))
+					return this.runOwner(row.id, p.runtime);
+				if (this.initiatives.isSuperseded(row.id))
+					throw Error("This initiative assignment was superseded.");
+				this.dispatch.enqueue({ ...p, mode: "manual" });
+				const result = this.dispatch.run(
+					{ id: row.id },
+					(id) => this.dispatchBlock(id),
+					(id, runtime) => this.runOwner(id, runtime),
+				);
+				return result.owner ?? result;
+			}
 			case "objective.handoff": {
 				const row = this.openObjective(p.id);
-				const workspace = row.workspace ?? this.start(row.id).workspace;
-				this.checkGate(this.objective(row.id));
-				if (!workspace || !existsSync(workspace))
-					throw Error("Objective checkout is missing.");
-				const transfer =
-					method === "objective.handoff"
-						? {
-								from: required(p.from, "current owner token"),
-								checkpoint: required(p.checkpoint, "handoff summary"),
-							}
-						: undefined;
-				if (transfer && !p.runtime)
-					throw Error("Choose the destination runtime.");
-				return launch(this.db, row.id, workspace, p.runtime, transfer);
+				if (!p.runtime) throw Error("Choose the destination runtime.");
+				return this.runOwner(row.id, p.runtime, {
+					from: required(p.from, "current owner token"),
+					checkpoint: required(p.checkpoint, "handoff summary"),
+				});
 			}
 			case "result.get": {
 				const row = this.objective(p.id, "read");
@@ -1084,14 +2050,20 @@ export class Kiros {
 							JSON.stringify(this.riskPolicy()) === JSON.stringify(policy);
 						const outcome =
 							ready && unchanged
-								? mergeVerifiedPullRequest(
-										this.root,
-										preview,
-										current.branch ?? "",
-										policy,
-										number,
-										method,
-									)
+								? this.reviewBlocked(row.id, preview.number)
+									? {
+											status: "blocked",
+											reason:
+												"The latest result requires a passing independent review.",
+										}
+									: mergeVerifiedPullRequest(
+											this.root,
+											preview,
+											current.branch ?? "",
+											policy,
+											number,
+											method,
+										)
 								: {
 										status: "blocked",
 										reason: ready
@@ -1225,16 +2197,32 @@ export class Kiros {
 			case "decision.renew":
 				return this.db.transaction(() => renewDecision(this.db, p)).immediate();
 			case "inbox.resolve": {
+				this.requireOperator();
 				const item = this.db
-					.transaction(() =>
-						resolveEntry(
+					.transaction(() => {
+						const ref = required(p.ref, "reference");
+						const previous = this.db
+							.query<{ resolution: string | null }, [string]>(
+								"SELECT resolution FROM inbox WHERE ref=?",
+							)
+							.get(ref);
+						const resolved = resolveEntry(
 							this.db,
 							this.root,
-							required(p.ref, "reference"),
+							ref,
 							required(p.answer, "answer"),
 							p,
-						),
-					)
+						);
+						if (p.fileIds !== undefined && resolved.kind !== "decision")
+							throw Error("Only decision replies can include attachments.");
+						this.attachments.record(
+							"decision",
+							`${ref}:${resolved.revision}`,
+							p.fileIds,
+							!previous?.resolution,
+						);
+						return resolved;
+					})
 					.immediate();
 				if (item.kind !== "decision" || item.resolution === "policy")
 					return item;
@@ -1271,9 +2259,15 @@ export class Kiros {
 							);
 							if (exists) return this.view(row);
 						}
-						this.db
+						const note = this.db
 							.query("INSERT INTO notes(objective,kind,text) VALUES(?,?,?)")
 							.run(row.id, kind, text);
+						this.attachments.record(
+							"context",
+							String(note.lastInsertRowid),
+							p.fileIds,
+							true,
+						);
 						return this.view(row);
 					})
 					.immediate();

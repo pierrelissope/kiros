@@ -6,6 +6,7 @@ import basecoat from "../vendor/basecoat-1.4.5.min.js" with { type: "text" };
 import terminalCss from "../vendor/xterm-6.0.0/xterm.css" with { type: "text" };
 import xterm from "../vendor/xterm-6.0.0/xterm.mjs" with { type: "text" };
 import app from "../web/app.js" with { type: "text" };
+import attachments from "../web/attachments.js" with { type: "text" };
 import controlsCss from "../web/controls.css" with { type: "text" };
 import factoryCss from "../web/factory.css" with { type: "text" };
 import interLicense from "../web/Inter-LICENSE.txt" with { type: "text" };
@@ -15,18 +16,25 @@ import inbox from "../web/inbox.js" with { type: "text" };
 import html from "../web/index.html" with { type: "text" };
 import interFont from "../web/inter.woff2" with { type: "file" };
 import keyboard from "../web/keyboard.js" with { type: "text" };
+import messageEditor from "../web/message-editor.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
 import projectRules from "../web/project-rules.js" with { type: "text" };
+import proposalEditor from "../web/proposal.js" with { type: "text" };
+import readerCss from "../web/reader.css" with { type: "text" };
+import readerHtml from "../web/reader.html" with { type: "text" };
+import reader from "../web/reader.js" with { type: "text" };
 import sounds from "../web/sounds.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
 import workers from "../web/workers.js" with { type: "text" };
+import { attachmentLimit } from "./attachments";
 import type { Request as ApiRequest, Kiros } from "./core";
 import type { PrivatePractice } from "./private-practices";
 import { settings } from "./project";
 import { listGuides, readGuide, saveGuide } from "./project-memory";
 import type { Review } from "./review";
 import { runApi } from "./server";
+import { boundedBody, serveAttachment } from "./web-attachments";
 import { clarify } from "./web-question";
 import { renderWebReview, serveReview } from "./web-review";
 import { terminalSocket } from "./web-terminal";
@@ -47,7 +55,13 @@ const assets = new Map<string, [string, string | Blob]>([
 		],
 	],
 	["/basecoat.js", ["text/javascript", basecoat]],
+	["/read", ["text/html; charset=utf-8", String(readerHtml)]],
+	["/reader.css", ["text/css", readerCss]],
+	["/reader.js", ["text/javascript", reader]],
+	["/proposal.js", ["text/javascript", proposalEditor]],
 	["/app.js", ["text/javascript", app]],
+	["/attachments.js", ["text/javascript", attachments]],
+	["/message-editor.js", ["text/javascript", messageEditor]],
 	["/keyboard.js", ["text/javascript", keyboard]],
 	["/sounds.js", ["text/javascript", sounds]],
 	["/ui.js", ["text/javascript", ui]],
@@ -68,8 +82,13 @@ const assets = new Map<string, [string, string | Blob]>([
 
 const parameters = new Map<string, string[]>([
 	["web.overview", []],
-	["web.clarify", ["id", "ref", "revision", "question", "history", "owner"]],
+	[
+		"web.clarify",
+		["id", "ref", "revision", "question", "history", "owner", "fileIds"],
+	],
 	["web.projectRules", []],
+	["dispatch.configure", ["previous", "total", "review"]],
+	["review.configure", ["previous", "initiatives", "riskAtOrAbove"]],
 	["project.setRiskPolicy", ["previous", "policy"]],
 	["web.saveProjectInstructions", ["instructions", "previous"]],
 	["web.readProjectGuide", ["path"]],
@@ -81,19 +100,64 @@ const parameters = new Map<string, string[]>([
 	["web.workerScreen", ["id", "session"]],
 	["web.openWorker", ["id", "session"]],
 	["objective.get", ["id"]],
-	["objective.add", ["id", "intent", "deliverables", "waitsFor"]],
+	["objective.add", ["id", "intent", "deliverables", "waitsFor", "fileIds"]],
 	["objective.dependencies", ["id", "waitsFor", "previous"]],
 	["web.waitForInput", ["id", "text", "key"]],
 	["objective.run", ["id", "runtime"]],
-	["objective.context", ["id", "text"]],
+	["objective.context", ["id", "text", "fileIds"]],
 	["objective.complete", ["id", "review"]],
 	["objective.stop", ["id"]],
 	["objective.delete", ["id"]],
-	["objective.followUp", ["id", "review", "text"]],
+	["objective.followUp", ["id", "review", "text", "fileIds"]],
+	["initiative.list", []],
+	["initiative.get", ["id"]],
+	["initiative.events", ["id", "after"]],
+	[
+		"initiative.begin",
+		[
+			"id",
+			"revision",
+			"evidence",
+			"runtime",
+			"authorizeMembers",
+			"authorizeReviews",
+			"authorizeQa",
+			"qaCommands",
+		],
+	],
+	[
+		"initiative.propose",
+		["id", "request", "revision", "requestRevision", "graph"],
+	],
+	["initiative.qa", ["id", "revision"]],
+	[
+		"initiative.correct",
+		["id", "attempt", "member", "correction", "launch", "fileIds"],
+	],
+	["request.list", []],
+	[
+		"request.submit",
+		["id", "text", "attachments", "requirements", "decisions", "fileIds"],
+	],
+	["request.launch", ["id", "runtime", "authorizeWork"]],
+	["dispatch.status", []],
+	["review.list", ["id"]],
+	["review.status", ["id", "result"]],
+	["review.launch", ["id", "result", "runtime", "authorizeCorrection"]],
+	["review.correct", ["id", "result", "correction", "fileIds"]],
+	["review.respond", ["id", "result", "response"]],
+	["review.arbitrate", ["id", "result", "arbitration", "fileIds"]],
+	["review.resume", ["id"]],
+	["feedback.list", ["id"]],
+	[
+		"feedback.save",
+		["id", "result", "revision", "answered", "changes", "later", "fileIds"],
+	],
+	["feedback.submit", ["id", "result", "revision"]],
 	["result.get", ["id", "number"]],
 	[
 		"inbox.resolve",
-		["ref", "revision", "answer", "custom", "outcome", "commit"],
+		["ref", "revision", "answer", "custom", "outcome", "commit", "fileIds"],
 	],
 	["decision.renew", ["ref", "revision", "expiresAt"]],
 ]);
@@ -101,7 +165,7 @@ const parameters = new Map<string, string[]>([
 const headers = {
 	"Cache-Control": "no-store",
 	"Content-Security-Policy":
-		"default-src 'self'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+		"default-src 'self'; img-src 'self' blob:; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 	"Referrer-Policy": "no-referrer",
 	"X-Content-Type-Options": "nosniff",
 	"Cross-Origin-Resource-Policy": "same-origin",
@@ -125,17 +189,47 @@ export function webPort(args: string[]) {
 
 export function serveWeb(core: Kiros, port = 0) {
 	core.enablePullRequestRefresh();
+	const pending = core.call({ method: "dispatch.status" }) as {
+		tickets: { mode: string; state: string; blocked: string | null }[];
+	};
+	if (
+		pending.tickets.some(
+			(ticket) =>
+				ticket.mode === "manual" &&
+				["queued", "claimed"].includes(ticket.state) &&
+				!ticket.blocked,
+		)
+	)
+		void runApi(core.root, { method: "dispatch.reconcile" }).catch(
+			() => undefined,
+		);
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port,
 		development: false,
 		websocket: terminalSocket,
-		maxRequestBodySize: 1024 * 1024,
+		maxRequestBodySize: attachmentLimit,
 		async fetch(request, server) {
 			if (request.headers.get("host") !== server.url.host)
 				return errorResponse("Unknown host.", 403);
 			const url = new URL(request.url);
 			const path = url.pathname;
+			if (path === "/attachment") {
+				try {
+					return await serveAttachment(
+						request,
+						url,
+						server.url.origin,
+						core.attachments,
+						headers,
+					);
+				} catch (error) {
+					return errorResponse(
+						error instanceof Error ? error.message : String(error),
+						400,
+					);
+				}
+			}
 			if (path === "/terminal") {
 				if (
 					request.headers.get("origin") !== server.url.origin ||
@@ -194,7 +288,9 @@ export function serveWeb(core: Kiros, port = 0) {
 				return errorResponse("Send application/json.", 415);
 
 			try {
-				const { method, params = {} } = (await request.json()) as ApiRequest;
+				const { method, params = {} } = JSON.parse(
+					(await boundedBody(request, 1024 * 1024)).toString("utf8"),
+				) as ApiRequest;
 				const allowed = parameters.get(method);
 				if (
 					!allowed ||
@@ -240,6 +336,9 @@ export function serveWeb(core: Kiros, port = 0) {
 							{ headers },
 						);
 					case "web.projectRules": {
+						const { total, review } = core.call({
+							method: "dispatch.status",
+						}) as { total: number; review: number };
 						const { practices, storage } = settings(core.root);
 						const privatePractices = core.call({
 							method: "project.privatePractice.list",
@@ -251,6 +350,8 @@ export function serveWeb(core: Kiros, port = 0) {
 								guides: listGuides(core.root),
 								privateGuidance: privatePractices.map(({ text }) => text),
 								privatePractices,
+								capacity: { total, review },
+								independentReview: core.call({ method: "review.policy" }),
 								riskPolicy: core.call({ method: "project.riskPolicy" }),
 							},
 							{ headers },
@@ -297,6 +398,13 @@ export function serveWeb(core: Kiros, port = 0) {
 					method === "objective.stop" ||
 					method === "objective.delete" ||
 					method === "objective.followUp" ||
+					method === "feedback.submit" ||
+					method === "request.launch" ||
+					method === "initiative.begin" ||
+					method === "initiative.qa" ||
+					method === "initiative.correct" ||
+					method === "review.launch" ||
+					method === "review.resume" ||
 					method === "inbox.resolve"
 				) {
 					server.timeout(request, 0);

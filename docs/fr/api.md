@@ -16,7 +16,7 @@ echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliver
 | `project.privatePractice.add` | text | Ajoute une règle privée ou renvoie la règle qui a déjà le même texte |
 | `project.privatePractice.update` | id, revision, text | Remplace le texte et renvoie la règle modifiée |
 | `project.privatePractice.delete` | id, revision | Supprime une règle privée et renvoie `{deleted: true}` |
-| `objective.add` | intent, [deliverables], [id], [source], [waitsFor] | Ajoute la demande à la file. Réutilise le même ID pour réessayer la même demande. |
+| `objective.add` | intent, [deliverables], [id], [source], [waitsFor], [fileIds] | Ajoute la demande à la file. Réutilise le même ID pour réessayer la même demande. |
 | `objective.list` | [includeSteps] | File dans l’ordre d’ajout |
 | `objective.get` | id | Objectif, notes, versions des résultats et `memory` (chemin de l’index dans le checkout, ou null si absent du commit de départ ou de la copie locale initiale) |
 | `objective.start` | id | Copie de travail et pratiques retenues |
@@ -134,6 +134,29 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 
 | Méthode | Paramètres (optionnels entre crochets) |
 | --- | --- |
+| `request.submit` | id, text, [attachments], [requirements], [decisions], [fileIds] |
+| `request.list` | — |
+| `request.launch` | id, [runtime], [authorizeWork] |
+| `initiative.propose` | id, request, [requestRevision], revision, graph |
+| `initiative.begin` | id, revision, [evidence], [runtime], [authorizeMembers], [authorizeReviews], [authorizeQa], [qaCommands] |
+| `initiative.list` | — |
+| `initiative.get` | id |
+| `initiative.events` | id, [after] |
+| `initiative.qa` | id, revision |
+| `initiative.correct` | id, member, attempt, correction, [launch], [fileIds] |
+| `dispatch.status` | — |
+| `dispatch.configure` | total, review, previous |
+| `review.configure` | initiatives, riskAtOrAbove, previous |
+| `review.launch` | id, result, [runtime], [authorizeCorrection] |
+| `review.status` | id, result |
+| `review.list` | id |
+| `review.respond` | id, result, response |
+| `review.arbitrate` | id, result, arbitration, [fileIds] |
+| `review.correct` | id, result, correction, [fileIds] |
+| `review.resume` | id |
+| `feedback.list` | id |
+| `feedback.save` | id, result, revision, answered, changes, later, [fileIds] |
+| `feedback.submit` | id, result, revision |
 | `web.overview` | Aucun |
 | `web.projectRules` | None |
 | `project.setRiskPolicy` | `previous`, `policy` |
@@ -144,18 +167,18 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `web.workerScreen` | `id`, `session` |
 | `web.openWorker` | `id`, `session` |
 | `objective.get` | `id` |
-| `objective.add` | `intent`, [`id`], [`deliverables`], [`waitsFor`] |
+| `objective.add` | `intent`, [`id`], [`deliverables`], [`waitsFor`], [fileIds] |
 | `objective.dependencies` | `id`, `waitsFor`, [`previous`] |
 | `web.waitForInput` | `id`, `key`, `text` |
 | `web.clarify` | `id`, `owner`, `question`, `history`, [`ref`, `revision`] |
 | `objective.run` | `id`, [`runtime`] |
 | `objective.stop` | `id` |
 | `objective.delete` | `id` |
-| `objective.context` | `id`, `text` |
+| `objective.context` | `id`, `text`, [fileIds] |
 | `objective.complete` | `id`, `review` |
-| `objective.followUp` | `id`, `review`, `text` |
+| `objective.followUp` | `id`, `review`, `text`, [fileIds] |
 | `result.get` | `id`, [`number`] |
-| `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`] |
+| `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`], [fileIds] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides.
@@ -176,14 +199,14 @@ Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le cor
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Lance ou retrouve le terminal principal. Runtime vaut codex ou claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Passe le token du propriétaire actuel dans from. Enregistre la synthèse et change de session. |
-| `objective.followUp` | id, review, text | Rouvre la dernière version, transmet la demande au routeur et renvoie le statut d’envoi. |
+| `objective.followUp` | id, review, text, [fileIds] | Rouvre la dernière version, transmet la demande au routeur et renvoie le statut d’envoi. |
 | `objective.plan` | id, [followUpOf], [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Envoie le titre court avec les premières étapes. Omettre le titre lors des révisions conserve sa valeur. |
 | `step.start` | id, step | Démarre une étape disponible. Plusieurs étapes indépendantes peuvent avancer ensemble. |
 | `step.done` | id, step, evidence | Termine une étape en cours avec sa preuve. |
 | `objective.dependencies` | id, waitsFor, [previous] | Remplace les prérequis avant le démarrage. |
 | `objective.gate` | id, [step] | Renvoie open, reasons, waitsFor et proofs. |
 | `objective.signal` | id, name, evidence | Enregistre un jalon nommé et sa preuve. |
-| `objective.context` | id, text, [notify], [priority], [key] | Ajoute du contexte pour les workers. |
+| `objective.context` | id, text, [notify], [priority], [key], [fileIds] | Ajoute du contexte pour les workers. |
 | `worker.attach` | id, name, provider, address | Relie un terminal, une URL ou une référence personnalisée. |
 | `worker.detach` | id, name | Retire le lien vers le worker. |
 | `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks], [owner], [options], [expiresAt], [cause], [practice] | Ouvre une décision ou enregistre une recommandation de routine autorisée. Une question non critique exige la trace des recherches. |
@@ -191,7 +214,7 @@ Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le cor
 | `inbox.list` | [scope] | Liste les éléments ouverts et les dépôts inaccessibles. all agrège les dépôts locaux. |
 | `decision.renew` | ref, revision, [expiresAt] | Rouvre une question refusée ou expirée sur décision humaine. |
 | `improvement.metrics` | — | Propositions, objectifs concernés et taux avant/après adoption par cause et playbook. |
-| `inbox.resolve` | ref, answer, [custom], [outcome], [revision], [commit] | Enregistre la réponse. Pour une décision humaine, `notification.state` indique `sent`, `no_owner`, `unavailable` (réessaie la même réponse) ou `unconfirmed` (vérifie le terminal). |
+| `inbox.resolve` | ref, answer, [custom], [outcome], [revision], [commit], [fileIds] | Enregistre la réponse. Pour une décision humaine, `notification.state` indique `sent`, `no_owner`, `unavailable` (réessaie la même réponse) ou `unconfirmed` (vérifie le terminal). |
 
 Pour répondre à une décision avec tes propres mots, envoie `inbox.resolve` avec `custom: true`, le texte dans `answer` et la révision courante. Sans ce paramètre, une décision avec des options attend l’une des réponses proposées. Pour maintenir le blocage, envoie `outcome: "rejected"` avec le motif dans `answer`. `objective.context` ajoute une note et laisse la décision ouverte.
 
@@ -202,3 +225,54 @@ Chaque étape a un identifiant stable, un titre et des prérequis facultatifs, p
 Une question identique réutilise sa référence. Utilise une clé stable si tu dois distinguer deux demandes. `options` est une liste de réponses, `owner` identifie le décideur dans ce client local de confiance et `expiresAt` est une date ISO avec fuseau horaire. Pour refuser, envoie `outcome:"rejected"` et le motif dans `answer`. Une question refusée ou expirée continue à bloquer le travail. Après renouvellement, la prochaine réponse doit inclure la nouvelle révision.
 
 `objective.list` et `objective.get` renvoient le libellé dans `title` et la demande complète dans `intent`. Sans titre publié, le libellé reprend la première ligne de la demande.
+
+## Orchestration
+
+`fileIds` accepte les identifiants de fichiers déjà téléversés dans Web pour ce projet. `request.submit` conserve aussi `attachments`, sa liste historique de références textuelles, ainsi que `requirements` et `decisions`. La réponse de qualification peut fournir les listes `route.requirements` et `route.decisions` extraites du texte original. Les repères `[attachment:<id>]` conservent la position des fichiers dans le texte. Les manifestes locaux signalent les fichiers indisponibles.
+
+| Méthode | Paramètres | Résultat |
+| --- | --- | --- |
+| `request.submit` | id, text, [attachments], [requirements], [decisions], [fileIds] | Conserve le texte et les listes de références, exigences et décisions déjà prises. |
+| `request.list` | — | Liste les demandes et sessions de triage. |
+| `request.get` | id | Lit la demande et la révision de son orientation. |
+| `request.launch` | id, [runtime], [authorizeWork] | Lance le triage. Peut autoriser un responsable pour une demande simple. |
+| `request.completeTriage` | id, revision, route, [graph] | Terminal affecté uniquement. Enregistre le diagnostic et ses preuves, admet un objectif ou propose un graphe. |
+| `request.route` | id, revision, route | Enregistre le diagnostic sans lancer le travail. |
+| `request.admit` | id, revision | Met en file l’objectif unique si la demande peut être exécutée. |
+| `initiative.propose` | id, request, [requestRevision], revision, graph | Enregistre une proposition. À la création, indique la révision de la demande et zéro pour le graphe. |
+| `initiative.approve` | id, revision, evidence | Approuve le graphe exact et met les affectations concernées en file. |
+| `initiative.begin` | id, revision, [evidence], [runtime], [authorizeMembers], [authorizeReviews], [authorizeQa], [qaCommands] | Approuve avec justification ou reprend la coordination. Les rôles ont des autorisations distinctes. La QA exige la liste exacte des commandes. |
+| `initiative.list` | — | Liste les chantiers et révisions. |
+| `initiative.get` | id | Lit les membres, le coordinateur, les autorisations, le plan de QA et les essais. |
+| `initiative.events` | id, [after] | Renvoie jusqu’à 100 événements après le curseur numérique. |
+| `initiative.advance` | id, revision, [cursor] | Coordinateur affecté uniquement. Réévalue le travail admissible et conserve la progression. |
+| `initiative.qaAuthorize` | id, revision, commands | Autorise les contrôles exacts de qaPlan.commands sur la cible. |
+| `initiative.qa` | id, revision | Vérifie le commit intégré sur la cible avec les contrôles approuvés. |
+| `initiative.qaStatus` | id | Lit les essais et l’état de clôture actuel. |
+| `initiative.correct` | id, member, attempt, correction, [launch], [fileIds] | Demande une correction ciblée après un échec. |
+| `dispatch.status` | — | Lit la capacité, la file et les motifs d’attente. |
+| `dispatch.configure` | total, review, previous | Modifie la capacité et la réserve de revue si les anciennes valeurs correspondent. |
+| `dispatch.enqueue` | id, [runtime], [mode] | Met en file en mode manual ou unattended. Le lancement sans supervision exige une protection confirmée contre les dépassements. |
+| `dispatch.run` | [id] | Lance un ticket manuel admissible. |
+| `dispatch.reconcile` | — | Reprend les lancements autorisés dans la limite des places disponibles. |
+| `review.policy` | — | Lit la politique de revue indépendante. |
+| `review.configure` | initiatives, riskAtOrAbove, previous | Règle la revue des chantiers et le seuil de risque des PR de 1 à 5 ou null. |
+| `review.assign` | id, result, reviewer, [previous], [evidence] | Affecte un terminal Herdr indépendant existant. |
+| `review.launch` | id, result, [runtime], [authorizeCorrection] | Lance un reviewer dédié au résultat enregistré. |
+| `review.checkout` | id, result | Ouvre le commit à relire depuis le terminal affecté. |
+| `review.status` | id, result | Consulte la revue requise et la session en cours. |
+| `review.submit` | id, result, digest, verdict, evidence, [findings] | Soumet pass ou changes depuis le terminal affecté. Chaque remarque contient severity, text et evidence. |
+| `review.list` | id | Lit les tours de revue, remarques et réponses. |
+| `review.respond` | id, result, response | Enregistre la réponse du responsable. |
+| `review.arbitrate` | id, result, arbitration, [fileIds] | Enregistre la décision humaine sur une contestation. |
+| `review.correct` | id, result, correction, [fileIds] | Enregistre le périmètre de la correction. |
+| `review.resume` | id | Transmet la correction en attente. |
+| `feedback.get` | id, result | Lit les retours privés sur une révision. |
+| `feedback.list` | id | Lit l’historique des retours privés. |
+| `feedback.save` | id, result, revision, answered, changes, later, [fileIds] | Enregistre un brouillon modifiable. |
+| `feedback.submit` | id, result, revision | Envoie une seule fois le brouillon. Seules les modifications demandées partent au responsable. |
+
+Chaque route contient `kind`, `rationale` et la liste `evidence`. Utilise `available` avec `demonstration`, `existing` avec `objective`, `reproduced` avec `scenario` et `regressionCheck`, ou `unreproduced` avec `report`. Utilise `decision` avec `question` et `options`, `prototype` avec `question`, `objective` avec `acceptance`, ou `initiative` avec `proposal`.
+
+Un graphe contient `title`, `coordinator`, `target` et `members`. Chaque membre contient `key`, `intent`, `acceptance` et éventuellement `waitsFor`. Les dépendances désignent les membres par leur clé. Choisis `done` pour attendre une acceptation explicite. Choisis `integrated` pour attendre le commit vérifié dans l’historique de départ.
+Chaque membre peut inclure un contrôle cible `check`. Décris les scénarios combinés dans `scenarios` avec `criterion`, `expected`, `command` et éventuellement `member`. Couvre chaque exigence explicite. Vérifie les commandes du projet et des scénarios dans `qaPlan` avant autorisation. Un nouveau graphe ou une modification des commandes demande une nouvelle autorisation. Consulte le [guide d’orchestration](orchestration.md).

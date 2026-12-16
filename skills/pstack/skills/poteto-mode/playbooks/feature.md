@@ -1,5 +1,7 @@
 ### Feature
 
+For an admitted Kiros objective, read its acceptance criteria and dependencies before tracing. Keep coherent steps with one owner. Record evidence for each criterion and identify any remaining integration check. An independent verdict must come from the assigned reviewer.
+
 **You own the design. Plan, review, verify.** Delegate implementation. Stay in the lead.
 
 1. Trace the affected subsystem.

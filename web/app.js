@@ -1,5 +1,11 @@
+import {
+	attachedFiles,
+	attachedMessage,
+	attachmentPicker,
+} from "./attachments.js";
 import { inboxAction, inboxView, needsAttention } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
+import { messageTitle } from "./message-editor.js";
 import {
 	bindObjectiveIntent,
 	conditions,
@@ -7,6 +13,7 @@ import {
 	objectiveView,
 } from "./objective.js";
 import { projectRulesAction, projectRulesView } from "./project-rules.js";
+import { bindProposal, proposalEditor, readProposal } from "./proposal.js";
 import {
 	loadSoundPreference,
 	observeEscalations,
@@ -43,11 +50,17 @@ const groups = {
 	done: "Done",
 	stopped: "Stopped",
 };
-const pages = { inbox: "Inbox", settings: "Settings" };
+const pages = {
+	inbox: "Inbox",
+	settings: "Settings",
+	initiatives: "Initiatives",
+};
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
 let objective = null;
 let projectRules = null;
+let orchestration = null;
+let submittedRequest = null;
 let review = null;
 let workerList = { sessions: [], available: true };
 let reviewNumber = null;
@@ -155,6 +168,8 @@ async function api(method, params = {}) {
 }
 function route() {
 	const hash = location.hash.slice(1);
+	if (hash.startsWith("initiative/"))
+		return { screen: "initiatives", id: decodeURIComponent(hash.slice(11)) };
 	if (hash.startsWith("objective/"))
 		return { screen: "objective", id: hash.slice(10) };
 	return {
@@ -228,6 +243,7 @@ function updateNav() {
 	const html = `<div class="label">Workspace</div>
    ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
    ${navLink("inbox", pages.inbox, icon("tray"), overview.items.filter(needsAttention).length)}
+   ${navLink("initiatives", pages.initiatives, icon("stack"))}
    ${navLink("settings", pages.settings, icon("sliders"))}
    <div class="label">Work queue</div>
    ${sections.map(([key, label]) => navLink(key, label, statusIcon(key), counts[key])).join("")}
@@ -313,7 +329,7 @@ function updateRows() {
 	});
 	const html =
 		sections.join("") ||
-		`<p class="empty">${overview.objectives.length ? "No objectives match this view." : "The queue is empty. Create an objective to get started."}</p>`;
+		`<p class="empty">${overview.objectives.length ? "No objectives match this view." : "The queue is empty. Choose New request to get started."}</p>`;
 	if (html !== lastRows || !$("#rows").childElementCount) {
 		$("#rows").innerHTML = html;
 		lastRows = html;
@@ -327,6 +343,240 @@ function focusSelector(element) {
 		.map((name) => `[${name}="${CSS.escape(element.getAttribute(name))}"]`)
 		.join("");
 	return `#${CSS.escape(scope.id)} ${element.localName}${attributes}`;
+}
+function triageOutcome(request, initiative) {
+	const { route, triage, objective } = request;
+	if (!route)
+		return triage?.terminal
+			? "<p>The worker is investigating this request.</p>"
+			: "<p>Choose a runtime and start triage.</p>";
+	const detail = (label, value) => `<p><b>${label}</b> ${esc(value)}</p>`;
+	switch (route.kind) {
+		case "available":
+			return (
+				detail("How to use it", route.demonstration) +
+				"<p>No implementation is needed.</p>"
+			);
+		case "existing":
+			return `<p><a href="${href(route.objective)}">Read related work and its latest result</a></p>`;
+		case "reproduced":
+			return (
+				detail("Observed failure", route.scenario) +
+				detail("Regression check", route.regressionCheck) +
+				(objective
+					? `<p><a href="${href(objective)}">Open the queued fix</a></p>`
+					: "")
+			);
+		case "unreproduced":
+			return (
+				detail("Reproduction report", route.report) +
+				"<p>Keep this report open for new evidence.</p>"
+			);
+		case "decision":
+			return (
+				detail("Question", route.question) +
+				`<ul>${route.options.map((value) => `<li>${esc(value)}</li>`).join("")}</ul><p><a href="#inbox">Open inbox to answer</a>. Other requests can continue.</p>`
+			);
+		case "prototype":
+			return (
+				detail("Experiment", route.question) +
+				"<p>The intake worker can run a reversible experiment and update this route with the result.</p>"
+			);
+		case "objective":
+			return (
+				detail("Acceptance criteria", route.acceptance) +
+				(objective
+					? `<p><a href="${href(objective)}">Open the queued objective</a></p>`
+					: "")
+			);
+		case "initiative":
+			return (
+				detail("Proposal", route.proposal) +
+				(initiative
+					? `<p><a href="#initiative/${encodeURIComponent(initiative.id)}">Inspect the exact graph revision</a></p>`
+					: "")
+			);
+		default:
+			return "";
+	}
+}
+
+function initiativeWork(current, revision) {
+	const { members, coordinator } = current;
+	const names = new Map(members.map(({ id, key }) => [id, key]));
+	const completed = members.filter(({ status }) => status === "done").length;
+	const work = members
+		.map((member) => {
+			const { id, key, gate, phase, results, owner, title } = member;
+			const blocked = coordinator?.outcomes.find(
+				(item) => item.objective === id,
+			)?.outcome?.blocked;
+			const reasons = gate.reasons.length
+				? gate.reasons
+				: blocked
+					? [blocked]
+					: [];
+			const describe = (message) =>
+				String(message).replace(
+					/initiative-[a-f0-9]{64}/g,
+					(match) => names.get(match) ?? match,
+				);
+			const latest = results.at(-1);
+			return `<li>
+			<div class="assignment-title">
+				<span class="assignment-key">${esc(key)}</span>
+				<a href="${href(id)}">${esc(title)}</a>
+				<span class="assignment-phase">${esc(phase)}</span>
+			</div>
+			${owner || latest ? `<small>${esc([owner && [owner.runtime, owner.address ?? "launch pending"].join(" · "), latest && `Review ${latest.number}`].filter(Boolean).join(" · "))}</small>` : ""}
+			${gate.waitsFor.length ? `<div class="assignment-dependencies">Requires ${gate.waitsFor.map((edge) => `<a href="${href(edge.id)}">${esc(names.get(edge.id) ?? edge.id)} · ${esc(conditions[edge.when] ?? edge.when)}</a>`).join(" + ")}</div>` : ""}
+			${reasons.length ? `<ul class="assignment-blockers">${reasons.map((reason) => `<li>${esc(describe(reason))}</li>`).join("")}</ul>` : ""}
+		</li>`;
+		})
+		.join("");
+	return `<h2>Work in revision ${revision}</h2>
+	<p>${completed} of ${members.length} objectives accepted</p>
+	<ul class="initiative-members">${work}</ul>`;
+}
+
+function initiativeView(data) {
+	if (!data) return '<p class="empty" role="status">Loading initiatives…</p>';
+	const { initiatives, requests, current, dispatch } = data;
+	const link = (id) => `#initiative/${encodeURIComponent(id)}`;
+	if (current) {
+		const [proposal] = current.revisions;
+		const active = current.revisions.find((revision) => revision.approval);
+		return `<section class="initiative-page">
+			<p><a href="#initiatives">All initiatives</a></p>
+			<h1>${esc(proposal.graph.title)}</h1>
+			<p>Coordinator ${esc(proposal.graph.coordinator)} · Target <code>${esc(proposal.graph.target)}</code></p>
+			<p>${proposal.approval ? `Approved revision ${proposal.revision}` : `Revision ${proposal.revision} awaits approval`}</p>
+			${current.coordinator ? `<p><a href="${href(current.coordinator.objective)}">Open coordinator session</a> · ${esc(current.coordinator.terminal ?? "queued")} · Event ${current.coordinator.cursor}</p>` : ""}
+			${active ? initiativeWork(current, active.revision) : ""}
+			<form class="initiative-form" data-initiative-action="initiative.begin" data-qa-commands="${esc(JSON.stringify(current.qaPlan.commands))}" data-id="${esc(current.id)}" data-revision="${proposal.revision}">
+				${proposal.approval ? "" : `<label>Approval evidence <input name="evidence" required placeholder="What are you approving?"></label>`}
+				<label>Coordinator runtime <select name="runtime">
+					<option value="codex" ${current.coordinator?.runtime !== "claude" ? "selected" : ""}>Codex</option>
+					<option value="claude" ${current.coordinator?.runtime === "claude" ? "selected" : ""}>Claude</option>
+				</select></label>
+				<label><input name="authorizeMembers" type="checkbox" ${current.grant?.members ? "checked" : ""}> Authorize owners and corrections for this revision</label>
+				<label><input name="authorizeReviews" type="checkbox" ${current.grant?.reviews ? "checked" : ""}> Authorize independent reviewer launches for this revision</label>
+				<fieldset class="proposal-member">
+					<legend>Target QA authorization</legend>
+					${current.qaPlan.projectChecks.length ? `<p>Configured project checks</p><ul>${current.qaPlan.projectChecks.map((command) => `<li><code>${esc(command)}</code></li>`).join("")}</ul>` : ""}
+					${current.qaPlan.scenarios.map((scenario) => `<p>${esc(scenario.criterion)}<br>Expected ${esc(scenario.expected)}<br><code>${esc(scenario.command)}</code></p>`).join("")}
+					${current.qaPlan.missing.length ? `<ul>${current.qaPlan.missing.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}
+					<label><input name="authorizeQa" type="checkbox" ${current.qaPlan.authorized ? "checked" : ""} ${current.qaPlan.missing.length ? "disabled" : ""}> Authorize these exact target QA commands for revision ${proposal.revision}</label>
+				</fieldset>
+				<div><button class="btn primary" type="submit">${proposal.approval ? "Start or resume coordinator" : `Approve revision ${proposal.revision} and start coordinator`}</button></div>
+			</form>
+			<details id="initiative-edit">
+				<summary>Revise proposal</summary>
+				<form class="initiative-form" data-initiative-action="initiative.propose" data-id="${esc(current.id)}" data-revision="${proposal.revision}" data-request="${esc(current.request)}">
+					${proposalEditor(proposal.graph)}
+					<div><button class="btn" type="submit">Save new proposal revision</button></div>
+				</form>
+			</details>
+			${
+				proposal.approval
+					? `<form class="initiative-form" data-initiative-action="initiative.qa" data-id="${esc(current.id)}" data-revision="${proposal.revision}">
+				<div><button class="btn" type="submit" ${current.qaPlan.authorized ? "" : "disabled"}>Verify target commit</button></div>
+			</form>`
+					: ""
+			}
+
+			${
+				current.qa?.history.length
+					? `<h2>Target QA</h2>
+				<p>${current.qa.closed ? "Verified on target" : "Initiative remains open"}</p>
+				${current.qa.reason ? `<p>${esc(current.qa.reason)}</p>` : ""}
+				<ul>${current.qa.history
+					.map(
+						(
+							run,
+						) => `<li>${esc(run.target)} · <code>${esc(run.commitHash.slice(0, 9))}</code> · ${run.passed ? "Passed" : "Unsuccessful"}
+					<ul>${run.acceptance.map((entry) => `<li>${esc(entry.criterion)} · ${entry.passed ? "Passed" : "Failed"}<p>${esc(entry.observed)}</p></li>`).join("")}</ul>
+				</li>`,
+					)
+					.join("")}</ul>
+				${
+					!current.qa.history[0].passed &&
+					current.qa.history[0].checks.some((check) => !check.passed)
+						? `<form class="initiative-form" data-initiative-action="initiative.correct" data-id="${esc(current.id)}" data-revision="${proposal.revision}" data-attempt="${current.qa.history[0].number}">
+					<label>Affected member <select name="member">${current.members.map((member) => `<option value="${esc(member.key)}">${esc(member.title)}</option>`).join("")}</select></label>
+					<label>Target QA correction <textarea rows="3" name="correction" required></textarea></label>
+					<div><button class="btn" type="submit">Request and start target correction</button></div>
+				</form>`
+						: ""
+				}`
+					: ""
+			}
+			<h2>Graph revisions</h2>
+			${current.revisions
+				.map(
+					({
+						revision,
+						graph,
+						approval,
+					}) => `<details id="initiative-revision-${revision}" ${revision === proposal.revision ? "open" : ""}>
+				<summary>Revision ${revision} · ${approval ? "Approved" : "Proposed"}</summary>
+				${approval ? `<p>${esc(approval)}</p>` : ""}
+				<ul>${graph.members
+					.map(
+						(
+							member,
+						) => `<li><b>${esc(member.key)}</b> · ${esc(member.intent)}<p>Acceptance criteria · ${esc(member.acceptance)}</p>
+					${member.waitsFor.length ? `<ul>${member.waitsFor.map((edge) => `<li>${esc(edge.id)} · ${esc(edge.when)}</li>`).join("")}</ul>` : ""}
+				</li>`,
+					)
+					.join("")}</ul></details>`,
+				)
+				.join("")}</section>`;
+	}
+	return `<section class="initiative-page">
+		<h1>Initiatives</h1>
+		${
+			initiatives.length
+				? `<ul>${initiatives
+						.map(
+							(
+								item,
+							) => `<li><a href="${link(item.id)}">${esc(item.revisions[0].graph.title)}</a>
+			· ${item.revisions[0].approval ? "Approved" : "Awaiting approval"}</li>`,
+						)
+						.join("")}</ul>`
+				: "<p>No initiatives yet.</p>"
+		}
+		<h2>Requests</h2>
+		${
+			requests.length
+				? `<ul>${requests
+						.map(
+							(request) => `<li>
+			<details id="request-${esc(request.id)}"><summary>${esc(messageTitle(request.text))}</summary>
+				<p class="message-text">${attachedMessage(request.text, request.files)}</p>
+				${attachedFiles(request.files)}
+				<p>${esc(request.route?.kind ?? (request.triage?.terminal ? "Triage in progress" : "Awaiting triage"))}</p>
+				${request.triage ? `<a href="${href(request.triage.objective)}">Open triage session</a>` : ""}
+				${dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective)?.blocked ? `<p>${esc(dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective).blocked)}</p>` : ""}
+				${
+					!request.route && !request.triage?.terminal
+						? `<form class="initiative-form" data-launch-triage="${esc(request.id)}">
+					<label>Triage runtime <select name="runtime"><option value="codex" ${request.triage?.runtime !== "claude" ? "selected" : ""}>Codex</option><option value="claude" ${request.triage?.runtime === "claude" ? "selected" : ""}>Claude</option></select></label>
+					<label><input name="authorizeWork" type="checkbox" ${request.triage?.authorizeWork ? "checked" : ""}> Also authorize one owner for a simple request</label>
+					<button class="btn" type="submit">Start triage</button></form>`
+						: ""
+				}
+				${request.route ? `<p>${esc(request.route.rationale)}</p><ul>${request.route.evidence.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}
+				${triageOutcome(
+					request,
+					initiatives.find((item) => item.request === request.id),
+				)}
+			</details></li>`,
+						)
+						.join("")}</ul>`
+				: "<p>No requests yet. Choose New request to get started.</p>"
+		}</section>`;
 }
 function render() {
 	const { screen, id } = route();
@@ -368,6 +618,8 @@ function render() {
 						review,
 					})
 				: `<p class="empty" role="status">${icon("circle-notch", "spin inline-spinner")}Loading objective…</p>`;
+	} else if (screen === "initiatives") {
+		html = initiativeView(orchestration);
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
 	} else if (screen === "settings") {
@@ -397,13 +649,56 @@ function render() {
 					? Array.from(view.querySelectorAll("details[open]"), (el) => el.id)
 					: [],
 			);
+			const draft = view.querySelector("#initiative-edit[open] form");
+			const correction = view.querySelector(
+				'[data-initiative-action="initiative.correct"]',
+			);
 			view.innerHTML = html;
+			const nextCorrection = view.querySelector(
+				'[data-initiative-action="initiative.correct"]',
+			);
+			if (
+				nextCorrection &&
+				correction &&
+				["id", "revision", "attempt"].every(
+					(key) => nextCorrection.dataset[key] === correction.dataset[key],
+				)
+			) {
+				nextCorrection.replaceWith(correction);
+			} else {
+				correctionAttachments.get(correction)?.dispose();
+				if (nextCorrection) {
+					const host = document.createElement("div");
+					nextCorrection.querySelector("button").before(host);
+					correctionAttachments.set(
+						nextCorrection,
+						attachmentPicker(host, nextCorrection),
+					);
+				}
+			}
+			const editor = view.querySelector("#initiative-edit form");
+			if (
+				editor &&
+				draft &&
+				editor.dataset.id === draft.dataset.id &&
+				editor.dataset.revision === draft.dataset.revision
+			) {
+				editor.replaceWith(draft);
+			} else bindProposal(editor);
 			for (const details of view.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
 			bindObjectiveIntent(view);
 			for (const [selector, top] of viewScroll)
 				if (top) $(selector)?.scrollTo({ top });
 			lastContent = html;
+		}
+	}
+	if (screen === "initiatives" && submittedRequest) {
+		const details = document.getElementById(`request-${submittedRequest}`);
+		if (details) {
+			submittedRequest = null;
+			details.open = true;
+			details.scrollIntoView({ block: "nearest" });
 		}
 	}
 	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
@@ -443,14 +738,28 @@ async function refresh(soundsOnly = false) {
 			await overviewRead;
 			return;
 		}
-		const [factory, detail, sessions, rules] = await Promise.all([
-			overviewRead,
-			screen === "objective" ? api("objective.get", { id }) : null,
-			screen === "objective" ? api("web.workers", { id }) : null,
-			screen === "settings"
-				? api("web.projectRules").catch((error) => ({ error: error.message }))
-				: null,
-		]);
+		const [factory, detail, sessions, rules, initiativeData] =
+			await Promise.all([
+				overviewRead,
+				screen === "objective" ? api("objective.get", { id }) : null,
+				screen === "objective" ? api("web.workers", { id }) : null,
+				screen === "settings"
+					? api("web.projectRules").catch((error) => ({ error: error.message }))
+					: null,
+				screen === "initiatives"
+					? Promise.all([
+							api("initiative.list"),
+							api("request.list"),
+							id ? api("initiative.get", { id }) : null,
+							api("dispatch.status"),
+						]).then(([initiatives, requests, current, dispatch]) => ({
+							initiatives,
+							requests,
+							current,
+							dispatch,
+						}))
+					: null,
+			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
 		const number = reviewNumber ?? latest;
@@ -470,6 +779,7 @@ async function refresh(soundsOnly = false) {
 		if (version !== requestVersion) return;
 		overview = factory;
 		projectRules = rules;
+		orchestration = initiativeData;
 		if (detail && objective?.id !== id) rememberObjective(id);
 		objective = detail;
 		workerList = sessions;
@@ -552,11 +862,21 @@ if (needsTextareaSizing) {
 	});
 	window.addEventListener("resize", fitOpenTextareas);
 }
+let dialogAttachments;
+const correctionAttachments = new WeakMap();
 function form(config, callback) {
+	dialogAttachments?.dispose();
+	dialogAttachments = null;
 	submitForm = callback;
 	const confirmation = !config.fields.length;
 	$("#fields").innerHTML = config.fields.map(fieldControl).join("");
 	$("#fields").hidden = confirmation;
+	if (config.attach)
+		dialogAttachments = attachmentPicker(
+			$("#fields"),
+			$("#form"),
+			config.attachmentEntries,
+		);
 	$("#ok").textContent = config.submit || "Save";
 	openDialog(
 		config.title,
@@ -565,7 +885,7 @@ function form(config, callback) {
 	);
 	fitOpenTextareas();
 	const first = $("#fields").querySelector(
-		'textarea,button,input:not([type="hidden"])',
+		'[contenteditable],textarea:not([hidden]),button,input:not([type="hidden"]):not([hidden])',
 	);
 	(first || $("#cancel")).focus();
 }
@@ -595,38 +915,123 @@ function prerequisiteFields(id, optional) {
 		},
 	];
 }
-function newObjective() {
-	const id = crypto.randomUUID();
-	form(
-		{
-			title: "New objective",
-			fields: [
-				{
-					name: "intent",
-					label: "Desired outcome",
-					type: "textarea",
-					required: true,
-				},
-				...prerequisiteFields(id, true),
-			],
-			submit: "Add to queue",
-		},
-		async ({ intent, parent, condition }) => {
-			const row = await api("objective.add", {
-				id,
-				intent,
-				waitsFor: parent ? [{ id: parent, when: condition }] : [],
-			});
-			location.hash = href(row.id);
-			return "Objective queued.";
-		},
+async function launchRequest(id, { runtime, authorizeWork }) {
+	const { launch, triage } = await api("request.launch", {
+		id,
+		runtime,
+		authorizeWork,
+	});
+	return (
+		launch?.blocked ??
+		(launch?.owner || triage?.terminal
+			? "Triage started."
+			: "Request saved. Triage is queued.")
 	);
+}
+
+function newRequest() {
+	const id = crypto.randomUUID();
+	const draft = {
+		text: "",
+		files: [],
+		triage: { runtime: "codex", authorizeWork: true },
+		objective: {},
+	};
+
+	function show(mode) {
+		const direct = mode === "objective";
+		const fields = direct
+			? prerequisiteFields(id, true).map((field) => ({
+					...field,
+					value: draft.objective[field.name],
+				}))
+			: [
+					{
+						name: "runtime",
+						label: "Triage runtime",
+						type: "select",
+						value: draft.triage.runtime,
+						options: Object.entries(names).map(([value, label]) => ({
+							value,
+							label,
+						})),
+					},
+				];
+		form(
+			{
+				title: "New request",
+				description: direct
+					? "Queue an objective to launch separately."
+					: "Kiros checks your request and proposes the next step.",
+				attach: true,
+				attachmentEntries: draft.files,
+				fields: [
+					{
+						name: "text",
+						label: "Request",
+						type: "textarea",
+						value: draft.text,
+						required: true,
+					},
+					...fields,
+				],
+				submit: direct ? "Add to queue" : "Submit and start triage",
+			},
+			async ({ parent, condition, runtime, fileIds }, data) => {
+				const text = String(data.get("text") ?? "");
+				if (direct) {
+					const row = await api("objective.add", {
+						id,
+						intent: text,
+						fileIds,
+						waitsFor: parent ? [{ id: parent, when: condition }] : [],
+					});
+					location.hash = href(row.id);
+					return "Objective queued.";
+				}
+				await api("request.submit", { id, text, fileIds });
+				submittedRequest = id;
+				location.hash = "#initiatives";
+				try {
+					return await launchRequest(id, {
+						runtime,
+						authorizeWork: data.has("authorizeWork"),
+					});
+				} catch (error) {
+					return `Request saved. ${error.message}`;
+				}
+			},
+		);
+		const switchButton = `<button class="btn" type="button" id="switch-request-mode">${direct ? "Back to triage" : "Direct objective"}</button>`;
+		const authorization = direct
+			? ""
+			: `<label class="request-authorization"><input name="authorizeWork" type="checkbox" ${draft.triage.authorizeWork ? "checked" : ""}> Start work automatically after triage</label>`;
+		const options = direct
+			? `<div>${switchButton}</div>`
+			: `<details class="request-options"><summary>Advanced options</summary>${switchButton}</details>`;
+		$("#fields").insertAdjacentHTML(
+			"beforeend",
+			`${authorization}${direct ? "" : '<p class="fine">Applies to single objectives. Initiatives still need plan approval.</p>'}${options}`,
+		);
+		$("#field-text").dataset.placeholder =
+			"Describe an issue, idea, or complete spec";
+		$("#switch-request-mode").onclick = () => {
+			if (busy) return;
+			const data = new FormData($("#form"));
+			const { text, ...values } = Object.fromEntries(data);
+			draft.text = text;
+			draft[mode] = { ...values, authorizeWork: data.has("authorizeWork") };
+			show(direct ? "triage" : "objective");
+		};
+	}
+	show("triage");
 }
 async function askWorker(id, entry) {
 	const { owner } = await api("objective.get", { id });
 	if (!owner) throw Error("No worker assigned.");
 	if (modal.open) return;
 	const history = [];
+	const files = new Map();
 	form(
 		{
 			title: `Ask ${names[owner.runtime]} · ${owner.address ?? "Starting"}`,
@@ -640,29 +1045,35 @@ async function askWorker(id, entry) {
 				},
 			],
 			submit: "Ask",
+			attach: true,
 		},
 		async ({ question }) => {
+			const attachments = dialogAttachments.files();
 			const { answer } = await api("web.clarify", {
 				id,
 				owner: owner.token,
 				ref: entry?.ref,
 				revision: entry?.revision,
 				question,
-				history: history.slice(-10),
+				...chatAttachments(history.slice(-10), attachments, files),
 			});
+			for (const file of attachments) files.set(file.id, file);
+			dialogAttachments.clear();
 			history.push(question, answer.slice(0, 12000));
 			const turn = document.createElement("div");
 			turn.className = "inbox-copy";
 			const prompt = document.createElement("strong");
-			prompt.textContent = question;
+			prompt.className = "message-text";
+			prompt.innerHTML = attachedMessage(question, attachments);
 			const response = document.createElement("p");
 			response.textContent = answer;
 			turn.append(prompt, response);
 			$("#field-question").closest(".field").before(turn);
-			const input = $("#field-question");
-			input.value = "";
-			input.focus();
-			input.scrollIntoView({ block: "nearest" });
+			const { field, editor } = dialogAttachments.editors[0];
+			field.value = "";
+			dialogAttachments.editors[0].load();
+			editor.focus();
+			editor.scrollIntoView({ block: "nearest" });
 			return false;
 		},
 	);
@@ -771,9 +1182,10 @@ function objectiveAction(action, retry, index) {
 					},
 				],
 				submit: "Save context",
+				attach: true,
 			},
-			async ({ text }) => {
-				const updated = await api("objective.context", { id, text });
+			async ({ text, fileIds }) => {
+				const updated = await api("objective.context", { id, text, fileIds });
 				return updated.inbox.some(
 					(entry) => entry.kind === "decision" && entry.status === "pending",
 				)
@@ -818,12 +1230,14 @@ function objectiveAction(action, retry, index) {
 					},
 				],
 				submit: "Send",
+				attach: true,
 			},
-			async ({ text }) => {
+			async ({ text, fileIds }) => {
 				const result = await api("objective.followUp", {
 					id,
 					review: number,
 					text,
+					fileIds,
 				});
 				if (result.dispatch === "sent") return "Follow-up sent to the agent.";
 				return (
@@ -861,6 +1275,8 @@ function objectiveAction(action, retry, index) {
 	}
 }
 function search() {
+	dialogAttachments?.dispose();
+	dialogAttachments = null;
 	submitForm = null;
 	const hits = overview.objectives.map((job) => {
 		const state = activityState(job);
@@ -870,9 +1286,9 @@ function search() {
 	$("#fields").hidden = false;
 	$("#fields").innerHTML =
 		`<div class="command"><header class="command-search">${icon("magnifying-glass")}
-		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title or ID">
+		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title, ID, or command">
 		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
-		<div id="search-results" class="searchHits" role="listbox" aria-label="Objectives">${hits.join("")}</div>
+		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives"><button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New request" data-keep-command-open>${icon("plus")}<span>New request</span><span class="return-key" aria-hidden="true">↵</span></button>${hits.join("")}</div>
 		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
 	openDialog("Search objectives", "search");
 	$(".command-close").onclick = () => modal.close();
@@ -883,7 +1299,7 @@ function validateFields(data) {
 		const name = field.dataset.required;
 		if (String(data.get(name) ?? "").trim()) continue;
 		const control = field.querySelector(
-			'button,textarea,input:not([type="hidden"])',
+			'[contenteditable],button,textarea:not([hidden]),input:not([type="hidden"])',
 		);
 		const error = field.querySelector(".field-error");
 		error.textContent = control.matches("button")
@@ -908,21 +1324,25 @@ function clearFieldError(event) {
 }
 $("#fields").addEventListener("input", clearFieldError);
 $("#fields").addEventListener("change", clearFieldError);
+$("#fields").addEventListener("messageinput", clearFieldError);
 $("#form").onsubmit = async (event) => {
 	event.preventDefault();
 	if (busy) return;
 	if (!submitForm) return;
-	const data = new FormData($("#form"));
-	if (!validateFields(data)) return;
-	const values = Object.fromEntries(
-		Array.from(data, ([k, v]) => [k, String(v).trim()]),
-	);
+	if (!validateFields(new FormData($("#form")))) return;
 	busy = true;
 	$("#ok").setAttribute("aria-busy", "true");
 	$("#ok").disabled = true;
 	$("#cancel").disabled = true;
 	$("#formError").hidden = true;
 	try {
+		dialogAttachments?.lock(true);
+		const ids = await dialogAttachments?.upload();
+		const data = new FormData($("#form"));
+		const values = Object.fromEntries(
+			Array.from(data, ([key, value]) => [key, String(value).trim()]),
+		);
+		if (ids?.length) values.fileIds = ids;
 		const receipt = await submitForm(values, data);
 		if (receipt === false) return;
 		modal.close();
@@ -934,6 +1354,13 @@ $("#form").onsubmit = async (event) => {
 		if (sidebarAfterSubmit) tell(error.message);
 	} finally {
 		busy = false;
+		dialogAttachments?.lock(false);
+		if (
+			modal.open &&
+			$("#formError").hidden &&
+			dialogAttachments?.editors[0]?.field.name === "question"
+		)
+			dialogAttachments.editors[0].editor.focus();
 		$("#ok").removeAttribute("aria-busy");
 		$("#ok").disabled = false;
 		$("#cancel").disabled = false;
@@ -943,6 +1370,12 @@ $("#form").onsubmit = async (event) => {
 		}
 	}
 };
+modal.addEventListener("close", () => {
+	if (!modal.open) {
+		dialogAttachments?.dispose();
+		dialogAttachments = null;
+	}
+});
 modal.addEventListener("cancel", (e) => {
 	if (busy) e.preventDefault();
 });
@@ -980,7 +1413,7 @@ document.addEventListener("keydown", (e) => {
 });
 installKeyboard({
 	search,
-	newObjective,
+	newRequest,
 	focusSidebar,
 	toggleMenu,
 	openHelp() {
@@ -997,6 +1430,86 @@ installKeyboard({
 		return $("#singleKeys");
 	},
 });
+async function initiativeAction(form) {
+	const { id, revision, request, initiativeAction: method } = form.dataset;
+	const attachments = correctionAttachments.get(form);
+	let fileIds;
+	try {
+		attachments?.lock(true);
+		fileIds = await attachments?.upload();
+	} finally {
+		attachments?.lock(false);
+	}
+	const values = Object.fromEntries(new FormData(form));
+	const params = { id, revision: Number(revision) };
+	if (method === "initiative.begin")
+		Object.assign(params, {
+			evidence: values.evidence,
+			runtime: values.runtime,
+			authorizeMembers: form.elements.authorizeMembers.checked,
+			authorizeReviews: form.elements.authorizeReviews.checked,
+			authorizeQa: form.elements.authorizeQa.checked,
+			qaCommands: JSON.parse(form.dataset.qaCommands),
+		});
+	if (method === "initiative.correct")
+		Object.assign(params, {
+			attempt: Number(form.dataset.attempt),
+			member: values.member,
+			correction: values.correction,
+			...(fileIds?.length && { fileIds }),
+			launch: true,
+		});
+	if (method === "initiative.propose")
+		Object.assign(params, {
+			request,
+			graph: readProposal(form, orchestration.current.revisions[0].graph),
+		});
+	const result = await api(method, params);
+	if (result.launch?.blocked) tell(result.launch.blocked);
+	else if (method === "initiative.qa")
+		tell(
+			result.closed
+				? "Verified on target."
+				: "Target QA did not close the initiative.",
+		);
+	else
+		tell(
+			method === "initiative.propose"
+				? "Proposal saved."
+				: "Coordinator launch approved.",
+		);
+}
+
+document.addEventListener("submit", async (event) => {
+	const form = event.target;
+	if (!form.matches("[data-launch-triage], [data-initiative-action]")) return;
+	event.preventDefault();
+	if (busy) return;
+	busy = true;
+	const submitter = event.submitter;
+	submitter.disabled = true;
+	const id = form.dataset.launchTriage;
+	try {
+		if (form.dataset.initiativeAction) {
+			await initiativeAction(form);
+			return;
+		}
+		tell(
+			await launchRequest(id, {
+				runtime: form.elements.runtime.value,
+				authorizeWork: form.elements.authorizeWork.checked,
+			}),
+		);
+	} catch (error) {
+		tell(error.message);
+	} finally {
+		submitter.disabled = false;
+		busy = false;
+		await refresh();
+		document.getElementById(`request-${id}`)?.setAttribute("open", "");
+	}
+});
+
 document.addEventListener("input", (e) => {
 	if (e.target.id === "query") {
 		query = e.target.value;
@@ -1025,7 +1538,7 @@ document.addEventListener("click", (event) => {
 		$("#view").focus();
 		return;
 	}
-	if (event.target.closest(".hit")) modal.close();
+	if (event.target.closest("a.hit")) modal.close();
 	if (event.target.closest("#rail a")) {
 		toggleMenu(false);
 		if (event.detail === 0) $("#view").focus();
@@ -1054,7 +1567,7 @@ document.addEventListener("click", (event) => {
 			rules: projectRules,
 			isCurrent: () => route().screen === "settings" && !modal.open,
 		}).catch((error) => tell(error.message));
-	} else if (action === "new") newObjective();
+	} else if (action === "new") newRequest();
 	else if (action === "queue") location.hash = "#all";
 	else if (action.startsWith("inbox-")) {
 		const entry =
@@ -1105,6 +1618,7 @@ window.addEventListener("hashchange", () => {
 	reviewNumber = null;
 	objective = null;
 	review = null;
+	orchestration = null;
 	lastContent = "";
 	query = "";
 	agent = "";

@@ -69,6 +69,7 @@ export function blockers(
 	root: string,
 	candidate: string,
 	pullRequests: PullRequests,
+	reviewBlocked?: (id: string, number: number) => boolean,
 ) {
 	const blocked: string[] = [];
 	const proofs: { id: string; when: string; proof: string }[] = [];
@@ -112,6 +113,10 @@ export function blockers(
 			.get(edge.id);
 		if (!result || (result.status !== "ready" && result.status !== "done")) {
 			blocked.push(stopped ?? `${edge.id}: no passing result`);
+			continue;
+		}
+		if (reviewBlocked?.(edge.id, result.number)) {
+			blocked.push(`${edge.id}: waiting for independent review`);
 			continue;
 		}
 		if (edge.when === "done" && result.status !== "done") {

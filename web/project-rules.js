@@ -29,6 +29,97 @@ function riskPolicyView({
 	</section>`;
 }
 
+function orchestrationPolicyView({ capacity, independentReview }) {
+	if (!capacity || !independentReview) return "";
+	const { total, review } = capacity;
+	const { initiatives, riskAtOrAbove } = independentReview;
+	return `<section class="project-rules" aria-labelledby="orchestration-settings">
+		<h2 id="orchestration-settings">Work and review capacity</h2>
+		<p>${total - review} work slots · ${review} reserved for independent review</p>
+		<button class="btn" type="button" data-action="project-capacity">Edit capacity</button>
+		<h3>Independent review</h3>
+		<p>${initiatives ? "Required for every initiative member." : "Initiative membership alone does not require review."}
+		${riskAtOrAbove === null ? "No additional PR risk threshold." : `Also required for PRs at risk level ${riskAtOrAbove} and above.`}</p>
+		<button class="btn" type="button" data-action="project-review">Edit independent review</button>
+		<p>Stored in this clone. Human approval and merge permissions apply separately.</p>
+	</section>`;
+}
+
+function editCapacity(previous, { api, form }) {
+	form(
+		{
+			title: "Edit capacity",
+			description:
+				"Reserve at least one slot for review and leave at least one for work. Lowering the limit does not stop running agents.",
+			fields: [
+				{
+					name: "total",
+					label: "Total work and review slots",
+					value: String(previous.total),
+					required: true,
+				},
+				{
+					name: "review",
+					label: "Reserved review slots",
+					value: String(previous.review),
+					required: true,
+				},
+			],
+		},
+		async ({ total, review }) => {
+			await api("dispatch.configure", {
+				previous,
+				total: Number(total),
+				review: Number(review),
+			});
+			return "Project capacity saved.";
+		},
+	);
+}
+
+function editIndependentReview(previous, { api, form }) {
+	form(
+		{
+			title: "Edit independent review",
+			description:
+				"Require an independent verdict before acceptance or merge if either rule matches. This also applies to existing pending results.",
+			fields: [
+				{
+					name: "initiatives",
+					label: "Initiative members",
+					type: "select",
+					value: String(previous.initiatives),
+					options: [
+						{ value: "true", label: "Always require review" },
+						{ value: "false", label: "Use the PR risk rule only" },
+					],
+				},
+				{
+					name: "threshold",
+					label: "Minimum PR risk",
+					type: "select",
+					value: String(previous.riskAtOrAbove ?? "off"),
+					options: [
+						{ value: "off", label: "No additional requirement" },
+						...[1, 2, 3, 4, 5].map((level) => ({
+							value: String(level),
+							label: `Level ${level} and above`,
+						})),
+					],
+				},
+			],
+		},
+		async ({ initiatives, threshold }) => {
+			await api("review.configure", {
+				previous,
+				initiatives: initiatives === "true",
+				riskAtOrAbove: threshold === "off" ? null : Number(threshold),
+			});
+			return "Independent review policy saved.";
+		},
+	);
+}
+
 export function projectRulesView(rules) {
 	let content = '<p role="status">Loading project rules…</p>';
 	let privatePractices = "";
@@ -70,7 +161,7 @@ export function projectRulesView(rules) {
 	}
 	return `<section class="project-rules" aria-labelledby="project-rules-heading">
 		<h2 id="project-rules-heading">Project rules</h2>${content}
-	</section>${rules?.riskPolicy ? riskPolicyView(rules.riskPolicy) : ""}${privatePractices}`;
+	</section>${rules?.riskPolicy ? riskPolicyView(rules.riskPolicy) : ""}${orchestrationPolicyView(rules ?? {})}${privatePractices}`;
 }
 
 function editRiskPolicy(previous, { api, form }) {
@@ -196,6 +287,10 @@ export async function projectRulesAction(
 	{ api, form, rules, isCurrent },
 ) {
 	if (!rules || rules.error) return;
+	if (action === "project-capacity" && rules.capacity)
+		return editCapacity(rules.capacity, { api, form });
+	if (action === "project-review" && rules.independentReview)
+		return editIndependentReview(rules.independentReview, { api, form });
 	if (action === "project-risk-policy" && rules.riskPolicy) {
 		editRiskPolicy(rules.riskPolicy, { api, form });
 		return;

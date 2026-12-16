@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { Kiros } from "../src/core";
 import { git } from "../src/project";
 import { serveWeb } from "../src/web";
+import { isolateBrowserTest } from "./fixtures/isolated-path";
+
+isolateBrowserTest(import.meta.path);
+
+const evidence = process.argv[2] ? resolve(process.argv[2]) : null;
+if (evidence) mkdirSync(evidence, { recursive: true });
 
 const browser = await chromium.launch();
 const temp = mkdtempSync(join(tmpdir(), "kiros-keyboard-"));
@@ -236,10 +242,10 @@ try {
 	}
 
 	await press("n");
-	const input = page.getByRole("textbox", { name: "Desired outcome" });
+	const input = page.getByRole("textbox", { name: "Request" });
 	await input.waitFor();
 	await page.keyboard.type("jk ?/ gq n");
-	assert.equal(await input.inputValue(), "jk ?/ gq n");
+	assert.equal(await input.textContent(), "jk ?/ gq n");
 	await press("Escape");
 	await press("g");
 	await press("i");
@@ -255,7 +261,7 @@ try {
 	await focusSidebar();
 	await press("n");
 	await page.keyboard.type("keep this h literal");
-	assert.equal(await input.inputValue(), "keep this h literal");
+	assert.equal(await input.textContent(), "keep this h literal");
 	await focusSidebar();
 	assert.equal(await page.locator("dialog[open]").count(), 0);
 
@@ -365,17 +371,20 @@ try {
 		owned.ownerRuntime = "codex";
 		await route.fulfill({ response, json });
 	});
-	const codex = page.getByRole("option", {
-		name: "Codex",
-		includeHidden: true,
-	});
+	const codex = page
+		.locator('#view .select[data-name="owner"]')
+		.getByRole("option", {
+			name: "Codex",
+			exact: true,
+			includeHidden: true,
+		});
 	await codex.waitFor({ state: "attached" });
 	assert.equal(await scrollOffset(), offsetAtLast);
 	assert.ok(await last.evaluate((el) => el.matches(":focus")));
 	await filter.fill("Scroll objective 2");
 	assert.equal(await rows.getByRole("link").count(), 6);
 	await owners.click();
-	await page.getByRole("option", { name: "Codex" }).click();
+	await codex.click();
 	assert.equal(await rows.getByRole("link").count(), 1);
 	await rows.getByRole("link").click();
 	await page.getByRole("heading", { name: "Scroll objective 24" }).waitFor();
@@ -556,14 +565,16 @@ try {
 		return el.scrollTop;
 	});
 	assert.ok(queueOffset > 0);
-	await updating.getByRole("button", { name: "New objective" }).click();
-	const draft = updating.locator("#field-intent");
+	await updating
+		.getByRole("button", { name: "New request", exact: true })
+		.click();
+	const draft = updating.getByRole("textbox", { name: "Request" });
 	await draft.fill("Keep my draft");
 	await updating.evaluate(() => {
 		document.documentElement.dataset.instance = "previous";
 		document.dispatchEvent(new Event("visibilitychange"));
 	});
-	assert.equal(await draft.inputValue(), "Keep my draft");
+	assert.equal(await draft.textContent(), "Keep my draft");
 	await updating.locator("#cancel").click();
 	await updating.evaluate(() =>
 		document.dispatchEvent(new Event("visibilitychange")),
@@ -575,6 +586,221 @@ try {
 		queueOffset,
 	);
 	assert.equal(new URL(updating.url()).hash, "#all");
+
+	await updating.keyboard.press("Control+k");
+	await updating
+		.getByRole("option", { name: "New request", exact: true })
+		.waitFor();
+	await updating.keyboard.press("Enter");
+	const requestText = "Keep the typed request when switching modes.";
+	const after = "Keep current behavior after startup.";
+	await draft.fill(`${requestText}\n\n${after}`);
+	const pngs = await draft.evaluate((el, upper) => {
+		const buffers = [];
+		for (const color of ["#b63939", "#297bc0"]) {
+			const canvas = document.createElement("canvas");
+			canvas.width = 120;
+			canvas.height = 72;
+			const ctx = canvas.getContext("2d");
+			if (!ctx) throw Error("Canvas unavailable.");
+			ctx.fillStyle = color;
+			ctx.fillRect(0, 0, canvas.width, canvas.height);
+			const data = canvas.toDataURL().split(",")[1];
+			buffers.push(data);
+			const node = [...el.childNodes].find((item) =>
+				item.textContent?.includes(upper),
+			);
+			if (!node || node.nodeType !== Node.TEXT_NODE)
+				throw Error("No text at the insertion point.");
+			const caret = document.createRange();
+			caret.setStart(node, upper.length);
+			caret.collapse(true);
+			el.focus();
+			const selection = window.getSelection();
+			if (!selection) throw Error("Selection unavailable.");
+			selection.removeAllRanges();
+			selection.addRange(caret);
+			const clipboard = new DataTransfer();
+			clipboard.items.add(
+				new File(
+					[Uint8Array.from(atob(data), (c) => c.charCodeAt(0))],
+					"image.png",
+					{ type: "image/png" },
+				),
+			);
+			el.dispatchEvent(
+				new ClipboardEvent("paste", {
+					bubbles: true,
+					cancelable: true,
+					clipboardData: clipboard,
+				}),
+			);
+		}
+		return buffers.reverse();
+	}, requestText);
+	await draft.locator("img").last().waitFor();
+	assert.equal(await draft.locator("img").count(), 2);
+	await draft.evaluate((el) => {
+		const transfer = new DataTransfer();
+		transfer.items.add(
+			new File(["temporary spec"], "discard.md", { type: "text/plain" }),
+		);
+		el.dispatchEvent(
+			new DragEvent("drop", {
+				bubbles: true,
+				cancelable: true,
+				dataTransfer: transfer,
+			}),
+		);
+	});
+	await draft.getByRole("button", { name: "Remove inline discard.md" }).click();
+	assert.equal(await draft.getByText("discard.md", { exact: true }).count(), 0);
+	assert.equal(
+		await draft
+			.getByRole("button", { name: "Remove inline image.png" })
+			.count(),
+		2,
+	);
+
+	assert.equal(
+		await draft.evaluate((el) =>
+			[...el.querySelectorAll("img")].every(
+				(img) => img.complete && img.naturalWidth === 120,
+			),
+		),
+		true,
+	);
+	assert.equal(
+		await updating
+			.getByLabel("Start work automatically after triage")
+			.isChecked(),
+		true,
+	);
+	await updating.getByLabel("Start work automatically after triage").uncheck();
+	await updating.setViewportSize({ width: 1440, height: 900 });
+	if (evidence) {
+		await updating.screenshot({ path: join(evidence, "request.png") });
+		await updating.setViewportSize({ width: 390, height: 840 });
+		await updating.screenshot({ path: join(evidence, "request-mobile.png") });
+		await updating.setViewportSize({ width: 1440, height: 900 });
+	}
+	await updating.getByText("Advanced options", { exact: true }).click();
+	await updating
+		.getByRole("button", { name: "Direct objective", exact: true })
+		.click();
+	assert.equal(await draft.locator("img").count(), 2);
+	await updating
+		.getByRole("button", { name: "Back to triage", exact: true })
+		.click();
+	assert.equal(
+		await updating
+			.getByLabel("Start work automatically after triage")
+			.isChecked(),
+		false,
+	);
+	await updating.getByText("Advanced options", { exact: true }).click();
+	await updating
+		.getByRole("button", { name: "Direct objective", exact: true })
+		.click();
+	assert.equal(await draft.locator("img").count(), 2);
+	assert.equal(
+		await updating.getByLabel("Start work automatically after triage").count(),
+		0,
+	);
+
+	await updating.getByRole("combobox", { name: "Wait for objective" }).click();
+	await updating.locator('#select-parent-list [data-value="release"]').click();
+	await updating.getByRole("combobox", { name: "Start after" }).click();
+	await updating
+		.getByRole("option", { name: "PR merged", exact: true })
+		.click();
+	if (evidence)
+		await updating.screenshot({ path: join(evidence, "classic.png") });
+	await updating
+		.getByRole("button", { name: "Add to queue", exact: true })
+		.click();
+	await updating
+		.getByRole("heading", {
+			name: "Keep the typed request when switching modes.",
+		})
+		.waitFor();
+	const created = (
+		core.call({ method: "objective.list" }) as { id: string; intent: string }[]
+	).find((item) =>
+		item.intent.startsWith("Keep the typed request when switching modes."),
+	);
+	assert.ok(created);
+	const markers = [
+		...created.intent.matchAll(/\[attachment:([a-f0-9-]+)\]/g),
+	].map((match) => match[1]);
+	assert.equal(markers.length, 2);
+	assert.ok(created.intent.startsWith(requestText));
+	assert.ok(created.intent.endsWith(after));
+
+	const queued = core.call({
+		method: "objective.get",
+		params: { id: created.id },
+	}) as {
+		status: string;
+		owner: unknown;
+		files: { id: string; path: string }[];
+		gate: { waitsFor: { id: string; when: string }[] };
+	};
+	assert.deepEqual(
+		markers.map((id) =>
+			readFileSync(
+				queued.files.find((file) => file.id === id)?.path as string,
+			).toString("base64"),
+		),
+		pngs,
+	);
+	assert.equal(queued.status, "queued");
+	assert.equal(queued.owner, null);
+	assert.deepEqual(queued.gate.waitsFor, [{ id: "release", when: "merged" }]);
+	await updating.getByRole("button", { name: "Add context" }).click();
+	const contextEditor = updating.getByRole("textbox", {
+		name: "Context for the agents",
+	});
+	await contextEditor.fill("Example");
+	await contextEditor.press("End");
+	await contextEditor.press("Enter");
+	await updating
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await updating.evaluate(async (data) => {
+		const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+		await navigator.clipboard.write([
+			new ClipboardItem({
+				"image/png": new Blob([bytes], { type: "image/png" }),
+			}),
+		]);
+	}, pngs[0]);
+	await contextEditor.press(
+		process.platform === "darwin" ? "Meta+v" : "Control+v",
+	);
+	await contextEditor.locator("img").waitFor();
+	await contextEditor.press("Enter");
+	await updating.keyboard.type("Next paragraph");
+	await updating.getByRole("button", { name: "Save context" }).click();
+	await updating.getByText("Context saved.", { exact: true }).waitFor();
+	const saved = core.call({
+		method: "objective.get",
+		params: { id: created.id },
+	}) as {
+		notes: { text: string; files: { id: string; path: string }[] }[];
+	};
+	const contextNote = saved.notes.at(-1);
+	assert.ok(contextNote?.files[0]);
+	assert.equal(
+		contextNote.text,
+		`Example\n[attachment:${contextNote.files[0].id}]\nNext paragraph`,
+	);
+	await updating.reload();
+	await updating.locator(".evt img[alt]").waitFor();
+	if (evidence)
+		await updating.screenshot({ path: join(evidence, "saved-context.png") });
+
+	assert.deepEqual(core.call({ method: "request.list" }), []);
 	console.log(
 		"Passed objective list scrolling, PR groups and filters, prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
 	);

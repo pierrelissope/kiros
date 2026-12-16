@@ -37,8 +37,14 @@ type Terminal = {
 	argv: string[];
 	status?: { state: string } | null;
 };
+function runtimeBinary(name: string) {
+	return Bun.which(name, { PATH: process.env.PATH });
+}
+
 function hc(argv: string[], allowMissing = false): Terminal | null {
-	const p = Bun.spawnSync(["hc", ...argv], { timeout: 10000 });
+	const binary = runtimeBinary("hc");
+	if (!binary) throw Error("Install Herdr Core (hc) to launch a session.");
+	const p = Bun.spawnSync([binary, ...argv], { timeout: 10000 });
 	if (p.exitCode !== 0) {
 		const message = p.stderr.toString().trim() || p.stdout.toString().trim();
 		if (allowMissing && !p.signalCode) {
@@ -76,6 +82,11 @@ function lookup(row: Owner) {
 	if (term && term.labels?.["kiros-owner"] !== row.token)
 		throw Error("Terminal ownership changed. Inspect Herdr before continuing.");
 	return term;
+}
+
+export function ownerFinished(db: Database, id: string) {
+	const session = owner(db, id);
+	return session?.address && lookup(session)?.state !== "live" ? session : null;
 }
 
 export function retireOwners(db: Database, id: string, exceptToken = "") {
@@ -150,9 +161,11 @@ function sendTurn(db: Database, id: string, session: Owner, message: string) {
 			throw Error("The owner terminal requires input.");
 		if (owner(db, id)?.token !== session.token)
 			throw Error("The owner changed during notification.");
+		const binary = runtimeBinary("hc");
+		if (!binary) throw Error("Herdr Core is unavailable.");
 		sending = true;
 		const sent = Bun.spawnSync(
-			["hc", "send", "--json", term.address, message],
+			[binary, "send", "--json", term.address, message],
 			{ timeout: 90000 },
 		);
 		if (sent.exitCode !== 0 && !sent.signalCode) {
@@ -246,8 +259,10 @@ export function launch(
 	workspace: string,
 	runtime: unknown,
 	transfer?: { from: string; checkpoint: string },
+	verify?: () => void,
+	kickoff?: string,
 ) {
-	if (!Bun.which("hc"))
+	if (!runtimeBinary("hc"))
 		throw Error(
 			"Install Herdr Core (hc) to launch a session, or use objective.start with an existing agent.",
 		);
@@ -261,14 +276,15 @@ export function launch(
 	const reserved = db
 		.transaction(() => {
 			if (isClosed()) throw Error(closed);
+			verify?.();
 			const current = owner(db, id);
 			const selected =
 				runtime ??
 				current?.runtime ??
-				(Bun.which("codex") ? "codex" : "claude");
+				(runtimeBinary("codex") ? "codex" : "claude");
 			if (selected !== "codex" && selected !== "claude")
 				throw Error("Choose codex or claude.");
-			if (!Bun.which(selected))
+			if (!runtimeBinary(selected))
 				throw Error(`Install ${selected} or choose another runtime.`);
 			if (current && !transfer) {
 				if (selected !== current.runtime)
@@ -322,6 +338,7 @@ export function launch(
 					);
 				return null;
 			}
+			verify?.();
 			if (owner(db, id)?.token !== reserved.token)
 				throw Error("Owner changed before launch.");
 			const existing = lookup(reserved);
@@ -352,7 +369,7 @@ export function launch(
 				: hasPlan
 					? "Resume the recorded playbook and plan from objective.get. Locate its file with kiros playbook NAME or kiros skill NAME."
 					: "Use the invoked poteto-mode skill and its runtime adapter to select the playbook unless the operator prescribed another workflow. Read the selected file with kiros playbook NAME or kiros skill NAME, then record its name with objective.plan.";
-			const prompt = `${invocation ? `${invocation} ` : ""}You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} For a feature, architecture report, QA artifact or required delivery review, read the file printed by kiros skill kiros-feature-review during framing. Copy review-template.html from that skill directory, preserve its styles and fonts, and fill it in with evidence captured during verification. Use notify:false for routine notes. Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. ${prDeliveryInstructions} Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
+			const prompt = `${invocation ? `${invocation} ` : ""}You own Kiros objective ${id}. Run kiros show ${id} now in this checkout. Read the objective, context, current handoff checkpoint, practices and inbox. Read any private attachments in place (use image viewing for screenshots). Keep their contents out of patches, PRs and shareable reviews. Read the project memory index when listed and follow the links needed for this objective. Pass relevant guides to delegated workers. Follow the Kiros skill. ${framing} For a feature, architecture report, QA artifact or required delivery review, read the file printed by kiros skill kiros-feature-review during framing. Copy review-template.html from that skill directory, preserve its styles and fonts, and fill it in with evidence captured during verification. Use notify:false for routine notes. Publish the first task-specific steps together with a short objective title naming the outcome in the user's language. Record the kinds explicitly requested in the objective text as requestedDeliverables, and all planned kinds as deliverables in objective.plan. ${prDeliveryInstructions} Omit title on later plan revisions unless asked to rename the objective. Report step.start and step.done with evidence, scope decisions to affected steps, and continue independent work. Delegate as appropriate. Record routine objective progress directly. Investigate before asking. Before crossing an authorization boundary or taking a destructive or security-sensitive action, submit decision.ask and wait for a valid human answer on the affected work. Use decision.ask for human decisions with a stable key, owner, options and investigation. For avoidable setup or workflow blockers include the stable cause and proposed practice. If all work is blocked, run kiros wait for the objective and read kiros show when it returns. On a Kiros decision notification, read the current outcome and resume only eligible work. Inspect git status before editing.`;
 			const term = hc([
 				"run",
 				"--json",
@@ -367,7 +384,7 @@ export function launch(
 				"--cwd",
 				workspace,
 				"--",
-				Bun.which(reserved.runtime) ?? reserved.runtime,
+				runtimeBinary(reserved.runtime) ?? reserved.runtime,
 				...(reserved.runtime === "codex"
 					? ["--no-daemon", "--yolo", "--model", "gpt-6.2-sol"]
 					: [
@@ -381,7 +398,7 @@ export function launch(
 											hooks: [
 												{
 													type: "command",
-													command: `${JSON.stringify(Bun.which("kiros") ?? process.argv[1])} stop-guard ${id}`,
+													command: `${JSON.stringify(runtimeBinary("kiros") ?? process.argv[1])} stop-guard ${id}`,
 												},
 											],
 										},
@@ -389,7 +406,7 @@ export function launch(
 								},
 							}),
 						]),
-				prompt,
+				kickoff ?? prompt,
 			]);
 			if (term?.state !== "live" || !/^t[a-z0-9]+$/i.test(term.address))
 				throw Error(

@@ -22,6 +22,18 @@ local shell when the plugin is unavailable.
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
+## Kiros role assignments
+
+For an explicit Kiros runtime assignment, read its live record and open the assigned playbook before any generic routing. A pasted task or missing native slash-command expansion still requires reading the file. Use the same assignment on resume. The kickoff specifies the record, revision and permitted operations.
+
+| Assigned role | Run |
+| --- | --- |
+| Request triage | `kiros playbook kiros-triage` |
+| Initiative coordinator | `kiros playbook kiros-coordinator` |
+| Independent reviewer | `kiros playbook kiros-review` |
+
+These roles follow their own completion contracts. Never run owner delivery or open a PR on their behalf. Ordinary Kiros objective owners follow the Kiros skill and select the task playbook below. Preserve standalone behavior outside Kiros.
+
 ## Non-negotiables
 
 The Principles section below grounds every trigger. In your reply, name each principle that shaped a decision and the specific choice it changed. Cite only principles whose leaf SKILL.md you read this session.

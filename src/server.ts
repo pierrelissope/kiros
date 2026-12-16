@@ -6,8 +6,12 @@ export async function runApi(root: string, call: Request) {
 	const cli = import.meta.path.includes("/$bunfs/")
 		? []
 		: [join(import.meta.dir, "cli.ts")];
+	const env = { ...process.env };
+	delete env.HC_TERMINAL_ID;
+	delete env.CODEX_THREAD_ID;
 	const proc = Bun.spawn([process.execPath, ...cli, "api"], {
 		cwd: root,
+		env,
 		stdin: new Blob([JSON.stringify(call)]),
 		stdout: "pipe",
 		stderr: "pipe",

@@ -1,3 +1,4 @@
+import { attachedFiles, attachedMessage } from "./attachments.js";
 import { inboxItem } from "./inbox.js";
 import {
 	esc,
@@ -97,7 +98,7 @@ function detailHeader(objective, review) {
 		${
 			objective.intent !== objective.title
 				? `
-			<p class="objective-intent" id="${intentId}">${esc(objective.intent)}</p>
+			<p class="objective-intent" id="${intentId}">${attachedMessage(objective.intent, objective.files)}</p>
 			<details class="objective-intent-disclosure" id="${intentId}-disclosure">
 				<summary aria-controls="${intentId}"><span class="intent-more">Show more</span><span class="intent-less">Show less</span></summary>
 			</details>`
@@ -234,7 +235,7 @@ function savedReview(objective, review) {
 			pending: "Pending delivery",
 			unconfirmed: "Delivery unconfirmed",
 		}[followUp.dispatch];
-		next = `<div class="review-follow"><b>Follow-up requested</b><p>${esc(followUp.text)}</p><p class="fine">${esc(delivery)}</p>
+		next = `<div class="review-follow"><b>Follow-up requested</b><p>${attachedMessage(followUp.text, objective.files)}</p><p class="fine">${esc(delivery)}</p>
 			${objective.status !== "stopped" && followUp.dispatch === "pending" && !followUp.answer && !followUp.playbook ? '<button class="btn" data-action="follow" data-retry="true">Retry delivery</button>' : ""}
 			${followUp.answer ? `<button class="btn" data-action="review" data-id="${followUp.answer}">Read review ${followUp.answer}</button>` : ""}
 		</div>`;
@@ -264,7 +265,8 @@ function savedReview(objective, review) {
 			${prLink}${prStatus ? `<span class="fine">${esc(prStatus)}</span>` : ""}
 			${
 				htmlPath
-					? `<button class="btn" data-action="copy-review-link">Copy link</button>
+					? `<a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Read with feedback</a>
+			<button class="btn" data-action="copy-review-link">Copy link</button>
 			<a class="btn" href="${htmlPath}&amp;download=1" download>Download HTML</a>`
 					: ""
 			}
@@ -279,7 +281,7 @@ function savedReview(objective, review) {
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
-		${actions}${content}${artifacts.join("")}
+		${actions}${!htmlPath ? `<p><a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Review result and feedback</a></p>` : ""}${content}${artifacts.join("")}
 		${checkResults(review)}${reviewRisk(review)}${patchView(review)}${next}
 	</section>`;
 }
@@ -288,7 +290,7 @@ function executionFeed(objective, review, objectives) {
 	// Kiros orders notes within their own stream. Decisions and signals have separate histories.
 	const notes = objective.notes.map(
 		(note) =>
-			`<div class="evt"><b>${esc(labels[note.kind] ?? note.kind)}</b><p>${esc(note.text)}</p></div>`,
+			`<div class="evt"><b>${esc(labels[note.kind] ?? note.kind)}</b><p>${attachedMessage(note.text, note.files)}</p>${attachedFiles(note.files)}</div>`,
 	);
 	const pending = objective.inbox.filter((entry) => entry.answer === null);
 	const decisions = objective.inbox.filter(
@@ -319,7 +321,7 @@ function executionFeed(objective, review, objectives) {
 		${notes.join("")}
 		${!notes.length && !pending.length && !review && !signals.length && !decisions.length ? '<p class="fine">No notes yet.</p>' : ""}
 		${objective.status === "stopped" ? "" : `<button class="btn note" data-action="context">${icon("plus")}Add context</button>`}
-		${decisions.length ? `<details class="feed-details" id="recorded-decisions"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${esc(d.answer)}</p></div>`).join("")}</details>` : ""}
+		${decisions.length ? `<details class="feed-details" id="recorded-decisions"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${attachedMessage(d.answer, d.files)}</p>${attachedFiles(d.files)}</div>`).join("")}</details>` : ""}
 		${signals.length ? `<details class="feed-details" id="signals"><summary>Signals · ${signals.length}</summary>${signals.join("")}</details>` : ""}
 	</section>`;
 }

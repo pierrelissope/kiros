@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Read review · Kiros</title>
+	<link rel="stylesheet" href="/factory.css">
+	<link rel="stylesheet" href="/reader.css">
+	<script type="module" src="/reader.js"></script>
+</head>
+<body class="reader">
+	<header id="reader-nav"></header>
+	<p id="reader-status" role="status">Loading review…</p>
+	<main class="reader-layout">
+		<iframe id="artifact" title="Review artifact" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+		<aside id="conversation" aria-label="Private review conversation" hidden></aside>
+	</main>
+</body>
+</html>

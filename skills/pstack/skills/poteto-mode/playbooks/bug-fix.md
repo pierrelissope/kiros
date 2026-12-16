@@ -1,5 +1,7 @@
 ### Bug fix
 
+For an admitted Kiros defect, begin with the recorded reproduction and version. If the finding cannot be repeated, record what changed and which checks remain inconclusive before proposing a correction.
+
 **You own this task. Plan, review, verify.** Delegate investigation and the fix to subagents, stay in the lead. Pick each subagent's reasoning level for the job, per the Subagents section.
 
 Be scientific. Every shipped line traces to runtime evidence. Belt-and-suspenders that "might help" is a hypothesis, not a fix. It does not ship. When evidence refutes a hypothesis, revert what it motivated. The smallest change the evidence justifies ships, nothing more.

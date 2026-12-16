@@ -161,6 +161,13 @@ esac`,
 		const original = readFileSync(originalPath, "utf8");
 		expect(original).toBe(readFileSync(join(upstream, feature), "utf8"));
 		const router = run(temp, exe, "skill", "poteto-mode");
+		for (const role of ["kiros-triage", "kiros-coordinator", "kiros-review"]) {
+			const bundled = run(temp, exe, "playbook", role);
+			expect(readFileSync(router, "utf8")).toContain(`kiros playbook ${role}`);
+			expect(readFileSync(bundled, "utf8")).toBe(
+				readFileSync(resolve(router, "../playbooks", `${role}.md`), "utf8"),
+			);
+		}
 		for (const guide of ["codex", "claude-code", "portable"])
 			expect(
 				existsSync(resolve(router, "../../../docs/harness", `${guide}.md`)),

@@ -1541,3 +1541,244 @@ a {
 	display: flex;
 	gap: 6px;
 }
+
+.initiative-page {
+	max-width: 62rem;
+	margin-inline: auto;
+	padding: clamp(16px, 3vw, 36px);
+	overflow-wrap: anywhere;
+}
+
+.initiative-page h1 {
+	font-size: 23px;
+	letter-spacing: -0.035em;
+	margin-block: 0 8px;
+}
+
+.initiative-page h2 {
+	font-size: 16px;
+	margin: 28px 0 10px;
+	letter-spacing: -0.02em;
+}
+
+.initiative-page p {
+	color: var(--soft);
+	margin: 6px 0;
+}
+
+.initiative-page a:not(.btn) {
+	color: var(--blue);
+	font-weight: 500;
+	text-decoration: underline;
+	text-decoration-color: transparent;
+	text-underline-offset: 3px;
+}
+
+.initiative-page a:hover {
+	text-decoration-color: currentColor;
+}
+
+.initiative-page > ul {
+	padding: 0;
+	list-style: none;
+}
+
+.initiative-page > ul > li,
+.initiative-page > details {
+	border-bottom: 1px solid var(--edge);
+	padding-block: 12px;
+}
+
+.initiative-page details > summary {
+	cursor: pointer;
+	width: fit-content;
+	max-width: 100%;
+	font-weight: 550;
+	color: var(--ink);
+}
+
+.initiative-page summary::marker {
+	color: var(--dim);
+}
+
+.initiative-page details[open] > summary {
+	margin-bottom: 10px;
+}
+
+.initiative-members ul,
+.initiative-page details > ul {
+	padding-inline-start: 20px;
+	margin-block: 6px;
+	color: var(--soft);
+}
+
+.initiative-members li small,
+.initiative-members .fine {
+	display: block;
+	color: var(--soft);
+	margin-top: 4px;
+}
+
+.initiative-form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 14px;
+	padding: clamp(12px, 2vw, 20px);
+	margin-block: 12px 20px;
+	border: 1px solid var(--edge);
+	border-radius: 10px;
+	background: #fafafb;
+}
+
+.initiative-form label {
+	font-size: 13px;
+	font-weight: 500;
+}
+
+.initiative-form :is(textarea, select, input:not([type="checkbox"])) {
+	background: var(--paper);
+	color: var(--ink);
+	border: 1px solid var(--control-border);
+	border-radius: 7px;
+	box-shadow: var(--control-shadow);
+	font-weight: 400;
+	max-width: 100%;
+	padding: 7px 10px;
+}
+
+.initiative-form textarea {
+	display: block;
+	width: 100%;
+	margin-top: 6px;
+	resize: vertical;
+}
+
+.initiative-form details[open] label {
+	display: block;
+	margin-top: 12px;
+}
+
+.initiative-form select {
+	margin-inline-start: 6px;
+}
+
+.initiative-form label:has(input[type="checkbox"]) {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	color: var(--soft);
+	font-weight: 400;
+}
+
+.initiative-form input[type="checkbox"] {
+	accent-color: var(--ink);
+	margin: 0;
+}
+
+.initiative-page .initiative-form .btn {
+	justify-self: start;
+}
+
+.initiative-form :focus-visible {
+	outline: 2px solid var(--blue);
+	outline-offset: 2px;
+}
+
+@media (max-width: 40rem) {
+	.initiative-form .btn {
+		width: 100%;
+	}
+}
+
+.proposal-member {
+	display: grid;
+	min-width: 0;
+	gap: 12px;
+	padding: 14px;
+	border: 1px solid var(--edge);
+	border-radius: 8px;
+	background: var(--paper);
+}
+
+.proposal-member legend {
+	padding-inline: 5px;
+	font-weight: 600;
+}
+
+.proposal-edge {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: end;
+}
+
+.proposal-member .proposal-edge label:not([hidden]),
+#initiative-edit label:has(input[name="title"]) {
+	display: grid;
+	min-width: 0;
+	gap: 4px;
+}
+
+.proposal-edge select {
+	margin-inline-start: 0;
+}
+
+.assignment-title {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+}
+
+.initiative-members .assignment-title > a {
+	flex: 1 1 12rem;
+	font-size: 14px;
+}
+
+.assignment-key {
+	font: 12px var(--mono);
+	border-radius: 4px;
+	background: var(--muted);
+	padding: 2px 6px;
+}
+
+.assignment-phase {
+	font-weight: 550;
+	text-transform: capitalize;
+}
+
+.assignment-dependencies,
+.initiative-members .assignment-blockers {
+	font-size: 12px;
+	margin-top: 6px;
+	color: var(--soft);
+}
+
+.initiative-members .assignment-blockers {
+	color: var(--amber);
+}
+
+.request-authorization {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.request-authorization input {
+	accent-color: var(--ink);
+	margin: 0;
+}
+
+details.request-options[open] > summary {
+	margin-block-end: 10px;
+}
+
+.request-details {
+	display: grid;
+	gap: 12px;
+}
+
+button.hit {
+	width: 100%;
+	text-align: start;
+}
