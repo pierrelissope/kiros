@@ -32,3 +32,6 @@ Send JSON on stdin to `kiros api`. For `request.completeTriage`, params carry `i
 - prototype → question
 - objective → acceptance
 - initiative → proposal, plus a sibling `params.graph` with title, coordinator, target and members. Each member has key, intent, acceptance and optional waitsFor, for example `[{"id":"design","when":"done"},{"id":"api","when":"integrated"}]`. Use member keys for edges.
+
+
+For target acceptance, add a `check` to each member. It is the exact read-only verification command that should succeed when that member's `acceptance` criterion holds on the integrated target. Add `graph.scenarios` with at least one combined scenario. Each entry has `criterion`, `expected` and `command`, plus an optional `member` key if a failure clearly affects one assignment. Include a scenario whose `criterion` exactly matches each explicit request requirement. Use a command that asserts the observable outcome and prints evidence. Record missing commands or unavailable environments as gaps. Web displays every command and requires separate operator authorization for the exact command list and graph revision before Core can execute it.

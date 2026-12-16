@@ -10,3 +10,6 @@ Own the original outcome through combined acceptance. Kiros owns durable schedul
 6. Verify integration on the configured target commit. For every original acceptance criterion, record the scenario, expected and observed behavior, evidence and limitations. Exercise cross-objective interactions. Project checks alone do not prove an interaction. If verification fails, identify the affected members and request targeted correction. After integration verify again on the new commit. If the target advances or a required environment is unavailable, report the gap. Close only with current evidence accepted by Kiros.
 
 Example: replay the same notification across two tabs, resolve its decision, reconnect and verify there is one resolved entry. Green checks on the notification API and inbox independently cannot establish this result.
+
+
+`initiative.advance` attempts target QA when the current graph and all displayed commands are explicitly authorized and required results and prerequisites are integrated. Re-read `initiative.get` after a target change. Inspect `qaPlan.missing`, the exact target commit and each saved acceptance observation. If a command or criterion changes, show the revised plan and obtain the new command authorization. Missing evidence or an unauthorized command leaves the initiative open.
