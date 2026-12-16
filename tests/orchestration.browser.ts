@@ -13,6 +13,9 @@ import { chromium } from "playwright";
 import { Kiros } from "../src/core";
 import { git } from "../src/project";
 import { serveWeb } from "../src/web";
+import { isolateBrowserTest } from "./fixtures/isolated-path";
+
+isolateBrowserTest(import.meta.path);
 
 const temp = mkdtempSync(join(tmpdir(), "kiros-orchestration-browser-"));
 const root = join(temp, "project");
@@ -28,7 +31,9 @@ writeFileSync(
 	`#!${process.execPath}
 const input = await Bun.stdin.text();
 if (!process.argv.includes("--ephemeral") || !process.argv.includes("read-only") || !input.includes("Should I hold this decision?")) process.exit(1);
-console.log("Keep the delivery decision open while we discuss the evidence.");
+if (input.includes("Sort only the following operator notes")) {
+ console.log(JSON.stringify({ answered: "", changes: "Fix focus.", later: "Consider shortcuts." }));
+} else console.log("Keep the delivery decision open while we discuss the evidence.");
 `,
 	{ mode: 0o755 },
 );
@@ -177,6 +182,20 @@ try {
 	await page
 		.getByText("Keep the delivery decision open while we discuss the evidence.")
 		.waitFor();
+	await page.getByLabel("Requested changes").fill("Keep keyboard access.");
+	await page
+		.getByLabel("Free-form notes")
+		.fill("Fix focus. Maybe shortcuts later.");
+	await page.getByRole("button", { name: "Organize notes" }).click();
+	await page.getByText("Draft updated.", { exact: false }).waitFor();
+	assert.equal(
+		await page.getByLabel("Requested changes").inputValue(),
+		"Keep keyboard access.\nFix focus.",
+	);
+	assert.equal(
+		await page.getByLabel("Optional future work").inputValue(),
+		"Consider shortcuts.",
+	);
 	const unchanged = call("objective.get", objective) as {
 		inbox: { ref: string; status: string }[];
 		followUp: unknown;

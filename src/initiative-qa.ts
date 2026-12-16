@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { requestFollowUp } from "./follow-up";
-import type { Initiatives } from "./initiative";
+import type { AcceptanceScenario, Initiatives } from "./initiative";
 import { decisions } from "./plan";
 import { git, required, settings } from "./project";
 import { verifyCommit } from "./workspace";
@@ -20,11 +20,20 @@ export class InitiativeQa {
 			target TEXT NOT NULL, commitHash TEXT NOT NULL, proofs TEXT NOT NULL, checks TEXT NOT NULL,
 			passed INTEGER NOT NULL,
 			FOREIGN KEY(initiative,revision) REFERENCES initiative_revisions(initiative,revision)
+		);
+		CREATE TABLE IF NOT EXISTS initiative_qa_acceptance(
+			attempt INTEGER PRIMARY KEY REFERENCES initiative_qa(number), evidence TEXT NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS initiative_qa_authorizations(
+			initiative TEXT NOT NULL, revision INTEGER NOT NULL, commands TEXT NOT NULL,
+			PRIMARY KEY(initiative,revision),
+			FOREIGN KEY(initiative,revision) REFERENCES initiative_revisions(initiative,revision)
 		);`);
 	}
 
 	private active(id: string) {
-		const [revision] = this.initiatives.get(id).revisions;
+		const initiative = this.initiatives.get(id);
+		const [revision] = initiative.revisions;
 		if (!revision?.approval)
 			throw Error("Approve the latest initiative revision before final QA.");
 		const target = revision.graph.target;
@@ -72,7 +81,103 @@ export class InitiativeQa {
 				);
 			return { key, objective, review: result.review, head: result.head };
 		});
-		return { revision: revision.revision, target, commit, proofs };
+		const plan = this.preview(id);
+		if (plan.missing.length) throw Error(plan.missing.join(" "));
+		if (!plan.authorized)
+			throw Error(
+				"Approve the exact target QA commands for this revision before running them.",
+			);
+		return {
+			revision: revision.revision,
+			target,
+			commit,
+			proofs,
+			scenarios: plan.scenarios,
+			checks: plan.commands,
+		};
+	}
+
+	preview(id: string) {
+		const initiative = this.initiatives.get(id);
+		const [revision] = initiative.revisions;
+		if (!revision) throw Error("No initiative proposal.");
+		const original = this.db
+			.query<{ content: string }, [string]>(
+				"SELECT content FROM intake_requests WHERE id=?",
+			)
+			.get(initiative.request);
+		const requirements = original
+			? (JSON.parse(original.content).requirements as string[])
+			: [];
+		const missing: string[] = [];
+		const memberScenarios: AcceptanceScenario[] =
+			revision.graph.members.flatMap((member) => {
+				if (!member.check) {
+					missing.push(
+						`${member.key}: add a target check for its approved acceptance criterion.`,
+					);
+					return [];
+				}
+				return [
+					{
+						member: member.key,
+						criterion: member.acceptance,
+						expected: member.acceptance,
+						command: member.check,
+					},
+				];
+			});
+		const combined = revision.graph.scenarios ?? [];
+		if (!combined.length)
+			missing.push("Add a combined target acceptance scenario.");
+		for (const criterion of requirements)
+			if (!combined.some((scenario) => scenario.criterion === criterion))
+				missing.push(`Missing target evidence for: ${criterion}`);
+		const scenarios = [...memberScenarios, ...combined];
+		const projectChecks = settings(this.root).practices.checks;
+		const commands = [
+			...new Set([
+				...projectChecks,
+				...scenarios.map(({ command }) => command),
+			]),
+		];
+		const approval = this.db
+			.query<{ commands: string }, [string, number]>(
+				"SELECT commands FROM initiative_qa_authorizations WHERE initiative=? AND revision=?",
+			)
+			.get(id, revision.revision);
+		return {
+			revision: revision.revision,
+			scenarios,
+			projectChecks,
+			commands,
+			missing,
+			authorized: approval?.commands === JSON.stringify(commands),
+		};
+	}
+
+	authorize(p: Record<string, unknown>) {
+		const id = required(p.id, "initiative id");
+		return this.db
+			.transaction(() => {
+				const [revision] = this.initiatives.get(id).revisions;
+				if (!revision?.approval || revision.revision !== p.revision)
+					throw Error(
+						"Approve this exact graph revision before authorizing target QA.",
+					);
+				const plan = this.preview(id);
+				if (plan.missing.length) throw Error(plan.missing.join(" "));
+				if (JSON.stringify(p.commands) !== JSON.stringify(plan.commands))
+					throw Error(
+						"The target QA commands changed. Read the current commands before approving.",
+					);
+				this.db
+					.query(`INSERT INTO initiative_qa_authorizations VALUES(?,?,?)
+				ON CONFLICT(initiative,revision) DO UPDATE SET commands=excluded.commands`)
+					.run(id, revision.revision, JSON.stringify(plan.commands));
+				return this.preview(id);
+			})
+			.immediate();
 	}
 
 	status(id: string) {
@@ -87,10 +192,13 @@ export class InitiativeQa {
 					proofs: string;
 					checks: string;
 					passed: number;
+					acceptance: string | null;
 				},
 				[string]
 			>(
-				"SELECT number,revision,target,commitHash,proofs,checks,passed FROM initiative_qa WHERE initiative=? ORDER BY number DESC",
+				`SELECT q.number,q.revision,q.target,q.commitHash,q.proofs,q.checks,q.passed,a.evidence AS acceptance
+					FROM initiative_qa q LEFT JOIN initiative_qa_acceptance a ON a.attempt=q.number
+					WHERE q.initiative=? ORDER BY q.number DESC`,
 			)
 			.all(id)
 			.map((row) => ({
@@ -98,6 +206,12 @@ export class InitiativeQa {
 				proofs: JSON.parse(row.proofs) as Proof[],
 				checks: JSON.parse(row.checks) as ReturnType<typeof verifyCommit>,
 				passed: !!row.passed,
+				acceptance: row.acceptance
+					? (JSON.parse(row.acceptance) as (AcceptanceScenario & {
+							passed: boolean;
+							observed: string;
+						})[])
+					: [],
 			}));
 		const latest = history[0];
 		if (!latest) return { closed: false, history };
@@ -109,7 +223,8 @@ export class InitiativeQa {
 				latest.commitHash === active.commit &&
 				JSON.stringify(latest.proofs) === JSON.stringify(active.proofs) &&
 				JSON.stringify(latest.checks.map(({ command }) => command)) ===
-					JSON.stringify(settings(this.root).practices.checks);
+					JSON.stringify(active.checks) &&
+				latest.acceptance.length === active.scenarios.length;
 			return { closed, history };
 		} catch (error) {
 			return {
@@ -125,25 +240,42 @@ export class InitiativeQa {
 		const admission = this.db.transaction(() => this.active(id)).deferred();
 		if (p.revision !== admission.revision)
 			throw Error("Read the current approved initiative revision.");
-		const checks = settings(this.root).practices.checks;
-		if (!checks.length)
-			throw Error("Configure final QA checks before running verification.");
-		const results = verifyCommit(this.root, admission.commit, checks);
+		if (p.automatic === true) {
+			const state = this.status(id);
+			const last = state.history[0];
+			if (
+				last?.revision === admission.revision &&
+				last.commitHash === admission.commit &&
+				JSON.stringify(last.proofs) === JSON.stringify(admission.proofs) &&
+				JSON.stringify(last.checks.map(({ command }) => command)) ===
+					JSON.stringify(admission.checks)
+			)
+				return state;
+		}
+		const results = verifyCommit(this.root, admission.commit, admission.checks);
+		const evidence = admission.scenarios.map((scenario) => {
+			const result = results.find(
+				(check) => check.command === scenario.command,
+			);
+			return {
+				...scenario,
+				passed: result?.passed === true,
+				observed:
+					result?.output.trim() ||
+					(result?.passed
+						? "Command exited successfully."
+						: "Command failed without output."),
+			};
+		});
 		return this.db
 			.transaction(() => {
-				const unchanged = (() => {
-					try {
-						return (
-							JSON.stringify(this.active(id)) === JSON.stringify(admission) &&
-							JSON.stringify(settings(this.root).practices.checks) ===
-								JSON.stringify(checks)
-						);
-					} catch {
-						return false;
-					}
-				})();
+				let unchanged = false;
+				try {
+					unchanged =
+						JSON.stringify(this.active(id)) === JSON.stringify(admission);
+				} catch {}
 				const passed = unchanged && results.every((check) => check.passed);
-				this.db
+				const saved = this.db
 					.query(
 						"INSERT INTO initiative_qa(initiative,revision,target,commitHash,proofs,checks,passed) VALUES(?,?,?,?,?,?,?)",
 					)
@@ -156,6 +288,9 @@ export class InitiativeQa {
 						JSON.stringify(results),
 						+passed,
 					);
+				this.db
+					.query("INSERT INTO initiative_qa_acceptance VALUES(?,?)")
+					.run(saved.lastInsertRowid, JSON.stringify(evidence));
 				return this.status(id);
 			})
 			.immediate();

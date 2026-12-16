@@ -609,6 +609,8 @@ test("the project web client edits rules and Markdown within project memory", as
 		});
 		expect(await api("web.projectRules")).toEqual({
 			storage: "local",
+			capacity: { total: 3, review: 1 },
+			independentReview: { initiatives: true, riskAtOrAbove: null },
 			instructions: practices.instructions,
 			guides: ["README.md"],
 			privateGuidance: [],
@@ -668,6 +670,8 @@ test("the project web client edits rules and Markdown within project memory", as
 		expect(await api("web.projectRules")).toEqual({
 			storage: "local",
 			instructions: practices.instructions,
+			capacity: { total: 3, review: 1 },
+			independentReview: { initiatives: true, riskAtOrAbove: null },
 			guides: ["README.md"],
 			privateGuidance: [privatePractice],
 			privatePractices: [

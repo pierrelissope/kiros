@@ -14,6 +14,48 @@ import { serve } from "./server";
 import { checkForAutomaticUpdate, followWebUpdates, update } from "./update";
 import { serveWeb, webPort } from "./web";
 
+const workflowMethods = new Set([
+	"request.submit",
+	"request.list",
+	"request.get",
+	"request.launch",
+	"request.completeTriage",
+	"request.route",
+	"request.admit",
+	"initiative.propose",
+	"initiative.approve",
+	"initiative.begin",
+	"initiative.list",
+	"initiative.get",
+	"initiative.events",
+	"initiative.advance",
+	"initiative.qaAuthorize",
+	"initiative.qa",
+	"initiative.qaStatus",
+	"initiative.correct",
+	"dispatch.status",
+	"dispatch.configure",
+	"dispatch.enqueue",
+	"dispatch.run",
+	"dispatch.reconcile",
+	"review.policy",
+	"review.configure",
+	"review.assign",
+	"review.launch",
+	"review.checkout",
+	"review.status",
+	"review.submit",
+	"review.list",
+	"review.respond",
+	"review.arbitrate",
+	"review.correct",
+	"review.resume",
+	"feedback.get",
+	"feedback.list",
+	"feedback.save",
+	"feedback.submit",
+]);
+
 const help = `Kiros · a local software factory
 
   kiros update [--auto | --no-auto]  Update Kiros or toggle automatic updates for the CLI and web server (alias: upgrade)
@@ -62,6 +104,7 @@ const help = `Kiros · a local software factory
   kiros merge-history ID        Read the project's PR merge attempts for the objective
   kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE
   kiros api                     Read one JSON request from stdin
+  kiros workflow [METHOD [FILE|-]]  List workflow methods or run one with JSON parameters
   kiros initiative-wait ID [AFTER]  Wait for the next scoped initiative events
   kiros serve                   Serve the same API on a local Unix socket
   kiros web [--port PORT]       Open a local HTTP server for the factory web client
@@ -304,10 +347,11 @@ async function main() {
 			// Claude Code Stop hook. Nudge an owner that ends its turn before recording a plan.
 			try {
 				const input = JSON.parse((await Bun.stdin.text()) || "{}");
-				const { phase, plan } = core.call({
+				const { phase, plan, workflowRole } = core.call({
 					method: "objective.get",
 					params: { id },
-				}) as { phase: string; plan: PlanView | null };
+				}) as { phase: string; plan: PlanView | null; workflowRole?: string };
+				if (workflowRole) return;
 				const unstarted =
 					phase === "executing" &&
 					plan?.steps.some((step) => step.state === "ready") &&
@@ -329,6 +373,29 @@ async function main() {
 		}
 		let request: Request;
 		switch (cmd) {
+			case "workflow": {
+				if (!id) {
+					console.log([...workflowMethods].sort().join("\n"));
+					return;
+				}
+				if (!workflowMethods.has(id) || args.length > 2)
+					throw Error(
+						"Run kiros workflow to list methods. Pass at most one JSON file or -.",
+					);
+				const file = args[1];
+				const params =
+					file === undefined
+						? {}
+						: JSON.parse(
+								file === "-"
+									? await Bun.stdin.text()
+									: readFileSync(file, "utf8"),
+							);
+				if (!params || Array.isArray(params) || typeof params !== "object")
+					throw Error("Expected a JSON parameter object.");
+				request = { method: id, params };
+				break;
+			}
 			case "api":
 				request = JSON.parse(await Bun.stdin.text());
 				break;
@@ -854,6 +921,7 @@ async function main() {
 			)
 				process.exitCode = 1;
 		} else if (
+			cmd === "workflow" ||
 			cmd === "api" ||
 			cmd === "private-practice" ||
 			cmd === "risk-policy" ||

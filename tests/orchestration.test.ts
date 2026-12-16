@@ -7,6 +7,15 @@ import { git } from "../src/project";
 
 function fixture() {
 	const root = mkdtempSync(join(tmpdir(), "kiros-orchestration-test-"));
+	const previousPath = process.env.PATH;
+	const previousCatalog = process.env.KIROS_HOME;
+	process.env.PATH = "/usr/bin:/bin";
+	process.env.KIROS_HOME = join(root, ".git", "catalog");
+	for (const executable of ["hc", "codex", "claude"])
+		if (Bun.which(executable, { PATH: process.env.PATH }))
+			throw Error(
+				`The orchestration fixture unexpectedly resolves ${executable}.`,
+			);
 	git(root, "init", "-q", "-b", "main");
 	git(root, "config", "user.name", "Operator");
 	git(root, "config", "user.email", "operator@localhost");
@@ -22,6 +31,10 @@ function fixture() {
 		connect,
 		close() {
 			for (const core of clients) core.close();
+			if (previousPath === undefined) delete process.env.PATH;
+			else process.env.PATH = previousPath;
+			if (previousCatalog === undefined) delete process.env.KIROS_HOME;
+			else process.env.KIROS_HOME = previousCatalog;
 			rmSync(root, { force: true, recursive: true });
 		},
 	};
@@ -483,22 +496,23 @@ test("dispatch reserves review capacity, holds unattended launches, and recovers
 			owner: { runtime: "codex" },
 		});
 		expect(await run()).toMatchObject({ objective: null, authors: 2 });
-		api("objective.finish", {
+		await cli(f.root, "objective.finish", {
 			id: "a",
 			body: "Finished work.",
 			deliverables: ["report"],
 		});
-		expect(await run()).toMatchObject({ objective: "c" });
-		expect(await run()).toMatchObject({ objective: null });
+		expect(api("objective.get", { id: "c" })).toMatchObject({
+			owner: { address: "t3", runtime: "codex" },
+		});
+		expect(api("objective.get", { id: "held" })).toMatchObject({ owner: null });
 		api("dispatch.enqueue", { id: "held", runtime: "claude", mode: "manual" });
-		api("objective.finish", {
+		await cli(f.root, "objective.finish", {
 			id: "b",
 			body: "Finished work.",
 			deliverables: ["report"],
 		});
-		expect(await run()).toMatchObject({
-			objective: "held",
-			owner: { runtime: "claude" },
+		expect(api("objective.get", { id: "held" })).toMatchObject({
+			owner: { address: "t4", runtime: "claude" },
 		});
 		expect(JSON.parse(readFileSync(state, "utf8"))).toHaveLength(4);
 	} finally {
@@ -740,16 +754,26 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 				title: "Share total",
 				coordinator: "Operator",
 				target: "main",
+				scenarios: [
+					{
+						criterion: "Total is four.",
+						expected: "The combined total is 4.",
+						command: 'test "$(( $(cat left) + $(cat right) ))" -eq 4',
+						member: "right",
+					},
+				],
 				members: [
 					{
 						key: "left",
 						intent: "Provide left contribution.",
 						acceptance: "A positive contribution.",
+						check: 'test "$(cat left)" -gt 0',
 					},
 					{
 						key: "right",
 						intent: "Provide right contribution.",
 						acceptance: "A positive contribution.",
+						check: 'test "$(cat right)" -gt 0',
 					},
 				],
 			},
@@ -791,6 +815,23 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 			previous: setup,
 			storage: "local",
 		});
+		expect(() => api("initiative.qa", { id, revision: 1 })).toThrow(
+			"Approve the exact target QA commands",
+		);
+		const plan = (
+			api("initiative.get", { id }) as { qaPlan: { commands: string[] } }
+		).qaPlan;
+		expect(() =>
+			api("initiative.qaAuthorize", { id, revision: 1, commands: ["true"] }),
+		).toThrow("changed");
+		expect(() =>
+			api("initiative.qaAuthorize", {
+				id,
+				revision: 0,
+				commands: plan.commands,
+			}),
+		).toThrow("exact graph revision");
+		api("initiative.qaAuthorize", { id, revision: 1, commands: plan.commands });
 		const combined = git(f.root, "rev-parse", "HEAD").trim();
 		const failed = api("initiative.qa", { id, revision: 1 }) as {
 			closed: boolean;
@@ -798,7 +839,19 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 		};
 		expect(failed).toMatchObject({
 			closed: false,
-			history: [{ target: "main", commitHash: combined, passed: false }],
+			history: [
+				{
+					target: "main",
+					commitHash: combined,
+					passed: false,
+					acceptance: expect.arrayContaining([
+						expect.objectContaining({
+							criterion: "Total is four.",
+							passed: false,
+						}),
+					]),
+				},
+			],
 		});
 		const left = assignments.find(({ key }) => key === "left");
 		const right = assignments.find(({ key }) => key === "right");

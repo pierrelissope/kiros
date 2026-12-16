@@ -8,6 +8,7 @@ export async function runApi(root: string, call: Request) {
 		: [join(import.meta.dir, "cli.ts")];
 	const proc = Bun.spawn([process.execPath, ...cli, "api"], {
 		cwd: root,
+		env: { ...process.env },
 		stdin: new Blob([JSON.stringify(call)]),
 		stdout: "pipe",
 		stderr: "pipe",

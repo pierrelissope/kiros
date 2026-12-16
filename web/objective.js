@@ -280,7 +280,7 @@ function savedReview(objective, review) {
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
-		${actions}${content}${artifacts.join("")}
+		${actions}${!htmlPath ? `<p><a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Review result and feedback</a></p>` : ""}${content}${artifacts.join("")}
 		${checkResults(review)}${reviewRisk(review)}${patchView(review)}${next}
 	</section>`;
 }

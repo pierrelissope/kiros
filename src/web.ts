@@ -18,6 +18,7 @@ import keyboard from "../web/keyboard.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
 import projectRules from "../web/project-rules.js" with { type: "text" };
+import proposalEditor from "../web/proposal.js" with { type: "text" };
 import readerCss from "../web/reader.css" with { type: "text" };
 import readerHtml from "../web/reader.html" with { type: "text" };
 import reader from "../web/reader.js" with { type: "text" };
@@ -53,6 +54,7 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/read", ["text/html; charset=utf-8", String(readerHtml)]],
 	["/reader.css", ["text/css", readerCss]],
 	["/reader.js", ["text/javascript", reader]],
+	["/proposal.js", ["text/javascript", proposalEditor]],
 	["/app.js", ["text/javascript", app]],
 	["/keyboard.js", ["text/javascript", keyboard]],
 	["/sounds.js", ["text/javascript", sounds]],
@@ -76,6 +78,8 @@ const parameters = new Map<string, string[]>([
 	["web.overview", []],
 	["web.clarify", ["id", "ref", "revision", "question", "history", "owner"]],
 	["web.projectRules", []],
+	["dispatch.configure", ["previous", "total", "review"]],
+	["review.configure", ["previous", "initiatives", "riskAtOrAbove"]],
 	["project.setRiskPolicy", ["previous", "policy"]],
 	["web.saveProjectInstructions", ["instructions", "previous"]],
 	["web.readProjectGuide", ["path"]],
@@ -99,6 +103,25 @@ const parameters = new Map<string, string[]>([
 	["initiative.list", []],
 	["initiative.get", ["id"]],
 	["initiative.events", ["id", "after"]],
+	[
+		"initiative.begin",
+		[
+			"id",
+			"revision",
+			"evidence",
+			"runtime",
+			"authorizeMembers",
+			"authorizeReviews",
+			"authorizeQa",
+			"qaCommands",
+		],
+	],
+	[
+		"initiative.propose",
+		["id", "request", "revision", "requestRevision", "graph"],
+	],
+	["initiative.qa", ["id", "revision"]],
+	["initiative.correct", ["id", "attempt", "member", "correction", "launch"]],
 	["request.list", []],
 	[
 		"request.submit",
@@ -107,6 +130,12 @@ const parameters = new Map<string, string[]>([
 	["request.launch", ["id", "runtime", "authorizeWork"]],
 	["dispatch.status", []],
 	["review.list", ["id"]],
+	["review.status", ["id", "result"]],
+	["review.launch", ["id", "result", "runtime", "authorizeCorrection"]],
+	["review.correct", ["id", "result", "correction"]],
+	["review.respond", ["id", "result", "response"]],
+	["review.arbitrate", ["id", "result", "arbitration"]],
+	["review.resume", ["id"]],
 	["feedback.list", ["id"]],
 	[
 		"feedback.save",
@@ -148,6 +177,20 @@ export function webPort(args: string[]) {
 
 export function serveWeb(core: Kiros, port = 0) {
 	core.enablePullRequestRefresh();
+	const pending = core.call({ method: "dispatch.status" }) as {
+		tickets: { mode: string; state: string; blocked: string | null }[];
+	};
+	if (
+		pending.tickets.some(
+			(ticket) =>
+				ticket.mode === "manual" &&
+				["queued", "claimed"].includes(ticket.state) &&
+				!ticket.blocked,
+		)
+	)
+		void runApi(core.root, { method: "dispatch.reconcile" }).catch(
+			() => undefined,
+		);
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port,
@@ -263,6 +306,9 @@ export function serveWeb(core: Kiros, port = 0) {
 							{ headers },
 						);
 					case "web.projectRules": {
+						const { total, review } = core.call({
+							method: "dispatch.status",
+						}) as { total: number; review: number };
 						const { practices, storage } = settings(core.root);
 						const privatePractices = core.call({
 							method: "project.privatePractice.list",
@@ -274,6 +320,8 @@ export function serveWeb(core: Kiros, port = 0) {
 								guides: listGuides(core.root),
 								privateGuidance: privatePractices.map(({ text }) => text),
 								privatePractices,
+								capacity: { total, review },
+								independentReview: core.call({ method: "review.policy" }),
 								riskPolicy: core.call({ method: "project.riskPolicy" }),
 							},
 							{ headers },
@@ -322,6 +370,11 @@ export function serveWeb(core: Kiros, port = 0) {
 					method === "objective.followUp" ||
 					method === "feedback.submit" ||
 					method === "request.launch" ||
+					method === "initiative.begin" ||
+					method === "initiative.qa" ||
+					method === "initiative.correct" ||
+					method === "review.launch" ||
+					method === "review.resume" ||
 					method === "inbox.resolve"
 				) {
 					server.timeout(request, 0);

@@ -81,7 +81,11 @@ export class Dispatch {
 					{ count: number },
 					[]
 				>(`SELECT count(*) AS count FROM objectives o
-			WHERE o.status IN ('queued','active') AND (
+			WHERE o.status IN ('queued','active')
+			AND NOT EXISTS(SELECT 1 FROM workflow_sessions w WHERE w.objective=o.id AND w.role IN ('coordinator','review'))
+			AND NOT EXISTS(SELECT 1 FROM workflow_sessions w JOIN inbox i ON i.objective=w.objective
+				WHERE w.objective=o.id AND w.role='triage' AND i.kind='decision' AND i.answer IS NULL)
+			AND (
 				EXISTS(SELECT 1 FROM orchestration_dispatch d WHERE d.objective=o.id AND d.state='claimed')
 				OR EXISTS(SELECT 1 FROM owners a WHERE a.objective=o.id AND a.retired=0 AND a.attempted=1)
 			)`)

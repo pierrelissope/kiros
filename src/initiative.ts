@@ -7,7 +7,15 @@ type Member = {
 	key: string;
 	intent: string;
 	acceptance: string;
+	check?: string;
 	waitsFor: Dependency[];
+};
+
+export type AcceptanceScenario = {
+	criterion: string;
+	expected: string;
+	command: string;
+	member?: string;
 };
 
 type Graph = {
@@ -15,6 +23,7 @@ type Graph = {
 	coordinator: string;
 	target: string;
 	members: Member[];
+	scenarios?: AcceptanceScenario[];
 };
 type Revision = { revision: number; graph: string; approval: string | null };
 type Assignment = { key: string; objective: string };
@@ -33,6 +42,9 @@ function parseGraph(value: unknown): Graph {
 			key,
 			intent: required(item.intent, "member intent"),
 			acceptance: required(item.acceptance, "member acceptance criteria"),
+			...(item.check !== undefined && {
+				check: required(item.check, "member acceptance check"),
+			}),
 			waitsFor: dependencies(item.waitsFor ?? []),
 		};
 	});
@@ -61,11 +73,33 @@ function parseGraph(value: unknown): Graph {
 		}).exitCode !== 0
 	)
 		throw Error("Choose a valid target branch.");
+	if (p.scenarios !== undefined && !Array.isArray(p.scenarios))
+		throw Error("Target acceptance scenarios must be an array.");
+	const scenarios = Array.isArray(p.scenarios)
+		? p.scenarios.map((scenario) => {
+				const member =
+					scenario?.member === undefined
+						? undefined
+						: required(scenario.member, "affected member key");
+				if (member && !all.has(member))
+					throw Error(`Unknown acceptance scenario member: ${member}`);
+				return {
+					criterion: required(
+						scenario?.criterion,
+						"original acceptance criterion",
+					),
+					expected: required(scenario.expected, "expected target behavior"),
+					command: required(scenario.command, "acceptance command"),
+					...(member && { member }),
+				};
+			})
+		: undefined;
 	return {
 		title: required(p.title, "initiative title"),
 		coordinator: required(p.coordinator, "initiative coordinator"),
 		target,
 		members,
+		...(scenarios && { scenarios }),
 	};
 }
 
@@ -310,6 +344,18 @@ export class Initiatives {
 				return this.get(id);
 			})
 			.immediate();
+	}
+
+	assignment(objective: string) {
+		return this.db
+			.query<
+				{ initiative: string; revision: number },
+				[string]
+			>(`SELECT a.initiative,a.revision
+			FROM initiative_assignments a WHERE a.objective=? AND a.revision=(
+				SELECT max(revision) FROM initiative_revisions WHERE initiative=a.initiative AND approval IS NOT NULL
+			)`)
+			.get(objective);
 	}
 
 	targetOf(objective: string) {

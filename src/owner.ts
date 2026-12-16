@@ -37,8 +37,14 @@ type Terminal = {
 	argv: string[];
 	status?: { state: string } | null;
 };
+function runtimeBinary(name: string) {
+	return Bun.which(name, { PATH: process.env.PATH });
+}
+
 function hc(argv: string[], allowMissing = false): Terminal | null {
-	const p = Bun.spawnSync(["hc", ...argv], { timeout: 10000 });
+	const binary = runtimeBinary("hc");
+	if (!binary) throw Error("Install Herdr Core (hc) to launch a session.");
+	const p = Bun.spawnSync([binary, ...argv], { timeout: 10000 });
 	if (p.exitCode !== 0) {
 		const message = p.stderr.toString().trim() || p.stdout.toString().trim();
 		if (allowMissing && !p.signalCode) {
@@ -76,6 +82,11 @@ function lookup(row: Owner) {
 	if (term && term.labels?.["kiros-owner"] !== row.token)
 		throw Error("Terminal ownership changed. Inspect Herdr before continuing.");
 	return term;
+}
+
+export function ownerFinished(db: Database, id: string) {
+	const session = owner(db, id);
+	return session?.address && lookup(session)?.state !== "live" ? session : null;
 }
 
 export function retireOwners(db: Database, id: string, exceptToken = "") {
@@ -150,9 +161,11 @@ function sendTurn(db: Database, id: string, session: Owner, message: string) {
 			throw Error("The owner terminal requires input.");
 		if (owner(db, id)?.token !== session.token)
 			throw Error("The owner changed during notification.");
+		const binary = runtimeBinary("hc");
+		if (!binary) throw Error("Herdr Core is unavailable.");
 		sending = true;
 		const sent = Bun.spawnSync(
-			["hc", "send", "--json", term.address, message],
+			[binary, "send", "--json", term.address, message],
 			{ timeout: 90000 },
 		);
 		if (sent.exitCode !== 0 && !sent.signalCode) {
@@ -249,7 +262,7 @@ export function launch(
 	verify?: () => void,
 	kickoff?: string,
 ) {
-	if (!Bun.which("hc"))
+	if (!runtimeBinary("hc"))
 		throw Error(
 			"Install Herdr Core (hc) to launch a session, or use objective.start with an existing agent.",
 		);
@@ -268,10 +281,10 @@ export function launch(
 			const selected =
 				runtime ??
 				current?.runtime ??
-				(Bun.which("codex") ? "codex" : "claude");
+				(runtimeBinary("codex") ? "codex" : "claude");
 			if (selected !== "codex" && selected !== "claude")
 				throw Error("Choose codex or claude.");
-			if (!Bun.which(selected))
+			if (!runtimeBinary(selected))
 				throw Error(`Install ${selected} or choose another runtime.`);
 			if (current && !transfer) {
 				if (selected !== current.runtime)
@@ -371,7 +384,7 @@ export function launch(
 				"--cwd",
 				workspace,
 				"--",
-				Bun.which(reserved.runtime) ?? reserved.runtime,
+				runtimeBinary(reserved.runtime) ?? reserved.runtime,
 				...(reserved.runtime === "codex"
 					? ["--no-daemon", "--yolo", "--model", "gpt-6.2-sol"]
 					: [
@@ -385,7 +398,7 @@ export function launch(
 											hooks: [
 												{
 													type: "command",
-													command: `${JSON.stringify(Bun.which("kiros") ?? process.argv[1])} stop-guard ${id}`,
+													command: `${JSON.stringify(runtimeBinary("kiros") ?? process.argv[1])} stop-guard ${id}`,
 												},
 											],
 										},

@@ -7,6 +7,7 @@ import {
 	objectiveView,
 } from "./objective.js";
 import { projectRulesAction, projectRulesView } from "./project-rules.js";
+import { bindProposal, proposalEditor, readProposal } from "./proposal.js";
 import {
 	loadSoundPreference,
 	observeEscalations,
@@ -394,17 +395,48 @@ function triageOutcome(request, initiative) {
 	}
 }
 
+function initiativeWork(current, revision) {
+	const { members, coordinator } = current;
+	const names = new Map(members.map(({ id, key }) => [id, key]));
+	const completed = members.filter(({ status }) => status === "done").length;
+	const work = members
+		.map((member) => {
+			const { id, key, gate, phase, results, owner, title } = member;
+			const blocked = coordinator?.outcomes.find(
+				(item) => item.objective === id,
+			)?.outcome?.blocked;
+			const reasons = gate.reasons.length
+				? gate.reasons
+				: blocked
+					? [blocked]
+					: [];
+			const describe = (message) =>
+				String(message).replace(
+					/initiative-[a-f0-9]{64}/g,
+					(match) => names.get(match) ?? match,
+				);
+			const latest = results.at(-1);
+			return `<li>
+			<div class="assignment-title">
+				<span class="assignment-key">${esc(key)}</span>
+				<a href="${href(id)}">${esc(title)}</a>
+				<span class="assignment-phase">${esc(phase)}</span>
+			</div>
+			${owner || latest ? `<small>${esc([owner && [owner.runtime, owner.address ?? "launch pending"].join(" · "), latest && `Review ${latest.number}`].filter(Boolean).join(" · "))}</small>` : ""}
+			${gate.waitsFor.length ? `<div class="assignment-dependencies">Requires ${gate.waitsFor.map((edge) => `<a href="${href(edge.id)}">${esc(names.get(edge.id) ?? edge.id)} · ${esc(conditions[edge.when] ?? edge.when)}</a>`).join(" + ")}</div>` : ""}
+			${reasons.length ? `<ul class="assignment-blockers">${reasons.map((reason) => `<li>${esc(describe(reason))}</li>`).join("")}</ul>` : ""}
+		</li>`;
+		})
+		.join("");
+	return `<h2>Work in revision ${revision}</h2>
+	<p>${completed} of ${members.length} objectives accepted</p>
+	<ul class="initiative-members">${work}</ul>`;
+}
+
 function initiativeView(data) {
 	if (!data) return '<p class="empty" role="status">Loading initiatives…</p>';
 	const { initiatives, requests, current, dispatch } = data;
 	const link = (id) => `#initiative/${encodeURIComponent(id)}`;
-	const memberView = (member) => `<li>
-		<a href="${href(member.id)}">${esc(member.title)}</a>
-		<span class="fine">${esc(member.phase)}${member.owner ? ` · ${esc(member.owner.runtime)} · ${esc(member.owner.address ?? "launch pending")}` : ""}</span>
-		${member.gate.reasons.length ? `<ul>${member.gate.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}
-		${member.gate.waitsFor.length ? `<ul>${member.gate.waitsFor.map((edge) => `<li><a href="${href(edge.id)}">Prerequisite</a> · ${esc(edge.when)}</li>`).join("")}</ul>` : ""}
-		${member.results.length ? `<small>Latest review ${member.results.at(-1).number}</small>` : ""}
-	</li>`;
 	if (current) {
 		const [proposal] = current.revisions;
 		const active = current.revisions.find((revision) => revision.approval);
@@ -413,12 +445,64 @@ function initiativeView(data) {
 			<h1>${esc(proposal.graph.title)}</h1>
 			<p>Coordinator ${esc(proposal.graph.coordinator)} · Target <code>${esc(proposal.graph.target)}</code></p>
 			<p>${proposal.approval ? `Approved revision ${proposal.revision}` : `Revision ${proposal.revision} awaits approval`}</p>
-			${active ? `<h2>Work in revision ${active.revision}</h2><ul class="initiative-members">${current.members.map(memberView).join("")}</ul>` : ""}
+			${current.coordinator ? `<p><a href="${href(current.coordinator.objective)}">Open coordinator session</a> · ${esc(current.coordinator.terminal ?? "queued")} · Event ${current.coordinator.cursor}</p>` : ""}
+			${active ? initiativeWork(current, active.revision) : ""}
+			<form class="initiative-form" data-initiative-action="initiative.begin" data-qa-commands="${esc(JSON.stringify(current.qaPlan.commands))}" data-id="${esc(current.id)}" data-revision="${proposal.revision}">
+				${proposal.approval ? "" : `<label>Approval evidence <input name="evidence" required placeholder="What are you approving?"></label>`}
+				<label>Coordinator runtime <select name="runtime">
+					<option value="codex" ${current.coordinator?.runtime !== "claude" ? "selected" : ""}>Codex</option>
+					<option value="claude" ${current.coordinator?.runtime === "claude" ? "selected" : ""}>Claude</option>
+				</select></label>
+				<label><input name="authorizeMembers" type="checkbox" ${current.grant?.members ? "checked" : ""}> Authorize owners and corrections for this revision</label>
+				<label><input name="authorizeReviews" type="checkbox" ${current.grant?.reviews ? "checked" : ""}> Authorize independent reviewer launches for this revision</label>
+				<fieldset class="proposal-member">
+					<legend>Target QA authorization</legend>
+					${current.qaPlan.projectChecks.length ? `<p>Configured project checks</p><ul>${current.qaPlan.projectChecks.map((command) => `<li><code>${esc(command)}</code></li>`).join("")}</ul>` : ""}
+					${current.qaPlan.scenarios.map((scenario) => `<p>${esc(scenario.criterion)}<br>Expected ${esc(scenario.expected)}<br><code>${esc(scenario.command)}</code></p>`).join("")}
+					${current.qaPlan.missing.length ? `<ul>${current.qaPlan.missing.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}
+					<label><input name="authorizeQa" type="checkbox" ${current.qaPlan.authorized ? "checked" : ""} ${current.qaPlan.missing.length ? "disabled" : ""}> Authorize these exact target QA commands for revision ${proposal.revision}</label>
+				</fieldset>
+				<div><button class="btn primary" type="submit">${proposal.approval ? "Start or resume coordinator" : `Approve revision ${proposal.revision} and start coordinator`}</button></div>
+			</form>
+			<details id="initiative-edit">
+				<summary>Revise proposal</summary>
+				<form class="initiative-form" data-initiative-action="initiative.propose" data-id="${esc(current.id)}" data-revision="${proposal.revision}" data-request="${esc(current.request)}">
+					${proposalEditor(proposal.graph)}
+					<div><button class="btn" type="submit">Save new proposal revision</button></div>
+				</form>
+			</details>
+			${
+				proposal.approval
+					? `<form class="initiative-form" data-initiative-action="initiative.qa" data-id="${esc(current.id)}" data-revision="${proposal.revision}">
+				<div><button class="btn" type="submit" ${current.qaPlan.authorized ? "" : "disabled"}>Verify target commit</button></div>
+			</form>`
+					: ""
+			}
+
 			${
 				current.qa?.history.length
 					? `<h2>Target QA</h2>
 				<p>${current.qa.closed ? "Verified on target" : "Initiative remains open"}</p>
-				<ul>${current.qa.history.map((run) => `<li>${esc(run.target)} · <code>${esc(run.commitHash.slice(0, 9))}</code> · ${run.passed ? "Passed" : "Unsuccessful"}</li>`).join("")}</ul>`
+				${current.qa.reason ? `<p>${esc(current.qa.reason)}</p>` : ""}
+				<ul>${current.qa.history
+					.map(
+						(
+							run,
+						) => `<li>${esc(run.target)} · <code>${esc(run.commitHash.slice(0, 9))}</code> · ${run.passed ? "Passed" : "Unsuccessful"}
+					<ul>${run.acceptance.map((entry) => `<li>${esc(entry.criterion)} · ${entry.passed ? "Passed" : "Failed"}<p>${esc(entry.observed)}</p></li>`).join("")}</ul>
+				</li>`,
+					)
+					.join("")}</ul>
+				${
+					!current.qa.history[0].passed &&
+					current.qa.history[0].checks.some((check) => !check.passed)
+						? `<form class="initiative-form" data-initiative-action="initiative.correct" data-id="${esc(current.id)}" data-revision="${proposal.revision}" data-attempt="${current.qa.history[0].number}">
+					<label>Affected member <select name="member">${current.members.map((member) => `<option value="${esc(member.key)}">${esc(member.title)}</option>`).join("")}</select></label>
+					<label>Target QA correction <textarea rows="3" name="correction" required></textarea></label>
+					<div><button class="btn" type="submit">Request and start target correction</button></div>
+				</form>`
+						: ""
+				}`
 					: ""
 			}
 			<h2>Graph revisions</h2>
@@ -435,7 +519,7 @@ function initiativeView(data) {
 					.map(
 						(
 							member,
-						) => `<li><b>${esc(member.key)}</b> · ${esc(member.acceptance)}
+						) => `<li><b>${esc(member.key)}</b> · ${esc(member.intent)}<p>Acceptance criteria · ${esc(member.acceptance)}</p>
 					${member.waitsFor.length ? `<ul>${member.waitsFor.map((edge) => `<li>${esc(edge.id)} · ${esc(edge.when)}</li>`).join("")}</ul>` : ""}
 				</li>`,
 					)
@@ -568,7 +652,17 @@ function render() {
 					? Array.from(view.querySelectorAll("details[open]"), (el) => el.id)
 					: [],
 			);
+			const draft = view.querySelector("#initiative-edit[open] form");
 			view.innerHTML = html;
+			const editor = view.querySelector("#initiative-edit form");
+			if (
+				editor &&
+				draft &&
+				editor.dataset.id === draft.dataset.id &&
+				editor.dataset.revision === draft.dataset.revision
+			) {
+				editor.replaceWith(draft);
+			} else bindProposal(editor);
 			const intake = view.querySelector("#new-request");
 			if (intake && requestDraft)
 				for (const [name, value] of Object.entries(requestDraft.values)) {
@@ -1190,6 +1284,47 @@ installKeyboard({
 		return $("#singleKeys");
 	},
 });
+async function initiativeAction(form) {
+	const { id, revision, request, initiativeAction: method } = form.dataset;
+	const values = Object.fromEntries(new FormData(form));
+	const params = { id, revision: Number(revision) };
+	if (method === "initiative.begin")
+		Object.assign(params, {
+			evidence: values.evidence,
+			runtime: values.runtime,
+			authorizeMembers: form.elements.authorizeMembers.checked,
+			authorizeReviews: form.elements.authorizeReviews.checked,
+			authorizeQa: form.elements.authorizeQa.checked,
+			qaCommands: JSON.parse(form.dataset.qaCommands),
+		});
+	if (method === "initiative.correct")
+		Object.assign(params, {
+			attempt: Number(form.dataset.attempt),
+			member: values.member,
+			correction: values.correction,
+			launch: true,
+		});
+	if (method === "initiative.propose")
+		Object.assign(params, {
+			request,
+			graph: readProposal(form, orchestration.current.revisions[0].graph),
+		});
+	const result = await api(method, params);
+	if (result.launch?.blocked) tell(result.launch.blocked);
+	else if (method === "initiative.qa")
+		tell(
+			result.closed
+				? "Verified on target."
+				: "Target QA did not close the initiative.",
+		);
+	else
+		tell(
+			method === "initiative.propose"
+				? "Proposal saved."
+				: "Coordinator launch approved.",
+		);
+}
+
 function captureRequest(form) {
 	const values = Object.fromEntries(new FormData(form));
 	return { ...values, authorizeWork: form.elements.authorizeWork.checked };
@@ -1197,7 +1332,12 @@ function captureRequest(form) {
 
 document.addEventListener("submit", async (event) => {
 	const form = event.target;
-	if (!form.matches("#new-request, [data-launch-triage]")) return;
+	if (
+		!form.matches(
+			"#new-request, [data-launch-triage], [data-initiative-action]",
+		)
+	)
+		return;
 	event.preventDefault();
 	if (busy) return;
 	busy = true;
@@ -1205,6 +1345,10 @@ document.addEventListener("submit", async (event) => {
 	submitter.disabled = true;
 	let id = form.dataset.launchTriage;
 	try {
+		if (form.dataset.initiativeAction) {
+			await initiativeAction(form);
+			return;
+		}
 		const values = captureRequest(form);
 		if (!id) {
 			requestDraft ??= { id: crypto.randomUUID(), values };

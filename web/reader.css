@@ -78,3 +78,11 @@
 		border-block-start: 1px solid #d5d5d5;
 	}
 }
+
+.reader-report {
+	flex: 1;
+	min-width: 0;
+	overflow: auto;
+	padding: clamp(1rem, 3vw, 3rem);
+	background: var(--paper);
+}

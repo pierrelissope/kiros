@@ -42,6 +42,7 @@ import {
 	launch,
 	notifyDecision,
 	owner,
+	ownerFinished,
 	retireOwners,
 } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
@@ -387,6 +388,9 @@ export class Kiros {
 		return {
 			...fields,
 			...progress,
+			...(this.workflowSessions.forObjective(row.id) && {
+				workflowRole: this.workflowSessions.forObjective(row.id)?.role,
+			}),
 			...deliveries,
 			pullRequest,
 			memory: hasMemory ? memoryIndex : null,
@@ -466,6 +470,80 @@ export class Kiros {
 		}
 	}
 
+	private drainAuthorized() {
+		const outcomes = [];
+		for (let slot = 0; slot < this.dispatch.policy().total; slot++) {
+			try {
+				const result = this.dispatch.run(
+					{},
+					(id) => this.dispatchBlock(id),
+					(id, runtime) => this.runOwner(id, runtime),
+				);
+				if (!result.objective) break;
+				outcomes.push(result);
+			} catch (error) {
+				outcomes.push({
+					blocked: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		return outcomes;
+	}
+
+	private initiativeEvents(p: Record<string, unknown>) {
+		const id = required(p.id, "initiative id");
+		if (this.workflowSessions.find("coordinator", id)) {
+			const graph = this.initiatives
+				.get(id)
+				.revisions.find((revision) => revision.approval)?.graph;
+			if (graph) {
+				const head = Bun.spawnSync(
+					[
+						"git",
+						"-C",
+						this.root,
+						"rev-parse",
+						"--verify",
+						`refs/heads/${graph.target}^{commit}`,
+					],
+					{
+						stdout: "pipe",
+						stderr: "ignore",
+					},
+				);
+				if (head.exitCode === 0)
+					this.workflowSessions.observeTarget(
+						id,
+						head.stdout.toString().trim(),
+					);
+			}
+		}
+		return this.initiatives.events(p);
+	}
+
+	private runWorkflow(
+		session: { objective: string; runtime: "codex" | "claude" },
+		review = false,
+	) {
+		const previous = ownerFinished(this.db, session.objective);
+		if (previous)
+			return {
+				objective: session.objective,
+				owner: this.runOwner(session.objective, session.runtime, {
+					from: previous.token,
+					checkpoint: "Resume the durable workflow record.",
+				}),
+			};
+		return review ||
+			this.workflowSessions.forObjective(session.objective)?.role ===
+				"coordinator"
+			? {
+					objective: session.objective,
+					owner: this.runOwner(session.objective, session.runtime),
+				}
+			: this.runTicket(session.objective);
+	}
+
 	private requestView(id: string) {
 		const request = this.intake.get({ id });
 		const session = this.workflowSessions.find("triage", id);
@@ -499,7 +577,7 @@ export class Kiros {
 			runtime: session.runtime,
 			mode: "manual",
 		});
-		const launch = this.runTicket(session.objective);
+		const launch = this.runWorkflow(session);
 		return { ...this.requestView(id), launch };
 	}
 
@@ -509,6 +587,7 @@ export class Kiros {
 		if (!session)
 			throw Error("Launch the intake worker before submitting triage.");
 		this.workflowSessions.checkTerminal(session, process.env.HC_TERMINAL_ID);
+		this.checkGate(this.objective(session.objective, "read"));
 		const admitted = this.db
 			.transaction(() => {
 				const routed = this.intake.route(p, (objective) =>
@@ -560,7 +639,195 @@ export class Kiros {
 			})
 			.immediate();
 		if (admitted && session.authorizeWork) this.runTicket(admitted);
+		this.drainAuthorized();
 		return this.requestView(id);
+	}
+
+	private initiativeGrant(objective: string) {
+		const active = this.initiatives.assignment(objective);
+		return active
+			? this.workflowSessions.grant(active.initiative, active.revision)
+			: null;
+	}
+
+	private beginInitiative(p: Record<string, unknown>) {
+		const id = required(p.id, "initiative id");
+		const revision = reviewNumber(p.revision);
+		const session = this.db
+			.transaction(() => {
+				const state = this.initiatives.get(id);
+				const current = state.revisions[0];
+				if (!current || current.revision !== revision)
+					throw Error(
+						"Read the latest initiative revision before approving it.",
+					);
+				if (!current.approval)
+					this.initiatives.approve(p, (params) =>
+						this.call({ method: "objective.add", params }),
+					);
+				if (p.authorizeQa === true)
+					this.initiativeQa.authorize({ id, revision, commands: p.qaCommands });
+				this.workflowSessions.authorize(
+					id,
+					revision,
+					p.runtime,
+					p.authorizeMembers === true,
+					p.authorizeReviews === true,
+				);
+				return this.workflowSessions.create(
+					"coordinator",
+					id,
+					0,
+					p.runtime,
+					false,
+					(objective, intent) => this.addWorkflowObjective(objective, intent),
+				);
+			})
+			.immediate();
+		const launch = this.runWorkflow(session);
+		return {
+			initiative: this.call({ method: "initiative.get", params: { id } }),
+			launch,
+		};
+	}
+
+	private advanceInitiative(p: Record<string, unknown>) {
+		const id = required(p.id, "initiative id");
+		const initiative = this.initiatives.get(id);
+		const active = initiative.revisions.find((revision) => revision.approval);
+		if (!active || active.revision !== p.revision)
+			throw Error(
+				"Read the current approved initiative revision before advancing.",
+			);
+		const coordinator = this.workflowSessions.find("coordinator", id);
+		if (!coordinator) throw Error("Start the initiative coordinator from Web.");
+		this.workflowSessions.checkTerminal(
+			coordinator,
+			process.env.HC_TERMINAL_ID,
+		);
+		const cursor = this.workflowSessions.cursor(coordinator.objective);
+		const events = this.initiativeEvents({ id, after: cursor }) as {
+			number: number;
+		}[];
+		const grant = this.workflowSessions.grant(id, active.revision);
+		const outcomes = [];
+		for (const { key, objective } of active.assignments) {
+			const row = this.objective(objective, "delete");
+			let outcome: unknown = null;
+			if (["queued", "active"].includes(row.status)) {
+				const blocked = this.dispatchBlock(objective);
+				if (blocked) outcome = { blocked };
+				else if (!owner(this.db, objective) && grant?.members) {
+					this.dispatch.enqueue({
+						id: objective,
+						runtime: grant.runtime,
+						mode: "manual",
+					});
+					outcome = this.runTicket(objective);
+				} else if (!owner(this.db, objective))
+					outcome = { blocked: "Approve an owner launch in Web." };
+			}
+			const latest = this.latest(objective);
+			if (
+				row.status === "ready" &&
+				latest &&
+				this.reviewBlocked(objective, latest.number)
+			) {
+				if (grant?.reviews) {
+					try {
+						outcome = this.launchReview({
+							id: objective,
+							result: latest.number,
+							runtime: grant.runtime,
+						});
+					} catch (error) {
+						outcome = {
+							blocked: error instanceof Error ? error.message : String(error),
+						};
+					}
+				} else
+					outcome = {
+						blocked: "Approve an independent reviewer launch in Web.",
+					};
+			}
+			if (outcome) outcomes.push({ key, objective, outcome });
+		}
+		let qa: unknown;
+		if (this.initiativeQa.preview(id).authorized) {
+			try {
+				const result = this.initiativeQa.run({
+					id,
+					revision: active.revision,
+					automatic: true,
+				});
+				qa = { closed: result.closed };
+			} catch (error) {
+				qa = {
+					blocked: error instanceof Error ? error.message : String(error),
+				};
+			}
+		}
+		const lastSeen = events.at(-1)?.number ?? cursor;
+		this.workflowSessions.saveCursor(coordinator.objective, lastSeen);
+		this.workflowSessions.saveProgress(coordinator.objective, outcomes);
+		return { cursor: lastSeen, outcomes, qa };
+	}
+
+	private launchReview(p: Record<string, unknown>) {
+		const id = required(p.id, "objective id");
+		const result = reviewNumber(p.result);
+		const session = this.db
+			.transaction(() => {
+				const row = this.objective(id);
+				if (row.status !== "ready" || this.latest(id)?.number !== result)
+					throw Error(
+						"Choose the latest passing result before starting review.",
+					);
+				const existing = this.workflowSessions.find("review", id, result);
+				if (existing) return existing;
+				if (this.reviews.list(id).some((round) => round.result === result))
+					throw Error("This result already has an assigned reviewer.");
+				if (
+					this.workflowSessions.reviewSlotsInUse() >=
+					this.dispatch.policy().review
+				)
+					throw Error(
+						"Independent review capacity is full. Retry when a slot is available.",
+					);
+				return this.workflowSessions.create(
+					"review",
+					id,
+					result,
+					p.runtime,
+					p.authorizeCorrection === true,
+					(objective, intent) => this.addWorkflowObjective(objective, intent),
+				);
+			})
+			.immediate();
+		return this.runWorkflow(session, true);
+	}
+
+	private reviewSession(id: string, result: number) {
+		const session = this.workflowSessions.find("review", id, result);
+		if (!session) return null;
+		const terminal = process.env.HC_TERMINAL_ID;
+		this.workflowSessions.checkTerminal(session, terminal);
+		const round = this.reviews
+			.list(id)
+			.find((round) => round.result === result);
+		if (terminal && round?.reviewer !== terminal)
+			this.reviews.assign(
+				id,
+				{
+					result,
+					reviewer: terminal,
+					previous: round?.reviewer,
+					evidence:
+						"Kiros recovered this managed reviewer session after terminal loss.",
+				},
+				undefined,
+			);
+		return session;
 	}
 
 	private startingRef(id: string) {
@@ -965,8 +1232,23 @@ export class Kiros {
 					p,
 					process.env.HC_TERMINAL_ID,
 				);
+			case "review.status": {
+				const id = this.objective(p.id, "read").id;
+				const result = reviewNumber(p.result);
+				const session = this.workflowSessions.find("review", id, result);
+				return {
+					required: this.reviewBlocked(id, result),
+					latest: this.latest(id)?.number === result,
+					session: session
+						? { ...session, terminal: this.workflowSessions.terminal(session) }
+						: null,
+				};
+			}
+			case "review.launch":
+				return this.launchReview(p);
 			case "review.checkout": {
 				const row = this.objective(p.id, "read");
+				this.reviewSession(row.id, reviewNumber(p.result));
 				const terminal = process.env.HC_TERMINAL_ID;
 				const review = this.reviews.checkout(row.id, p.result, terminal);
 				const workspace = checkout(
@@ -990,7 +1272,51 @@ export class Kiros {
 				}) as Review;
 				if (saved.stale !== false)
 					throw Error("The reviewed checkout has changed or is unavailable.");
-				return this.reviews.submit(id, p, process.env.HC_TERMINAL_ID);
+				const session = this.reviewSession(id, reviewNumber(p.result));
+				const result = this.db
+					.transaction(() => {
+						const verdict = this.reviews.submit(
+							id,
+							p,
+							process.env.HC_TERMINAL_ID,
+						);
+						if (session) this.workflowSessions.finish(session);
+						if (
+							session &&
+							verdict?.verdict === "changes" &&
+							(session.authorizeWork || this.initiativeGrant(id)?.members) &&
+							this.reviews
+								.list(id)
+								.filter((round) => round.verdict === "changes").length < 3
+						) {
+							const findings = (
+								JSON.parse(verdict.findings ?? "[]") as {
+									severity: string;
+									text: string;
+									evidence: string;
+								}[]
+							)
+								.filter(({ severity }) => severity === "blocking")
+								.map(({ text, evidence }) => `${text} Evidence: ${evidence}`)
+								.join("\n");
+							this.reviews.correct(id, {
+								result: p.result,
+								correction: findings,
+							});
+						}
+						return verdict;
+					})
+					.immediate();
+				const row = this.objective(id);
+				const follow = currentFollowUp(this.db, id);
+				if (
+					session &&
+					follow?.review === saved.number &&
+					row.workspace &&
+					this.gate(row).open
+				)
+					dispatchFollowUp(this.db, follow, row.workspace);
+				return result;
 			}
 			case "review.respond":
 				return this.reviews.respond(this.objective(p.id).id, p);
@@ -1006,14 +1332,25 @@ export class Kiros {
 				this.checkGate(row);
 				return dispatchFollowUp(this.db, follow, row.workspace);
 			}
+			case "initiative.begin":
+				return this.beginInitiative(p);
+			case "initiative.advance":
+				return this.advanceInitiative(p);
 			case "initiative.qa":
 				return this.initiativeQa.run(p);
+			case "initiative.qaAuthorize":
+				return this.initiativeQa.authorize(p);
 			case "initiative.qaStatus":
 				return this.initiativeQa.status(required(p.id, "initiative id"));
-			case "initiative.correct":
-				return this.initiativeQa.correct(p);
+			case "initiative.correct": {
+				const follow = this.initiativeQa.correct(p);
+				const row = this.objective(follow.objective);
+				return p.launch === true && row.workspace && this.gate(row).open
+					? dispatchFollowUp(this.db, follow, row.workspace)
+					: follow;
+			}
 			case "initiative.events":
-				return this.initiatives.events(p);
+				return this.initiativeEvents(p);
 			case "initiative.list":
 				return this.initiatives.list();
 			case "initiative.get": {
@@ -1025,7 +1362,25 @@ export class Kiros {
 				);
 				return {
 					...initiative,
+					coordinator: (() => {
+						const session = this.workflowSessions.find(
+							"coordinator",
+							initiative.id,
+						);
+						return session
+							? {
+									...session,
+									terminal: this.workflowSessions.terminal(session),
+									cursor: this.workflowSessions.cursor(session.objective),
+									outcomes: this.workflowSessions.progress(session.objective),
+								}
+							: null;
+					})(),
+					grant: active
+						? this.workflowSessions.grant(initiative.id, active.revision)
+						: null,
 					qa: this.initiativeQa.status(initiative.id),
+					qaPlan: this.initiativeQa.preview(initiative.id),
 					members:
 						active?.assignments.map(({ key, objective }) => ({
 							key,
@@ -1153,6 +1508,8 @@ export class Kiros {
 					.transaction(() => {
 						const row = this.openObjective(p.id);
 						if (!row.workspace) throw Error("Start this objective first.");
+						if (this.workflowSessions.forObjective(row.id))
+							throw Error("Use the role workflow for this internal session.");
 						const f = currentFollowUp(this.db, row.id);
 						if (method === "objective.plan") {
 							if (p.followUpOf !== undefined && p.followUpOf !== f?.review)
@@ -1231,7 +1588,9 @@ export class Kiros {
 						`SELECT *, rowid AS createdOrder,
                          (SELECT max(number) FROM notes WHERE objective=objectives.id AND kind='completion') AS completedOrder,
                          (SELECT max(number) FROM results WHERE objective=objectives.id) AS reviewOrder
-                         FROM objectives WHERE status!='deleted' ORDER BY rowid`,
+                         FROM objectives WHERE status!='deleted'
+                         AND NOT EXISTS(SELECT 1 FROM workflow_sessions w WHERE w.objective=objectives.id)
+                         ORDER BY rowid`,
 					)
 					.all()
 					.map((row) => {
@@ -1276,8 +1635,11 @@ export class Kiros {
 				return this.start(p.id);
 			case "objective.complete":
 				return this.complete(p.id, reviewNumber(p.review));
-			case "objective.finish":
-				return this.finish(
+			case "objective.finish": {
+				const id = this.objective(p.id).id;
+				if (this.workflowSessions.forObjective(id))
+					throw Error("Use the role workflow for this internal session.");
+				const saved = this.finish(
 					p.id,
 					p.body,
 					inputDeliverables(p),
@@ -1285,6 +1647,32 @@ export class Kiros {
 					p.html,
 					p.mergeProof,
 				);
+				this.drainAuthorized();
+				const grant = this.workflowSessions.lastReviewAuthorization(id);
+				if (
+					grant &&
+					grant.revision < saved.number &&
+					this.objective(id).status === "ready"
+				) {
+					try {
+						this.launchReview({
+							id,
+							result: saved.number,
+							runtime: grant.runtime,
+							authorizeCorrection: true,
+						});
+					} catch (error) {
+						return {
+							...saved,
+							reviewLaunchBlocked:
+								error instanceof Error ? error.message : String(error),
+						};
+					}
+				}
+				return saved;
+			}
+			case "dispatch.reconcile":
+				return this.drainAuthorized();
 			case "dispatch.status":
 				return this.dispatch.status((id) => this.dispatchBlock(id));
 			case "dispatch.configure":
@@ -1312,12 +1700,14 @@ export class Kiros {
 				);
 				return result.owner ?? result;
 			}
-			case "objective.handoff":
+			case "objective.handoff": {
+				const row = this.openObjective(p.id);
 				if (!p.runtime) throw Error("Choose the destination runtime.");
-				return this.runOwner(p.id, p.runtime, {
+				return this.runOwner(row.id, p.runtime, {
 					from: required(p.from, "current owner token"),
 					checkpoint: required(p.checkpoint, "handoff summary"),
 				});
+			}
 			case "result.get": {
 				const row = this.objective(p.id, "read");
 				const saved =
