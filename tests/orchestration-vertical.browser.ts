@@ -102,28 +102,58 @@ try {
 		core.call({ method: "request.list" }) as {
 			id: string;
 			text: string;
+			attachments: string[];
+			requirements: string[];
+			decisions: string[];
 			route?: { kind: string };
-			triage: { terminal?: string };
+			triage: { terminal?: string; authorizeWork?: number };
 		}[];
 	const request = (text: string) =>
 		requests().find((item) => item.text === text);
-	const openRequests = () =>
-		page.goto(new URL("#initiatives", web.address).href);
 	const submit = async (text: string, runtime = "codex") => {
-		await openRequests();
-		const form = page.locator("#new-request");
-		await form.getByLabel("New request").fill(text);
-		await form.getByLabel("Triage runtime").selectOption(runtime);
+		await page.goto(new URL("#all", web.address).href);
+		await page
+			.locator("#rail")
+			.getByRole("button", { name: "New request", exact: true })
+			.click();
+		const form = page.locator("#factoryDialog form");
+		await form.getByRole("textbox", { name: "Request" }).fill(text);
+		await form.getByRole("combobox", { name: "Triage runtime" }).click();
+		await page
+			.getByRole("option", {
+				name: runtime === "claude" ? "Claude" : "Codex",
+				exact: true,
+			})
+			.click();
+		if (runtime === "claude") {
+			await form
+				.getByText("Requirements and prior decisions", { exact: true })
+				.click();
+			await form.getByLabel("Attachments and references").fill("existing.txt");
+			await form
+				.getByLabel("Explicit requirements")
+				.fill("Use the existing project.");
+			await form.getByLabel("Prior decisions").fill("Keep current behavior.");
+			await form
+				.getByLabel("Also authorize one owner", { exact: false })
+				.check();
+		}
 		await form.getByRole("button", { name: "Submit and start triage" }).click();
 		await page.getByText(text, { exact: true }).waitFor();
+		assert.equal(new URL(page.url()).hash, "#initiatives");
+		assert.equal(await page.locator('#view textarea[name="text"]').count(), 0);
 	};
 	assert.deepEqual(requests(), []);
 	await submit("Is the existing filter available?", "claude");
-	await until(
+	const existing = await until(
 		() => request("Is the existing filter available?"),
 		(item) => item?.route?.kind === "available",
 		"Claude triage",
 	);
+	assert.deepEqual(existing?.attachments, ["existing.txt"]);
+	assert.deepEqual(existing?.requirements, ["Use the existing project."]);
+	assert.deepEqual(existing?.decisions, ["Keep current behavior."]);
+	assert.equal(existing?.triage.authorizeWork, 1);
 	await page
 		.getByText("Open existing.txt and read an enabled filter.", {
 			exact: false,

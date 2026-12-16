@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { Kiros } from "../src/core";
 import { git } from "../src/project";
 import { serveWeb } from "../src/web";
+import { isolateBrowserTest } from "./fixtures/isolated-path";
+
+isolateBrowserTest(import.meta.path);
+
+const evidence = process.argv[2] ? resolve(process.argv[2]) : null;
+if (evidence) mkdirSync(evidence, { recursive: true });
 
 const browser = await chromium.launch();
 const temp = mkdtempSync(join(tmpdir(), "kiros-keyboard-"));
@@ -236,7 +242,7 @@ try {
 	}
 
 	await press("n");
-	const input = page.getByRole("textbox", { name: "Desired outcome" });
+	const input = page.getByRole("textbox", { name: "Request" });
 	await input.waitFor();
 	await page.keyboard.type("jk ?/ gq n");
 	assert.equal(await input.inputValue(), "jk ?/ gq n");
@@ -365,17 +371,20 @@ try {
 		owned.ownerRuntime = "codex";
 		await route.fulfill({ response, json });
 	});
-	const codex = page.getByRole("option", {
-		name: "Codex",
-		includeHidden: true,
-	});
+	const codex = page
+		.locator('#view .select[data-name="owner"]')
+		.getByRole("option", {
+			name: "Codex",
+			exact: true,
+			includeHidden: true,
+		});
 	await codex.waitFor({ state: "attached" });
 	assert.equal(await scrollOffset(), offsetAtLast);
 	assert.ok(await last.evaluate((el) => el.matches(":focus")));
 	await filter.fill("Scroll objective 2");
 	assert.equal(await rows.getByRole("link").count(), 6);
 	await owners.click();
-	await page.getByRole("option", { name: "Codex" }).click();
+	await codex.click();
 	assert.equal(await rows.getByRole("link").count(), 1);
 	await rows.getByRole("link").click();
 	await page.getByRole("heading", { name: "Scroll objective 24" }).waitFor();
@@ -556,8 +565,10 @@ try {
 		return el.scrollTop;
 	});
 	assert.ok(queueOffset > 0);
-	await updating.getByRole("button", { name: "New objective" }).click();
-	const draft = updating.locator("#field-intent");
+	await updating
+		.getByRole("button", { name: "New request", exact: true })
+		.click();
+	const draft = updating.getByRole("textbox", { name: "Request" });
 	await draft.fill("Keep my draft");
 	await updating.evaluate(() => {
 		document.documentElement.dataset.instance = "previous";
@@ -575,6 +586,104 @@ try {
 		queueOffset,
 	);
 	assert.equal(new URL(updating.url()).hash, "#all");
+
+	await updating.keyboard.press("Control+k");
+	await updating
+		.getByRole("option", { name: "New request", exact: true })
+		.waitFor();
+	await updating.keyboard.press("Enter");
+	await draft.fill("Check why the activity filter resets.");
+	await updating
+		.getByText("Requirements and prior decisions", { exact: true })
+		.click();
+	await updating
+		.getByLabel("Attachments and references")
+		.fill("docs/activity.md");
+	await updating
+		.getByLabel("Explicit requirements")
+		.fill("Keep the selected filter.");
+	await updating
+		.getByLabel("Prior decisions")
+		.fill("Use the existing queue controls.");
+	await updating
+		.getByLabel("Also authorize one owner", { exact: false })
+		.check();
+	await updating.setViewportSize({ width: 1440, height: 900 });
+	if (evidence)
+		await updating.screenshot({ path: join(evidence, "request.png") });
+	await updating.getByText("Advanced options", { exact: true }).click();
+	await updating
+		.getByRole("button", { name: "Direct objective", exact: true })
+		.click();
+	assert.equal(
+		await draft.inputValue(),
+		"Check why the activity filter resets.",
+	);
+	await draft.fill("Keep the typed request when switching modes.");
+	await updating
+		.getByRole("button", { name: "Back to triage", exact: true })
+		.click();
+	assert.equal(
+		await draft.inputValue(),
+		"Keep the typed request when switching modes.",
+	);
+	await updating.getByText("Advanced options", { exact: true }).click();
+	await updating
+		.getByRole("button", { name: "Direct objective", exact: true })
+		.click();
+	assert.equal(
+		await updating.getByLabel("Attachments and references").inputValue(),
+		"docs/activity.md",
+	);
+	assert.equal(
+		await updating
+			.getByLabel("Also authorize one owner", { exact: false })
+			.count(),
+		0,
+	);
+	await updating.getByRole("combobox", { name: "Wait for objective" }).click();
+	await updating.locator('#select-parent-list [data-value="release"]').click();
+	await updating.getByRole("combobox", { name: "Start after" }).click();
+	await updating
+		.getByRole("option", { name: "PR merged", exact: true })
+		.click();
+	if (evidence)
+		await updating.screenshot({ path: join(evidence, "classic.png") });
+	await updating
+		.getByRole("button", { name: "Add to queue", exact: true })
+		.click();
+	await updating
+		.getByRole("heading", {
+			name: "Keep the typed request when switching modes.",
+		})
+		.waitFor();
+	const created = (
+		core.call({ method: "objective.list" }) as { id: string; intent: string }[]
+	).find((item) =>
+		item.intent.startsWith("Keep the typed request when switching modes."),
+	);
+	assert.ok(created);
+	assert.equal(
+		created.intent,
+		[
+			"Keep the typed request when switching modes.",
+			"Attachment: docs/activity.md",
+			"Requirement: Keep the selected filter.",
+			"Prior decision: Use the existing queue controls.",
+		].join("\n"),
+	);
+	const queued = core.call({
+		method: "objective.get",
+		params: { id: created.id },
+	}) as {
+		status: string;
+		owner: unknown;
+		gate: { waitsFor: { id: string; when: string }[] };
+	};
+	assert.equal(queued.status, "queued");
+	assert.equal(queued.owner, null);
+	assert.deepEqual(queued.gate.waitsFor, [{ id: "release", when: "merged" }]);
+	assert.deepEqual(core.call({ method: "request.list" }), []);
 	console.log(
 		"Passed objective list scrolling, PR groups and filters, prompt expansion, responsive clamping, keyboard navigation, form editing and focus after a live update.",
 	);
