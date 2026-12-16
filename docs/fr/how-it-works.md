@@ -20,6 +20,22 @@ Un objectif décrit le résultat attendu, ses prérequis et les livrables. Son a
 | Livraison | Tu lis une version précise du résultat. Pour une PR, sa description contient la revue et le commit vérifié. Après une modification, l’agent vérifie le nouveau commit avant de mettre à jour la PR. |
 | Acceptation | Après avoir lu la dernière revue réussie, exécute `kiros complete ID REVUE` pour passer l’objectif à `done`. Une demande de suivi sur cette revue rouvre l’objectif. |
 
+
+
+## Comprendre le parcours
+
+<figure class="doc-flow">
+<figcaption>Qui décide à chaque étape ?</figcaption>
+<ol>
+<li><strong>Triage</strong><span>Périmètre et preuves</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+<li><strong>Toi</strong><span>Plan et autorisations</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+<li><strong>Responsables</strong><span>Étapes et résultats</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+<li><strong>Coordinateur</strong><span>QA des initiatives</span></li>
+</ol>
+</figure>
+
+[Triage et choix du playbook](routing.md) · [Objectifs, workers et étapes](objectives.md) · [Initiatives et révisions du plan](initiatives.md) · [De la demande à la livraison](orchestration.md)
+
 ## Changer une pratique
 
 Pour un projet Bun avec lockfile et script de test, `.kiros/factory.json` peut contenir ces choix.
