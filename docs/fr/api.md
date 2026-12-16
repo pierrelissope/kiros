@@ -210,6 +210,8 @@ Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le cor
 
 | Méthode | Paramètres | Résultat |
 | --- | --- | --- |
+| `codexModel.get` | [id] | [`kiros codex-model show [ID]`](cli.md#codex) → `{model, source}` |
+| `codexModel.set` | model, [id] | `kiros codex-model set MODEL [ID]` · `model: null` → `kiros codex-model reset [ID]` |
 | `objective.run` | id, [runtime] | Lance ou retrouve le terminal principal. Runtime vaut codex ou claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Passe le token du propriétaire actuel dans from. Enregistre la synthèse et change de session. |
 | `objective.followUp` | id, review, text, [fileIds] | Rouvre la dernière version, transmet la demande au routeur et renvoie le statut d’envoi. |

@@ -42,6 +42,20 @@ Pour des changements à intégrer au dépôt, l’agent livre par défaut une PR
 
 L’acceptation enregistre ta décision de revue. La publication d’une PR et sa fusion dans Git sont deux actions distinctes. Un résultat accepté satisfait un prérequis de résultat vérifié. Un prérequis d’intégration exige aussi que le commit vérifié figure dans l’historique Git de départ de l’objectif dépendant. [Piloter les objectifs](coordination.md)
 
+### Codex
+
+```sh
+kiros codex-model set gpt-6.3-astra
+kiros codex-model set gpt-6.2-sol export
+kiros codex-model show export
+# {"model":"gpt-6.2-sol","source":"objective"}
+kiros codex-model reset export
+kiros codex-model show
+# {"model":"gpt-6.3-astra","source":"user"}
+kiros codex-model reset
+# {"model":"gpt-6.2-sol","source":"default"}
+```
+
 ## Orienter les PR selon leur risque
 
 Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observation** consigne la décision de Kiros sans lancer la fusion. **Automatic merge** permet à Kiros de tenter la fusion quand la PR remplit les conditions.
