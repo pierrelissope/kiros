@@ -242,9 +242,9 @@ function savedReview(objective, review) {
 		next =
 			'<button class="btn" data-action="follow">Request follow-up</button>';
 	}
-	const url =
+	const prLink =
 		review.url && /^https?:\/\//i.test(review.url)
-			? `<a href="${esc(review.url)}" target="_blank" rel="noopener noreferrer">Open pull request</a>`
+			? `<a class="btn" href="${esc(review.url)}" target="_blank" rel="noopener noreferrer">Open pull request</a>`
 			: "";
 	const prStatus = pullRequestLabel(
 		objective.results.find((result) => result.number === review.number)
@@ -257,13 +257,21 @@ function savedReview(objective, review) {
 	);
 	const markdown = `<div class="review-text" id="review-body-${review.number}">${review.reviewHtml ?? esc(review.review)}</div>`;
 	const htmlPath = review.htmlPath && esc(review.htmlPath);
+	const actions =
+		htmlPath || prLink || prStatus
+			? `<div class="filters review-links" role="group" aria-label="Review actions">
+			${htmlPath ? `<a class="btn" href="${htmlPath}" target="_blank" rel="noopener noreferrer">Open full page</a>` : ""}
+			${prLink}${prStatus ? `<span class="fine">${esc(prStatus)}</span>` : ""}
+			${
+				htmlPath
+					? `<button class="btn" data-action="copy-review-link">Copy link</button>
+			<a class="btn" href="${htmlPath}&amp;download=1" download>Download HTML</a>`
+					: ""
+			}
+		</div>`
+			: "";
 	const content = htmlPath
-		? `<div class="filters review-links" aria-label="HTML review">
-			<a class="btn" href="${htmlPath}" target="_blank" rel="noopener noreferrer">Open full page</a>
-			<button class="btn" data-action="copy-review-link">Copy link</button>
-			<a class="btn" href="${htmlPath}&amp;download=1" download>Download HTML</a>
-		</div>
-		<iframe class="review-frame" title="HTML review ${review.number}" src="${htmlPath}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+		? `<iframe class="review-frame" title="HTML review ${review.number}" src="${htmlPath}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
 		<details id="review-markdown-${review.number}"><summary>Markdown review</summary>${markdown}</details>`
 		: markdown;
 	return `<section class="saved-review" id="review-${review.number}"><div class="asideTitle"><h2>Review ${review.number}</h2><small>Commit <code>${esc(review.head.slice(0, 9))}</code></small></div>
@@ -271,9 +279,8 @@ function savedReview(objective, review) {
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
-		${content}${artifacts.join("")}
-		${checkResults(review)}${reviewRisk(review)}${patchView(review)}
-		${url || prStatus ? `<div class="review-pr">${url}${prStatus ? `<span class="fine">${esc(prStatus)}</span>` : ""}</div>` : ""}${next}
+		${actions}${content}${artifacts.join("")}
+		${checkResults(review)}${reviewRisk(review)}${patchView(review)}${next}
 	</section>`;
 }
 
