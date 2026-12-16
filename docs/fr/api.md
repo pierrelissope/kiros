@@ -202,3 +202,34 @@ Chaque étape a un identifiant stable, un titre et des prérequis facultatifs, p
 Une question identique réutilise sa référence. Utilise une clé stable si tu dois distinguer deux demandes. `options` est une liste de réponses, `owner` identifie le décideur dans ce client local de confiance et `expiresAt` est une date ISO avec fuseau horaire. Pour refuser, envoie `outcome:"rejected"` et le motif dans `answer`. Une question refusée ou expirée continue à bloquer le travail. Après renouvellement, la prochaine réponse doit inclure la nouvelle révision.
 
 `objective.list` et `objective.get` renvoient le libellé dans `title` et la demande complète dans `intent`. Sans titre publié, le libellé reprend la première ligne de la demande.
+
+## Orchestration
+
+| Méthode | Paramètres | Résultat |
+| --- | --- | --- |
+| `request.submit` | id, text, [attachments], [requirements], [decisions] | Enregistre la demande d’origine. Les listes contiennent du texte ou des références de pièces jointes. |
+| `request.list`, `request.get` | — / id | Lit les demandes et leurs versions courantes. |
+| `request.route` | id, revision, route | Enregistre la qualification et ses preuves. |
+| `request.admit` | id, revision | Met en file un objectif pour une route `objective` ou `reproduced`. |
+| `initiative.propose` | id, request, requestRevision, revision, graph | Enregistre une proposition. Pars de la version zéro. |
+| `initiative.approve` | id, revision, evidence | Approuve le graphe exact et met les affectations concernées en file. |
+| `initiative.list`, `initiative.get` | — / id | Lit les propositions ou un chantier avec ses affectations et sa QA. |
+| `initiative.events` | id, [after] | Renvoie jusqu’à 100 événements après le curseur numérique. |
+| `dispatch.status`, `dispatch.configure` | — / total, review, previous | Consulte la file ou ajuste la capacité si la valeur précédente correspond. |
+| `dispatch.enqueue`, `dispatch.run` | id, [runtime], [mode] / [id] | Met en file et lance un ticket manuel éligible. Les modes sont `manual` et `unattended`. |
+| `review.policy`, `review.configure` | — / initiatives, riskAtOrAbove, previous | Lit ou modifie la politique de revue indépendante. Utilise null pour ignorer le seuil de risque PR. |
+| `review.assign`, `review.submit` | id, result, reviewer, [previous], [evidence] / id, result, digest, verdict, evidence, [findings] | Affecte un terminal Herdr existant. Ce terminal envoie `pass` ou `changes`. Chaque remarque contient `severity`, `text` et `evidence`. |
+| `review.checkout` | id, result | Ouvre le commit revu dans un worktree isolé depuis le terminal affecté. |
+| `review.list` | id | Lit les passes, remarques et réponses. |
+| `review.respond`, `review.arbitrate` | id, result, response / id, result, arbitration | Enregistre une réponse ou un arbitrage opérateur. |
+| `review.correct`, `review.resume` | id, result, correction / id | Enregistre puis lance explicitement une correction. |
+| `feedback.get`, `feedback.list` | id, result / id | Lit les retours privés. |
+| `feedback.save`, `feedback.submit` | id, result, revision, answered, changes, later / id, result, revision | Enregistre le brouillon ou le soumet une fois. |
+| `initiative.qa`, `initiative.qaStatus` | id, revision / id | Lance les contrôles du projet au commit cible local ou lit les tentatives. |
+| `initiative.correct` | id, member, attempt, correction | Enregistre la suite ciblée après un échec. |
+
+Chaque route contient `kind`, `rationale` et la liste `evidence`. Utilise `available` avec `demonstration`, `existing` avec `objective`, `reproduced` avec `scenario` et `regressionCheck`, ou `unreproduced` avec `report`. Utilise `decision` avec `question` et `options`, `prototype` avec `question`, `objective` avec `acceptance`, ou `initiative` avec `proposal`.
+
+Un graphe contient `title`, `coordinator`, `target` et `members`. Chaque membre contient `key`, `intent`, `acceptance` et éventuellement `waitsFor`. Les dépendances désignent les membres par leur clé. Choisis `done` pour attendre une acceptation explicite. Choisis `integrated` pour attendre le commit vérifié dans l’historique de départ.
+
+Utilise ces écritures depuis la CLI ou le socket Unix de confiance. Kiros Web donne accès à la lecture des chantiers, des demandes et des revues, ainsi qu’aux retours privés. [Guide d’orchestration](orchestration.md)

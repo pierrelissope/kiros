@@ -209,3 +209,34 @@ Each step has a stable ID, a title and optional prerequisites, e.g. `{"id":"test
 An identical question reuses its reference. Supply a stable key to distinguish separate requests. Pass answer strings in `options`, the decision maker in `owner` (routing metadata for trusted local clients), and a timezone-qualified ISO timestamp in `expiresAt`. Reject with `outcome:"rejected"` and the reason in `answer`. Rejection and expiry keep the gate closed. After renewal the next reply must include the new revision.
 
 `objective.list` and `objective.get` return the display title in `title` and the full request in `intent`. Until a title is published, the display title uses the first line of the request.
+
+## Orchestration
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `request.submit` | id, text, [attachments], [requirements], [decisions] | Save the immutable request. Arrays contain text or attachment references. |
+| `request.list`, `request.get` | — / id | Read intake records and their current revisions. |
+| `request.route` | id, revision, route | Record evidence and a disposition. |
+| `request.admit` | id, revision | Queue one objective for an `objective` or `reproduced` route. |
+| `initiative.propose` | id, request, requestRevision, revision, graph | Save a proposal. Start at revision zero. |
+| `initiative.approve` | id, revision, evidence | Approve the exact graph and queue affected assignments. |
+| `initiative.list`, `initiative.get` | — / id | Read graph revisions or one initiative with member status and QA. |
+| `initiative.events` | id, [after] | Return up to 100 scoped events after the numeric cursor. |
+| `dispatch.status`, `dispatch.configure` | — / total, review, previous | Inspect the queue or set capacity with a compare-and-swap. |
+| `dispatch.enqueue`, `dispatch.run` | id, [runtime], [mode] / [id] | Queue a launch and run an eligible manual ticket. Modes are `manual` or `unattended`. |
+| `review.policy`, `review.configure` | — / initiatives, riskAtOrAbove, previous | Read or change the independent-review policy. Use null to skip the PR risk threshold. |
+| `review.assign`, `review.submit` | id, result, reviewer, [previous], [evidence] / id, result, digest, verdict, evidence, [findings] | Assign an existing Herdr address. Submit `pass` or `changes` from that terminal. Findings have `severity`, `text`, and `evidence`. |
+| `review.checkout` | id, result | Open the saved commit in an isolated worktree from the assigned terminal. |
+| `review.list` | id | Read independent rounds, findings, and responses. |
+| `review.respond`, `review.arbitrate` | id, result, response / id, result, arbitration | Record a response or an operator arbitration. |
+| `review.correct`, `review.resume` | id, result, correction / id | Save and explicitly dispatch a correction. |
+| `feedback.get`, `feedback.list` | id, result / id | Read private review feedback. |
+| `feedback.save`, `feedback.submit` | id, result, revision, answered, changes, later / id, result, revision | Save the draft or submit it once. |
+| `initiative.qa`, `initiative.qaStatus` | id, revision / id | Run configured checks at the exact local target commit or inspect attempts. |
+| `initiative.correct` | id, member, attempt, correction | Record a targeted follow-up for a failed attempt. |
+
+Each route requires `kind`, `rationale`, and an `evidence` array. Use `available` with `demonstration`, `existing` with `objective`, `reproduced` with `scenario` and `regressionCheck`, or `unreproduced` with `report`. Use `decision` with `question` and `options`, `prototype` with `question`, `objective` with `acceptance`, or `initiative` with `proposal`.
+
+A graph has `title`, `coordinator`, `target`, and `members`. Each member has `key`, `intent`, `acceptance`, and optional `waitsFor`. Use member keys in dependency entries. Choose `done` if downstream work needs explicit acceptance. Choose `integrated` if it needs the verified commit in its starting history.
+
+Use these write methods from the CLI or the trusted Unix socket. Kiros Web exposes initiative and request reads, review history, and private feedback. [Orchestration guide](orchestration.md)

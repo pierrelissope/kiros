@@ -62,6 +62,7 @@ plugins:
             Factory CLI: CLI de la factory
             How it works: Fonctionnement
             Coordinate objectives: Piloter les objectifs
+            From request to delivery: De la demande à la livraison
             Examples: Exemples
             Integration: Intégration
             Build on the API: Construire sur l’API
@@ -84,6 +85,7 @@ nav:
       - Factory CLI: cli.md
       - How it works: how-it-works.md
       - Coordinate objectives: coordination.md
+      - From request to delivery: orchestration.md
       - Examples: examples.md
   - Integration:
       - Build on the API: build.md
