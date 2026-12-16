@@ -119,3 +119,90 @@
 	background: var(--paper);
 	color: var(--ink);
 }
+
+.attachment-picker {
+	display: grid;
+	gap: 0.45rem;
+}
+
+.attachment-controls,
+.attachment-items li {
+	display: flex;
+	align-items: center;
+	gap: 0.55rem;
+	flex-wrap: wrap;
+}
+
+.attachment-controls span,
+.attachment-items li {
+	font-size: 0.82rem;
+}
+
+.attachment-items,
+.attachment-links {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.attachment-items li {
+	padding: 0.35rem 0;
+	overflow-wrap: anywhere;
+}
+
+.attachment-items img {
+	width: 3rem;
+	height: 2rem;
+	object-fit: contain;
+	border-radius: 0.2rem;
+}
+
+.attachment-error {
+	margin: 0;
+	color: var(--destructive);
+}
+
+.message-editor {
+	min-height: 5rem;
+	padding: 0.6rem 0.75rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius, 0.5rem);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.message-editor:empty::before {
+	content: attr(data-placeholder);
+	color: var(--muted-foreground);
+	pointer-events: none;
+}
+
+.inline-attachment {
+	display: inline-flex;
+	gap: 0.35rem;
+	align-items: end;
+	vertical-align: middle;
+	max-width: 100%;
+	margin: 0.25rem 0.15rem;
+}
+
+.inline-attachment img,
+.message-image {
+	max-width: min(100%, 22rem);
+	max-height: 12rem;
+	object-fit: contain;
+	border-radius: 0.25rem;
+}
+
+.message-image {
+	vertical-align: middle;
+}
+
+.message-text {
+	white-space: pre-wrap;
+}
+
+.attachment-controls[hidden],
+.attachment-items[hidden] {
+	display: none;
+}

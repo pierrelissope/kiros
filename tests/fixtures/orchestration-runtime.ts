@@ -98,8 +98,26 @@ async function api(method: string, params = {}) {
 	return JSON.parse(output);
 }
 
-async function triage(id: string) {
+function verifySpec(
+	record: { files?: { id: string; path?: string }[] },
+	marker?: string,
+) {
+	const spec = record.files?.find(({ id }) => !marker || marker.includes(id));
+	if (
+		!spec?.path ||
+		readFileSync(spec.path, "utf8") !==
+			"# Private fixture specification\nPreserve the current behavior.\n"
+	)
+		throw Error("Fixture provider could not read the original spec bytes.");
+}
+
+async function triage(id: string, session: string) {
 	const request = await api("request.get", { id });
+	if (
+		request.text.includes("initiative") ||
+		request.text.startsWith("Is the existing filter")
+	)
+		verifySpec(request, request.text);
 	if (request.text.includes("prototype") && !request.route) {
 		await api("request.completeTriage", {
 			id,
@@ -113,7 +131,7 @@ async function triage(id: string) {
 		});
 		while (!existsSync(join(directory as string, "allow-prototype")))
 			await Bun.sleep(200);
-		return triage(id);
+		return triage(id, session);
 	}
 	if (request.text.includes("decision") && !request.route) {
 		await api("request.completeTriage", {
@@ -125,6 +143,24 @@ async function triage(id: string) {
 				options: ["Owners", "Team"],
 				rationale: "Visibility needs a product choice.",
 				evidence: ["The request leaves visibility open."],
+			},
+		});
+		return;
+	}
+	if (request.text.includes("decision") && request.route?.kind === "decision") {
+		const objective = await api("objective.get", { id: session });
+		verifySpec(objective);
+	}
+	if (request.text.startsWith("Simple owner fixture")) {
+		await api("request.completeTriage", {
+			id,
+			revision: request.revision,
+			route: {
+				kind: "objective",
+				acceptance: "The fixture can deliver this request with one owner.",
+				rationale: "No dependencies were found.",
+				evidence: ["Read existing.txt."],
+				requirements: ["Preserve the label"],
 			},
 		});
 		return;
@@ -146,6 +182,10 @@ async function triage(id: string) {
 			revision: request.revision,
 			route: {
 				kind: "initiative",
+				requirements: [
+					"Keep the fixture specification available to all members.",
+				],
+				decisions: ["Use the current accepted behavior."],
 				proposal: "Design and API independently before the dashboard.",
 				rationale: "Design acceptance and API readiness are distinct gates.",
 				evidence: [`Read existing.txt: ${marker}`],
@@ -211,6 +251,7 @@ async function coordinate(id: string) {
 	});
 	for (;;) {
 		const initiative = await api("initiative.get", { id });
+		verifySpec(initiative);
 		const current = initiative.revisions.find(
 			(revision: { approval: string | null }) => revision.approval,
 		);
@@ -240,6 +281,15 @@ function git(...args: string[]) {
 
 async function deliver(id: string) {
 	const objective = await api("objective.get", { id });
+	if (id.startsWith("initiative-")) {
+		verifySpec(objective);
+		if (
+			!objective.intent.includes(
+				"Prior decision: Use the current accepted behavior.",
+			)
+		)
+			throw Error("Initiative lost extracted prior decisions.");
+	}
 	const key = objective.intent.includes("Fixture design")
 		? "design"
 		: objective.intent.includes("Fixture API")
@@ -274,6 +324,7 @@ async function deliver(id: string) {
 
 async function review(id: string, result: number) {
 	const checkout = await api("review.checkout", { id, result });
+	verifySpec(checkout);
 	const key = checkout.intent.includes("Fixture design")
 		? "design"
 		: checkout.intent.includes("Fixture API")
@@ -310,8 +361,13 @@ else {
 		if (subject) {
 			const [, encoded, revision] = subject;
 			const id = JSON.parse(encoded);
-			if (prompt.includes("kiros playbook kiros-triage")) await triage(id);
-			else if (prompt.includes("kiros playbook kiros-coordinator"))
+			if (prompt.includes("kiros playbook kiros-triage")) {
+				const session = prompt.match(
+					/You own Kiros triage session ([\w-]+)\./,
+				)?.[1];
+				if (!session) throw Error("Missing triage session.");
+				await triage(id, session);
+			} else if (prompt.includes("kiros playbook kiros-coordinator"))
 				await coordinate(id);
 			else if (prompt.includes("kiros playbook kiros-review"))
 				await review(id, Number(revision));

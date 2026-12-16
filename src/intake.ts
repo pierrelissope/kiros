@@ -7,6 +7,7 @@ type RequestContent = {
 	attachments: string[];
 	requirements: string[];
 	decisions: string[];
+	fileIds?: string[];
 };
 
 type Disposition =
@@ -19,7 +20,12 @@ type Disposition =
 	| { kind: "objective"; acceptance: string }
 	| { kind: "initiative"; proposal: string };
 
-type Route = { rationale: string; evidence: string[] } & Disposition;
+type Route = {
+	rationale: string;
+	evidence: string[];
+	requirements?: string[];
+	decisions?: string[];
+} & Disposition;
 type IntakeRow = {
 	id: string;
 	content: string;
@@ -138,6 +144,9 @@ export class Intake {
 			attachments: strings(p.attachments ?? [], "attachments"),
 			requirements: strings(p.requirements ?? [], "requirements"),
 			decisions: strings(p.decisions ?? [], "prior decisions"),
+			...(p.fileIds !== undefined && {
+				fileIds: strings(p.fileIds, "attachment IDs"),
+			}),
 		} satisfies RequestContent);
 		return this.db
 			.transaction(() => {
@@ -161,6 +170,12 @@ export class Intake {
 			...disposition(input),
 			rationale: required(input.rationale, "routing rationale"),
 			evidence: strings(input.evidence, "investigation evidence", 1),
+			...(input.requirements !== undefined && {
+				requirements: strings(input.requirements, "extracted requirements"),
+			}),
+			...(input.decisions !== undefined && {
+				decisions: strings(input.decisions, "extracted prior decisions"),
+			}),
 		};
 		const encoded = JSON.stringify(route);
 		return this.db
@@ -213,8 +228,16 @@ export class Intake {
 				const intent = [
 					request.text,
 					...request.attachments.map((entry) => `Attachment: ${entry}`),
-					...request.requirements.map((entry) => `Requirement: ${entry}`),
-					...request.decisions.map((entry) => `Prior decision: ${entry}`),
+					...new Set(
+						[...request.requirements, ...(route.requirements ?? [])].map(
+							(entry) => `Requirement: ${entry}`,
+						),
+					),
+					...new Set(
+						[...request.decisions, ...(route.decisions ?? [])].map(
+							(entry) => `Prior decision: ${entry}`,
+						),
+					),
 					...details,
 					...route.evidence.map((entry) => `Triage evidence: ${entry}`),
 				].join("\n");

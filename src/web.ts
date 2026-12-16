@@ -6,6 +6,7 @@ import basecoat from "../vendor/basecoat-1.4.5.min.js" with { type: "text" };
 import terminalCss from "../vendor/xterm-6.0.0/xterm.css" with { type: "text" };
 import xterm from "../vendor/xterm-6.0.0/xterm.mjs" with { type: "text" };
 import app from "../web/app.js" with { type: "text" };
+import attachments from "../web/attachments.js" with { type: "text" };
 import controlsCss from "../web/controls.css" with { type: "text" };
 import factoryCss from "../web/factory.css" with { type: "text" };
 import interLicense from "../web/Inter-LICENSE.txt" with { type: "text" };
@@ -15,6 +16,7 @@ import inbox from "../web/inbox.js" with { type: "text" };
 import html from "../web/index.html" with { type: "text" };
 import interFont from "../web/inter.woff2" with { type: "file" };
 import keyboard from "../web/keyboard.js" with { type: "text" };
+import messageEditor from "../web/message-editor.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
 import projectRules from "../web/project-rules.js" with { type: "text" };
@@ -58,6 +60,8 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/reader.js", ["text/javascript", reader]],
 	["/proposal.js", ["text/javascript", proposalEditor]],
 	["/app.js", ["text/javascript", app]],
+	["/attachments.js", ["text/javascript", attachments]],
+	["/message-editor.js", ["text/javascript", messageEditor]],
 	["/keyboard.js", ["text/javascript", keyboard]],
 	["/sounds.js", ["text/javascript", sounds]],
 	["/ui.js", ["text/javascript", ui]],
@@ -78,7 +82,10 @@ const assets = new Map<string, [string, string | Blob]>([
 
 const parameters = new Map<string, string[]>([
 	["web.overview", []],
-	["web.clarify", ["id", "ref", "revision", "question", "history", "owner"]],
+	[
+		"web.clarify",
+		["id", "ref", "revision", "question", "history", "owner", "fileIds"],
+	],
 	["web.projectRules", []],
 	["dispatch.configure", ["previous", "total", "review"]],
 	["review.configure", ["previous", "initiatives", "riskAtOrAbove"]],
@@ -93,15 +100,15 @@ const parameters = new Map<string, string[]>([
 	["web.workerScreen", ["id", "session"]],
 	["web.openWorker", ["id", "session"]],
 	["objective.get", ["id"]],
-	["objective.add", ["id", "intent", "deliverables", "waitsFor"]],
+	["objective.add", ["id", "intent", "deliverables", "waitsFor", "fileIds"]],
 	["objective.dependencies", ["id", "waitsFor", "previous"]],
 	["web.waitForInput", ["id", "text", "key"]],
 	["objective.run", ["id", "runtime"]],
-	["objective.context", ["id", "text"]],
+	["objective.context", ["id", "text", "fileIds"]],
 	["objective.complete", ["id", "review"]],
 	["objective.stop", ["id"]],
 	["objective.delete", ["id"]],
-	["objective.followUp", ["id", "review", "text"]],
+	["objective.followUp", ["id", "review", "text", "fileIds"]],
 	["initiative.list", []],
 	["initiative.get", ["id"]],
 	["initiative.events", ["id", "after"]],
@@ -123,31 +130,34 @@ const parameters = new Map<string, string[]>([
 		["id", "request", "revision", "requestRevision", "graph"],
 	],
 	["initiative.qa", ["id", "revision"]],
-	["initiative.correct", ["id", "attempt", "member", "correction", "launch"]],
+	[
+		"initiative.correct",
+		["id", "attempt", "member", "correction", "launch", "fileIds"],
+	],
 	["request.list", []],
 	[
 		"request.submit",
-		["id", "text", "attachments", "requirements", "decisions"],
+		["id", "text", "attachments", "requirements", "decisions", "fileIds"],
 	],
 	["request.launch", ["id", "runtime", "authorizeWork"]],
 	["dispatch.status", []],
 	["review.list", ["id"]],
 	["review.status", ["id", "result"]],
 	["review.launch", ["id", "result", "runtime", "authorizeCorrection"]],
-	["review.correct", ["id", "result", "correction"]],
+	["review.correct", ["id", "result", "correction", "fileIds"]],
 	["review.respond", ["id", "result", "response"]],
-	["review.arbitrate", ["id", "result", "arbitration"]],
+	["review.arbitrate", ["id", "result", "arbitration", "fileIds"]],
 	["review.resume", ["id"]],
 	["feedback.list", ["id"]],
 	[
 		"feedback.save",
-		["id", "result", "revision", "answered", "changes", "later"],
+		["id", "result", "revision", "answered", "changes", "later", "fileIds"],
 	],
 	["feedback.submit", ["id", "result", "revision"]],
 	["result.get", ["id", "number"]],
 	[
 		"inbox.resolve",
-		["ref", "revision", "answer", "custom", "outcome", "commit"],
+		["ref", "revision", "answer", "custom", "outcome", "commit", "fileIds"],
 	],
 	["decision.renew", ["ref", "revision", "expiresAt"]],
 ]);
@@ -155,7 +165,7 @@ const parameters = new Map<string, string[]>([
 const headers = {
 	"Cache-Control": "no-store",
 	"Content-Security-Policy":
-		"default-src 'self'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+		"default-src 'self'; img-src 'self' blob:; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 	"Referrer-Policy": "no-referrer",
 	"X-Content-Type-Options": "nosniff",
 	"Cross-Origin-Resource-Policy": "same-origin",

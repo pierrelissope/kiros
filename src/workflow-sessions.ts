@@ -13,7 +13,7 @@ type Session = {
 
 const handoffs: Record<Role, string> = {
 	triage:
-		"Read request.get for this request. Investigate with project.inspect, objective.list, previous deliveries and the checkout. Submit request.completeTriage with id, revision, route and graph if applicable. Give each route concrete evidence. Keep an unresolved product question pending and preserve the original request.",
+		"Read request.get for this request. Investigate with project.inspect, objective.list, previous deliveries and the checkout. Submit request.completeTriage with id, revision, route and graph if applicable. Read private files in place from the request manifest. Extract explicit requirements and prior decisions only when supported by the original prose, and put them in route.requirements and route.decisions. Give each route concrete evidence. Keep an unresolved product question pending and preserve the original request.",
 	coordinator:
 		"Read initiative.get for this initiative. Process initiative.events after the saved cursor, then call initiative.advance with id, revision and cursor. Wait with kiros initiative-wait ID AFTER. Use only permissions already recorded by the operator. Report blockers with evidence and continue eligible work.",
 	review:

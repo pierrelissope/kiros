@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { chatAttachments } from "../web/attachments.js";
 import { inboxView, needsAttention } from "../web/inbox.js";
 import { newestFirst } from "../web/ui.js";
 
@@ -90,4 +91,25 @@ test("ordinary notices stay accessible outside the action count", () => {
 	);
 	expect(html).toContain("Notifications (1)");
 	expect(html).toContain("Update");
+});
+
+test("chat carries recent attachments within budget and reserves room for the current turn", () => {
+	const mib = 1024 * 1024;
+	const items = Array.from({ length: 10 }, (_, index) => ({
+		id: `00000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
+		size: 5 * mib,
+	}));
+	const [old, ...recent] = items;
+	const current = recent.pop();
+	const previous = new Map(items.map((item) => [item.id, item]));
+	const text = ({ id }) => `Ref [attachment:${id}]`;
+	const context = chatAttachments(recent.map(text), [current], previous);
+	expect(context.fileIds).toEqual([
+		current.id,
+		recent.at(-1).id,
+		recent.at(-2).id,
+	]);
+	expect(context.fileIds).not.toContain(old.id);
+	expect(context.history[0]).toBe("Ref [Earlier attachment omitted]");
+	expect(context.history.at(-1)).toBe(text(recent.at(-1)));
 });

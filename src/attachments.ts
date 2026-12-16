@@ -1,7 +1,14 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { extname, join } from "node:path";
+import { git } from "./project";
 
 export const attachmentLimit = 5 * 1024 * 1024;
 const textLimit = 64 * 1024;
@@ -31,7 +38,8 @@ type Scope =
 	| "context"
 	| "decision"
 	| "follow-up"
-	| "feedback";
+	| "feedback"
+	| "arbitration";
 
 function fileType(name: string, bytes: Uint8Array) {
 	const prefix = Buffer.from(bytes.subarray(0, 12));
@@ -105,7 +113,11 @@ export class Attachments {
 		const directory = join(this.directory, id);
 		mkdirSync(directory, { mode: 0o700 });
 		try {
-			writeFileSync(join(directory, name), bytes, { flag: "wx", mode: 0o600 });
+			writeFileSync(
+				join(directory, `file${extname(name).toLowerCase()}`),
+				bytes,
+				{ flag: "wx", mode: 0o600 },
+			);
 			this.db
 				.query("INSERT INTO attachments VALUES(?,?,?,?)")
 				.run(id, name, mime, bytes.length);
@@ -116,10 +128,21 @@ export class Attachments {
 		}
 	}
 
+	locate(attachment: Attachment) {
+		const path = join(
+			this.directory,
+			attachment.id,
+			`file${extname(attachment.name).toLowerCase()}`,
+		);
+		return lstatSync(path, { throwIfNoEntry: false })?.isFile()
+			? path
+			: undefined;
+	}
+
 	file(attachment: Attachment) {
-		const path = join(this.directory, attachment.id, attachment.name);
-		if (!lstatSync(path, { throwIfNoEntry: false })?.isFile())
-			throw Error("The local attachment file is missing.");
+		const path = this.locate(attachment);
+		if (!path)
+			throw Error(`The local attachment file is missing: ${attachment.name}`);
 		return path;
 	}
 
@@ -155,6 +178,55 @@ export class Attachments {
 				"SELECT a.* FROM attachment_links l JOIN attachments a ON a.id=l.id WHERE l.scope=? AND l.subject=? ORDER BY l.position",
 			)
 			.all(scope, subject);
+	}
+
+	assertShareable(
+		files: Attachment[],
+		dir: string,
+		range: string,
+		contents: string[],
+	) {
+		if (!files.length) return;
+		const added = new Set(
+			git(dir, "rev-list", "--objects", "--no-object-names", range)
+				.trim()
+				.split("\n"),
+		);
+		for (const file of files) {
+			const path = this.locate(file);
+			const image =
+				path && file.mime.startsWith("image/")
+					? readFileSync(path).toString("base64")
+					: undefined;
+			if (
+				contents.some(
+					(text) =>
+						text.includes(file.id) ||
+						Boolean(path && text.includes(path)) ||
+						Boolean(image && text.includes(image)),
+				) ||
+				(path &&
+					image &&
+					added.has(git(dir, "hash-object", "--no-filters", "--", path).trim()))
+			)
+				throw Error(
+					"The delivery includes a private attachment. Remove it from the review, deliverables and Git history before sharing.",
+				);
+		}
+	}
+
+	record(scope: Scope, subject: string, value: unknown, fresh: boolean) {
+		if (value === undefined) return;
+		const files = this.validate(value);
+		if (fresh) {
+			this.link(scope, subject, files);
+			return;
+		}
+		if (
+			JSON.stringify(this.list(scope, subject).map(({ id }) => id)) !==
+			JSON.stringify(files.map(({ id }) => id))
+		)
+			throw Error("This message already has different attachments.");
 	}
 
 	link(scope: Scope, subject: string, files: Attachment[]) {

@@ -106,11 +106,12 @@ try {
 			requirements: string[];
 			decisions: string[];
 			route?: { kind: string };
+			objective?: string;
 			triage: { terminal?: string; authorizeWork?: number };
 		}[];
 	const request = (text: string) =>
-		requests().find((item) => item.text === text);
-	const submit = async (text: string, runtime = "codex") => {
+		requests().find((item) => item.text.startsWith(text));
+	const submit = async (text: string, runtime = "codex", auto = true) => {
 		await page.goto(new URL("#all", web.address).href);
 		await page
 			.locator("#rail")
@@ -125,21 +126,29 @@ try {
 				exact: true,
 			})
 			.click();
-		if (runtime === "claude") {
+		assert.equal(
 			await form
-				.getByText("Requirements and prior decisions", { exact: true })
-				.click();
-			await form.getByLabel("Attachments and references").fill("existing.txt");
-			await form
-				.getByLabel("Explicit requirements")
-				.fill("Use the existing project.");
-			await form.getByLabel("Prior decisions").fill("Keep current behavior.");
-			await form
-				.getByLabel("Also authorize one owner", { exact: false })
-				.check();
+				.getByLabel("Start work automatically after triage")
+				.isChecked(),
+			true,
+		);
+		if (!auto)
+			await form.getByLabel("Start work automatically after triage").uncheck();
+		if (text.includes("initiative") || runtime === "claude") {
+			await form.locator('input[type="file"]').setInputFiles({
+				name: "spec.md",
+				mimeType: "text/plain",
+				buffer: Buffer.from(
+					"# Private fixture specification\nPreserve the current behavior.\n",
+				),
+			});
 		}
+
 		await form.getByRole("button", { name: "Submit and start triage" }).click();
-		await page.getByText(text, { exact: true }).waitFor();
+		await page.waitForURL("**/#initiatives");
+		await page
+			.getByRole("heading", { name: "Requests", exact: true })
+			.waitFor();
 		assert.equal(new URL(page.url()).hash, "#initiatives");
 		assert.equal(await page.locator('#view textarea[name="text"]').count(), 0);
 	};
@@ -150,9 +159,10 @@ try {
 		(item) => item?.route?.kind === "available",
 		"Claude triage",
 	);
-	assert.deepEqual(existing?.attachments, ["existing.txt"]);
-	assert.deepEqual(existing?.requirements, ["Use the existing project."]);
-	assert.deepEqual(existing?.decisions, ["Keep current behavior."]);
+	assert.deepEqual(existing?.attachments, []);
+	assert.deepEqual(existing?.requirements, []);
+	assert.deepEqual(existing?.decisions, []);
+	assert.match(existing?.text ?? "", /\[attachment:[a-f0-9-]+\]/);
 	assert.equal(existing?.triage.authorizeWork, 1);
 	await page
 		.getByText("Open existing.txt and read an enabled filter.", {
@@ -166,6 +176,34 @@ try {
 				term.argv.at(-1).includes("kiros playbook kiros-triage"),
 		),
 	);
+
+	for (const auto of [true, false]) {
+		const text = `Simple owner fixture ${auto ? "automatic" : "manual"}`;
+		await submit(text, "codex", auto);
+		const item = await until(
+			() => request(text),
+			(value) => !!value?.objective,
+			"simple admission",
+		);
+		const id = item?.objective;
+		const read = () =>
+			core.call({ method: "objective.get", params: { id } }) as {
+				owner: unknown;
+				intent: string;
+				status: string;
+			};
+		if (auto)
+			await until(
+				read,
+				(value) => !!value.owner,
+				"single-objective automatic launch",
+			);
+		else {
+			assert.equal(read().status, "queued");
+			assert.equal(read().owner, null);
+		}
+		assert.match(read().intent, /Requirement: Preserve the label/);
+	}
 
 	await submit("Please prototype the existing filter");
 	await until(
@@ -193,6 +231,13 @@ try {
 	await page.getByRole("button", { name: "Choose an option" }).click();
 	await page.getByRole("combobox", { name: "Answer" }).click();
 	await page.getByRole("option", { name: "Owners" }).click();
+	await page.locator('#factoryDialog input[type="file"]').setInputFiles({
+		name: "spec.md",
+		mimeType: "text/plain",
+		buffer: Buffer.from(
+			"# Private fixture specification\nPreserve the current behavior.\n",
+		),
+	});
 	await page.getByRole("button", { name: "Resolve decision" }).click();
 	await until(
 		() => request("A product decision about report visibility"),

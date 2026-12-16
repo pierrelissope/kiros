@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachmentLimit } from "../src/attachments";
@@ -41,7 +48,9 @@ test("binary upload is project private, validates paths and types, and survives 
 		expect(response.status).toBe(200);
 		const file = await response.json();
 		const path = core.attachments.file(file);
-		expect(path.startsWith(join(realpathSync(root), ".git", "kiros-core"))).toBe(true);
+		expect(
+			path.startsWith(join(realpathSync(root), ".git", "kiros-core")),
+		).toBe(true);
 		expect(readFileSync(path)).toEqual(png);
 		expect(statSync(path).mode & 0o777).toBe(0o600);
 		expect(git(root, "status", "--porcelain")).toBe("");
@@ -86,5 +95,74 @@ test("binary upload is project private, validates paths and types, and survives 
 		foreign.close();
 		for (const repo of [root, other])
 			rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test("linked messages survive reconnect and missing originals remain readable", () => {
+	const root = project();
+	const core = new Kiros(root);
+	let reopened: Kiros | undefined;
+	try {
+		const call = (method: string, params = {}) => core.call({ method, params });
+		call("project.configure", {
+			practices: { instructions: "", checks: [] },
+			storage: "local",
+		});
+		const file = core.attachments.save("context.png", png);
+		const path = core.attachments.file(file);
+		const marker = `[attachment:${file.id}]`;
+		const id = "linked";
+		call("objective.add", {
+			id,
+			intent: `Before ${marker} after`,
+			fileIds: [file.id],
+		});
+		const spec = core.attachments.save(
+			"details.md",
+			Buffer.from("The original requirement."),
+		);
+		call("objective.context", {
+			id,
+			text: `Details [attachment:${spec.id}]`,
+			fileIds: [spec.id],
+		});
+		const { workspace } = call("objective.start", { id }) as {
+			workspace: string;
+		};
+		expect(readFileSync(path)).toEqual(png);
+		expect(() =>
+			call("objective.finish", {
+				id,
+				body: `Secret data:image/png;base64,${png.toString("base64")}`,
+			}),
+		).toThrow("private attachment");
+		writeFileSync(join(workspace, "copied.png"), png);
+		git(workspace, "add", "copied.png");
+		git(workspace, "commit", "-qm", "Copy private bytes");
+		expect(() =>
+			call("objective.finish", { id, body: "Plain review" }),
+		).toThrow("private attachment");
+		rmSync(path);
+		reopened = new Kiros(workspace);
+		const objective = reopened.call({
+			method: "objective.get",
+			params: { id },
+		}) as {
+			intent: string;
+			title: string;
+			files: { id: string; path?: string; unavailable?: boolean }[];
+			notes: { text: string; files?: { id: string }[] }[];
+		};
+		expect(objective.intent).toBe(`Before ${marker} after`);
+		expect(objective.title).not.toContain(file.id);
+		const unavailable = objective.files.find(({ id }) => id === file.id);
+		expect(unavailable?.unavailable).toBe(true);
+		expect(unavailable?.path).toBeUndefined();
+		expect(objective.notes.at(-1)?.files?.[0]?.id).toBe(spec.id);
+		expect(() => reopened?.attachments.validate([file.id])).toThrow("missing");
+	} finally {
+		reopened?.close();
+		core.close();
+		rmSync(root, { force: true, recursive: true });
 	}
 });

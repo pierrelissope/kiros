@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { Attachments } from "./attachments";
+import { type Attachment, Attachments } from "./attachments";
 import {
 	inputDeliverables,
 	type Kind,
@@ -161,7 +161,7 @@ export class Kiros {
 			() => this.dispatch.policy().review,
 		);
 		this.pullRequests = new PullRequests(this.db, this.root);
-		this.feedback = new ReviewFeedback(this.db);
+		this.feedback = new ReviewFeedback(this.db, this.attachments);
 		this.workflowSessions = new WorkflowSessions(this.db);
 		this.initiativeQa = new InitiativeQa(
 			this.db,
@@ -308,7 +308,12 @@ export class Kiros {
 		else if (row.status === "active")
 			phase = plan?.steps.length ? "executing" : "framing";
 		const title =
-			plan?.title ?? row.intent.split(/[\r\n\u2028\u2029]/u, 1)[0].trimEnd();
+			plan?.title ??
+			(row.intent
+				.replace(/\[attachment:[a-f0-9-]{36}\]/g, "")
+				.trim()
+				.split(/[\r\n\u2028\u2029]/u, 1)[0] ||
+				"Attached request");
 		return { gate, phase, plan, title, followUp };
 	}
 	private checkDelivery(row: Objective) {
@@ -368,6 +373,82 @@ export class Kiros {
 			? { state: "unpublished", review: result.number }
 			: null;
 	}
+	private objectiveFiles(id: string): Attachment[] {
+		return this.db
+			.query<Attachment, [string]>(`WITH RECURSIVE lineage(id) AS (
+			SELECT ? UNION SELECT source FROM objectives JOIN lineage USING(id) WHERE source IS NOT NULL
+		)
+		SELECT DISTINCT a.* FROM attachment_links l JOIN attachments a ON a.id=l.id
+		WHERE (l.scope='objective' AND subject IN (SELECT id FROM lineage))
+		   OR (l.scope='context' AND subject IN (SELECT CAST(number AS TEXT) FROM notes WHERE objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='decision' AND subject IN (SELECT ref || ':' || COALESCE(json_extract(details,'$.revision'),0) FROM inbox WHERE objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='follow-up' AND subject IN (SELECT CAST(review AS TEXT) FROM follow_ups WHERE objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='feedback' AND subject IN (SELECT CAST(f.result AS TEXT) FROM review_feedback f JOIN results r ON r.number=f.result WHERE f.submitted=1 AND r.objective IN (SELECT id FROM lineage)))
+		   OR (l.scope='arbitration' AND subject IN (SELECT CAST(number AS TEXT) FROM results WHERE objective IN (SELECT id FROM lineage)))
+		ORDER BY a.rowid`)
+			.all(id);
+	}
+
+	private manifest(files: Attachment[]) {
+		return files.map((file) => {
+			const path = this.attachments.locate(file);
+			return path ? { ...file, path } : { ...file, unavailable: true };
+		});
+	}
+
+	private carriedRequest(id: string) {
+		const request = this.intake.get({ id });
+		const triage = this.workflowSessions.find("triage", id);
+		return [
+			...new Map(
+				[
+					...(request.fileIds ?? []).map((fileId) =>
+						this.attachments.get(fileId),
+					),
+					...(triage ? this.objectiveFiles(triage.objective) : []),
+				].map((file) => [file.id, file]),
+			).values(),
+		];
+	}
+
+	private approveInitiative(p: Record<string, unknown>) {
+		const { request } = this.initiatives.get(required(p.id, "initiative id"));
+		const original = this.intake.get({ id: request });
+		const files = this.carriedRequest(request);
+		const constraints = [
+			...new Set(
+				[...original.requirements, ...(original.route?.requirements ?? [])].map(
+					(line) => `Requirement: ${line}`,
+				),
+			),
+			...new Set(
+				[...original.decisions, ...(original.route?.decisions ?? [])].map(
+					(line) => `Prior decision: ${line}`,
+				),
+			),
+		];
+		return this.initiatives.approve(p, (params) => {
+			const added = this.call({
+				method: "objective.add",
+				params: {
+					...params,
+					intent: [params.intent, ...constraints].join("\n"),
+				},
+			});
+			this.attachments.link("objective", params.id, files);
+			return added;
+		});
+	}
+
+	private admitRequest(p: Record<string, unknown>) {
+		const files = this.carriedRequest(required(p.id, "request id"));
+		return this.intake.admit(p, (params) => {
+			const added = this.call({ method: "objective.add", params });
+			this.attachments.link("objective", params.id, files);
+			return added;
+		});
+	}
+
 	private view(row: Objective) {
 		const config = localConfig(this.state, row.id);
 		const hasMemory =
@@ -379,6 +460,15 @@ export class Kiros {
 					));
 		const { requested: _stored, delivery: _legacy, ...fields } = row;
 		const progress = this.progress(row);
+		const role = this.workflowSessions.forObjective(row.id);
+		const files = [
+			...this.objectiveFiles(row.id),
+			...(role?.role === "triage" ? this.carriedRequest(role.subject) : []),
+			...(role?.role === "coordinator"
+				? this.carriedRequest(this.initiatives.get(role.subject).request)
+				: []),
+			...(role?.role === "review" ? this.objectiveFiles(role.subject) : []),
+		];
 		const deliveries = this.deliveries(row, progress.plan);
 		const results = this.resultSummaries(row);
 		const pullRequest =
@@ -391,6 +481,11 @@ export class Kiros {
 		return {
 			...fields,
 			...progress,
+			...(files.length && {
+				files: this.manifest([
+					...new Map(files.map((file) => [file.id, file])).values(),
+				]),
+			}),
 			...(this.workflowSessions.forObjective(row.id) && {
 				workflowRole: this.workflowSessions.forObjective(row.id)?.role,
 			}),
@@ -408,7 +503,13 @@ export class Kiros {
 					"SELECT name,provider,address FROM workers WHERE objective=? ORDER BY name",
 				)
 				.all(row.id),
-			inbox: objectiveEntries(this.db, row.id),
+			inbox: objectiveEntries(this.db, row.id).map((item) => {
+				const files = this.attachments.list(
+					"decision",
+					`${item.ref}:${item.revision}`,
+				);
+				return files.length ? { ...item, files: this.manifest(files) } : item;
+			}),
 			practices: row.practices
 				? (JSON.parse(row.practices) as Practices)
 				: null,
@@ -416,7 +517,12 @@ export class Kiros {
 				.query(
 					"SELECT number,kind,text FROM notes WHERE objective=? ORDER BY number",
 				)
-				.all(row.id),
+				.all(row.id)
+				.map((value) => {
+					const note = value as { number: number; kind: string; text: string };
+					const files = this.attachments.list("context", String(note.number));
+					return files.length ? { ...note, files: this.manifest(files) } : note;
+				}),
 			results: results.map(({ number, head, url, hasPr }) => ({
 				number,
 				head,
@@ -559,6 +665,11 @@ export class Kiros {
 		const session = this.workflowSessions.find("triage", id);
 		return {
 			...request,
+			...(request.fileIds?.length && {
+				files: this.manifest(
+					request.fileIds.map((id) => this.attachments.get(id)),
+				),
+			}),
 			triage: session
 				? { ...session, terminal: this.workflowSessions.terminal(session) }
 				: null,
@@ -606,10 +717,10 @@ export class Kiros {
 				switch (routed.route?.kind) {
 					case "objective":
 					case "reproduced": {
-						const request = this.intake.admit(
-							{ id, revision: routed.revision },
-							(params) => this.call({ method: "objective.add", params }),
-						);
+						const request = this.admitRequest({
+							id,
+							revision: routed.revision,
+						});
 						if (request.objective && session.authorizeWork)
 							this.dispatch.enqueue({
 								id: request.objective,
@@ -671,10 +782,7 @@ export class Kiros {
 					throw Error(
 						"Read the latest initiative revision before approving it.",
 					);
-				if (!current.approval)
-					this.initiatives.approve(p, (params) =>
-						this.call({ method: "objective.add", params }),
-					);
+				if (!current.approval) this.approveInitiative(p);
 				if (p.authorizeQa === true)
 					this.initiativeQa.authorize({ id, revision, commands: p.qaCommands });
 				this.workflowSessions.authorize(
@@ -1023,6 +1131,20 @@ export class Kiros {
 			...(followUp && { followUpOf: followUp.review }),
 			deliverables,
 		};
+		this.attachments.assertShareable(
+			this.objectiveFiles(row.id),
+			row.workspace,
+			`${result.base}..${result.head}`,
+			[
+				review,
+				typeof html === "string" ? html : "",
+				...deliverables.flatMap((item) => [item.title ?? "", item.body ?? ""]),
+				...result.checks.flatMap((check) => [check.command, check.output]),
+				result.patchEncoding === "utf8"
+					? result.patch
+					: Buffer.from(result.patch, "base64").toString("utf8"),
+			],
+		);
 		return this.db
 			.transaction(() => {
 				this.checkDelivery(this.openObjective(id));
@@ -1284,6 +1406,7 @@ export class Kiros {
 					...review,
 					workspace,
 					intent: row.intent,
+					files: this.manifest(this.objectiveFiles(row.id)),
 					practices: row.practices ? JSON.parse(row.practices) : null,
 				};
 			}
@@ -1345,9 +1468,35 @@ export class Kiros {
 				return this.reviews.respond(this.objective(p.id).id, p);
 			case "review.arbitrate":
 				this.requireOperator();
-				return this.reviews.arbitrate(this.objective(p.id).id, p);
+				return this.db
+					.transaction(() => {
+						const result = this.reviews.arbitrate(this.objective(p.id).id, p);
+						if (p.fileIds !== undefined)
+							this.attachments.link(
+								"arbitration",
+								String(p.result),
+								this.attachments.validate(p.fileIds),
+							);
+						return result;
+					})
+					.immediate();
 			case "review.correct":
-				return this.reviews.correct(this.objective(p.id).id, p);
+				return this.db
+					.transaction(() => {
+						const review = reviewNumber(p.result);
+						const existing = this.db
+							.query("SELECT 1 FROM follow_ups WHERE review=?")
+							.get(review);
+						const result = this.reviews.correct(this.objective(p.id).id, p);
+						this.attachments.record(
+							"follow-up",
+							String(review),
+							p.fileIds,
+							!existing,
+						);
+						return result;
+					})
+					.immediate();
 			case "review.resume": {
 				const row = this.openObjective(p.id);
 				const follow = currentFollowUp(this.db, row.id);
@@ -1369,7 +1518,21 @@ export class Kiros {
 			case "initiative.qaStatus":
 				return this.initiativeQa.status(required(p.id, "initiative id"));
 			case "initiative.correct": {
-				const follow = this.initiativeQa.correct(p);
+				const follow = this.db
+					.transaction(() => {
+						return this.initiativeQa.correct(p, (review) => {
+							const existing = this.db
+								.query("SELECT 1 FROM follow_ups WHERE review=?")
+								.get(review);
+							this.attachments.record(
+								"follow-up",
+								String(review),
+								p.fileIds,
+								!existing,
+							);
+						});
+					})
+					.immediate();
 				const row = this.objective(follow.objective);
 				return p.launch === true && row.workspace && this.gate(row).open
 					? dispatchFollowUp(this.db, follow, row.workspace)
@@ -1388,6 +1551,7 @@ export class Kiros {
 				);
 				return {
 					...initiative,
+					files: this.manifest(this.carriedRequest(initiative.request)),
 					coordinator: (() => {
 						const session = this.workflowSessions.find(
 							"coordinator",
@@ -1418,9 +1582,7 @@ export class Kiros {
 				return this.initiatives.propose(p);
 			case "initiative.approve":
 				this.requireOperator();
-				return this.initiatives.approve(p, (params) =>
-					this.call({ method: "objective.add", params }),
-				);
+				return this.approveInitiative(p);
 			case "request.list":
 				return this.intake.list().map(({ id }) => this.requestView(id));
 			case "request.get":
@@ -1431,13 +1593,12 @@ export class Kiros {
 			case "request.completeTriage":
 				return this.completeTriage(p);
 			case "request.submit":
+				this.attachments.validate(p.fileIds);
 				return this.intake.submit(p);
 			case "request.route":
 				return this.intake.route(p, (id) => this.objective(id, "read"));
 			case "request.admit":
-				return this.intake.admit(p, (params) =>
-					this.call({ method: "objective.add", params }),
-				);
+				return this.admitRequest(p);
 			case "objective.add":
 				return this.db
 					.transaction(() => {
@@ -1461,6 +1622,12 @@ export class Kiros {
 								source,
 								JSON.stringify(requested),
 							);
+						this.attachments.record(
+							"objective",
+							id,
+							p.fileIds,
+							inserted.changes > 0,
+						);
 						const row = this.objective(id, "read");
 						if (
 							row.intent !== intent ||
@@ -1526,7 +1693,22 @@ export class Kiros {
 				const row = this.objective(p.id);
 				if (!row.workspace || !existsSync(row.workspace))
 					throw Error("Objective checkout is missing.");
-				const f = requestFollowUp(this.db, row.id, p.review, p.text);
+				const f = this.db
+					.transaction(() => {
+						const review = reviewNumber(p.review);
+						const existing = this.db
+							.query("SELECT 1 FROM follow_ups WHERE review=?")
+							.get(review);
+						const next = requestFollowUp(this.db, row.id, review, p.text);
+						this.attachments.record(
+							"follow-up",
+							String(review),
+							p.fileIds,
+							!existing,
+						);
+						return next;
+					})
+					.immediate();
 				return dispatchFollowUp(this.db, f, row.workspace);
 			}
 			case "objective.plan":
@@ -2017,15 +2199,30 @@ export class Kiros {
 			case "inbox.resolve": {
 				this.requireOperator();
 				const item = this.db
-					.transaction(() =>
-						resolveEntry(
+					.transaction(() => {
+						const ref = required(p.ref, "reference");
+						const previous = this.db
+							.query<{ resolution: string | null }, [string]>(
+								"SELECT resolution FROM inbox WHERE ref=?",
+							)
+							.get(ref);
+						const resolved = resolveEntry(
 							this.db,
 							this.root,
-							required(p.ref, "reference"),
+							ref,
 							required(p.answer, "answer"),
 							p,
-						),
-					)
+						);
+						if (p.fileIds !== undefined && resolved.kind !== "decision")
+							throw Error("Only decision replies can include attachments.");
+						this.attachments.record(
+							"decision",
+							`${ref}:${resolved.revision}`,
+							p.fileIds,
+							!previous?.resolution,
+						);
+						return resolved;
+					})
 					.immediate();
 				if (item.kind !== "decision" || item.resolution === "policy")
 					return item;
@@ -2062,9 +2259,15 @@ export class Kiros {
 							);
 							if (exists) return this.view(row);
 						}
-						this.db
+						const note = this.db
 							.query("INSERT INTO notes(objective,kind,text) VALUES(?,?,?)")
 							.run(row.id, kind, text);
+						this.attachments.record(
+							"context",
+							String(note.lastInsertRowid),
+							p.fileIds,
+							true,
+						);
 						return this.view(row);
 					})
 					.immediate();

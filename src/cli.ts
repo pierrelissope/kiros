@@ -1014,6 +1014,7 @@ Connect with kiros open ${id}`);
 					address: string | null;
 					checkpoint: string;
 				} | null;
+				files?: { id: string; name: string; path?: string }[];
 				workers: { name: string; provider: string; address: string }[];
 				inbox: {
 					ref: string;
@@ -1100,6 +1101,15 @@ Checks: ${row.practices.checks.join(", ") || "none"}`);
 			for (const guidance of row.practices?.guidance ?? [])
 				console.log(`Practice: ${guidance}`);
 			for (const note of row.notes) console.log(`${note.kind}: ${note.text}`);
+			if (row.files?.length) {
+				console.log(
+					"Private local attachments. Read the files in place and keep them out of patches, reviews and exports.",
+				);
+				for (const file of row.files)
+					console.log(
+						`  [attachment:${file.id}] ${JSON.stringify(file.name)} · ${file.path ? JSON.stringify(file.path) : "unavailable"}`,
+					);
+			}
 			if (row.results.length)
 				console.log(
 					`Results: ${row.results.map((r) => r.number).join(", ")}. Run kiros review ${row.id}`,

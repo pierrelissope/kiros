@@ -21,6 +21,10 @@ const temp = mkdtempSync(join(tmpdir(), "kiros-orchestration-browser-"));
 const root = join(temp, "project");
 const bin = join(temp, "bin");
 const evidence = process.argv[2] ? resolve(process.argv[2]) : null;
+const png = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=",
+	"base64",
+);
 mkdirSync(root);
 mkdirSync(bin);
 if (evidence) mkdirSync(evidence, { recursive: true });
@@ -29,7 +33,13 @@ process.env.PATH = `${bin}:${process.env.PATH}`;
 writeFileSync(
 	join(bin, "codex"),
 	`#!${process.execPath}
+import { readFileSync } from "node:fs";
 const input = await Bun.stdin.text();
+const image = process.argv.indexOf("--image");
+if (input.includes("Should I hold this decision?") && image > 0) {
+  const path = process.argv[image + 1];
+  if (readFileSync(path).toString("base64") !== "${png.toString("base64")}" || !input.includes(path.split("/").at(-2))) process.exit(1);
+}
 if (!process.argv.includes("--ephemeral") || !process.argv.includes("read-only") || !input.includes("Should I hold this decision?")) process.exit(1);
 if (input.includes("Sort only the following operator notes")) {
  console.log(JSON.stringify({ answered: "", changes: "Fix focus.", later: "Consider shortcuts." }));
@@ -176,24 +186,47 @@ try {
 	if (evidence) await page.screenshot({ path: join(evidence, "reader.png") });
 	await page.getByRole("button", { name: "Conversation" }).click();
 	await page
-		.getByLabel("Question", { exact: true })
+		.getByRole("textbox", { name: "Question", exact: true })
 		.fill("Should I hold this decision?");
+	await page.locator('#ask input[type="file"]').setInputFiles({
+		name: "chat-example.png",
+		mimeType: "image/png",
+		buffer: png,
+	});
 	await page.getByRole("button", { name: "Ask worker" }).click();
 	await page
 		.getByText("Keep the delivery decision open while we discuss the evidence.")
 		.waitFor();
-	await page.getByLabel("Requested changes").fill("Keep keyboard access.");
 	await page
-		.getByLabel("Free-form notes")
+		.locator(".reader-transcript")
+		.getByRole("img", { name: "chat-example.png" })
+		.waitFor();
+	await page
+		.getByRole("textbox", { name: "Question", exact: true })
+		.fill("Should I hold this decision? Refer to the previous image.");
+	await page.getByRole("button", { name: "Ask worker" }).click();
+	await page
+		.getByText("Keep the delivery decision open while we discuss the evidence.")
+		.nth(1)
+		.waitFor();
+	await page
+		.getByRole("textbox", { name: "Requested changes", exact: true })
+		.fill("Keep keyboard access.");
+	await page
+		.getByRole("textbox", { name: "Free-form notes", exact: true })
 		.fill("Fix focus. Maybe shortcuts later.");
 	await page.getByRole("button", { name: "Organize notes" }).click();
 	await page.getByText("Draft updated.", { exact: false }).waitFor();
 	assert.equal(
-		await page.getByLabel("Requested changes").inputValue(),
+		await page
+			.getByRole("textbox", { name: "Requested changes", exact: true })
+			.textContent(),
 		"Keep keyboard access.\nFix focus.",
 	);
 	assert.equal(
-		await page.getByLabel("Optional future work").inputValue(),
+		await page
+			.getByRole("textbox", { name: "Optional future work", exact: true })
+			.textContent(),
 		"Consider shortcuts.",
 	);
 	const unchanged = call("objective.get", objective) as {
@@ -209,23 +242,49 @@ try {
 	assert.equal(unchanged.gate.open, false);
 
 	await page
-		.getByLabel("Answered questions")
+		.getByRole("textbox", { name: "Answered questions", exact: true })
 		.fill("Private question already answered.");
-	await page.getByLabel("Requested changes").fill("Private change draft.");
+	await page
+		.getByRole("textbox", { name: "Requested changes", exact: true })
+		.fill("Private change draft.");
+	await page.locator('#feedback input[type="file"]').setInputFiles({
+		name: "private-feedback.png",
+		mimeType: "image/png",
+		buffer: png,
+	});
 	await page.getByRole("button", { name: "Save draft" }).click();
 	await page.getByText("Draft saved.").waitFor();
 	await page.reload();
 	await page.getByRole("button", { name: "Conversation" }).click();
+	const saved = call("feedback.get", {
+		...objective,
+		result: first.number,
+	}) as {
+		changes: string;
+		files: { id: string; name: string }[];
+	};
 	assert.equal(
-		await page.getByLabel("Requested changes").inputValue(),
-		"Private change draft.",
+		saved.changes,
+		`Private change draft.[attachment:${saved.files[0].id}]`,
+	);
+	await page.getByRole("img", { name: "private-feedback.png" }).waitFor();
+	assert.equal(
+		readFileSync(
+			core.attachments.file(core.attachments.get(saved.files[0].id)),
+		).toString("base64"),
+		png.toString("base64"),
 	);
 	await page
-		.getByLabel("Requested changes")
+		.getByRole("textbox", { name: "Requested changes", exact: true })
 		.fill("Correct the private focus issue.");
 	await page
-		.getByLabel("Optional future work")
+		.getByRole("textbox", { name: "Optional future work", exact: true })
 		.fill("Private suggestion for a mobile audit.");
+	await page.locator('#feedback input[type="file"]').setInputFiles({
+		name: "private-feedback.png",
+		mimeType: "image/png",
+		buffer: png,
+	});
 	if (evidence)
 		await page.screenshot({ path: join(evidence, "reader-feedback.png") });
 	const [download] = await Promise.all([
@@ -234,7 +293,11 @@ try {
 	]);
 	const downloaded = readFileSync(await download.path(), "utf8");
 	assert.match(downloaded, /Review the design components/);
-	assert.doesNotMatch(downloaded, /private (focus|suggestion|question)/i);
+	assert.doesNotMatch(
+		downloaded,
+		/private (focus|suggestion|question)|private-feedback\.png/i,
+	);
+	assert.ok(!downloaded.includes(png.toString("base64")));
 	call("inbox.resolve", {
 		...decision,
 		answer: "Discussed in the fixture.",

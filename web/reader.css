@@ -55,7 +55,7 @@
 	margin-block: 0.85rem;
 }
 
-#conversation textarea {
+#conversation .message-editor {
 	display: block;
 	width: 100%;
 	min-height: 4.5rem;

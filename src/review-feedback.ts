@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { Attachments } from "./attachments";
 import { requestFollowUp, reviewNumber } from "./follow-up";
 
 type Draft = {
@@ -11,7 +12,10 @@ type Draft = {
 };
 
 export class ReviewFeedback {
-	constructor(private db: Database) {
+	constructor(
+		private db: Database,
+		private attachments: Attachments,
+	) {
 		db.exec(`CREATE TABLE IF NOT EXISTS review_feedback(
 			result INTEGER PRIMARY KEY REFERENCES results(number), revision INTEGER NOT NULL,
 			answered TEXT NOT NULL, changes TEXT NOT NULL, later TEXT NOT NULL,
@@ -35,17 +39,28 @@ export class ReviewFeedback {
 		return number;
 	}
 
+	private withFiles(draft: Draft) {
+		const files = this.attachments.list("feedback", String(draft.result));
+		return {
+			...draft,
+			files: files.map((file) =>
+				this.attachments.locate(file) ? file : { ...file, unavailable: true },
+			),
+		};
+	}
+
 	list(id: string) {
 		return this.db
 			.query<Draft, [string]>(
 				"SELECT f.* FROM review_feedback f JOIN results r ON r.number=f.result WHERE r.objective=? ORDER BY result DESC",
 			)
-			.all(id);
+			.all(id)
+			.map((draft) => this.withFiles(draft));
 	}
 
 	read(id: string, value: unknown) {
 		const number = this.check(id, value);
-		return (
+		return this.withFiles(
 			this.db
 				.query<Draft, [number]>("SELECT * FROM review_feedback WHERE result=?")
 				.get(number) ?? {
@@ -55,7 +70,7 @@ export class ReviewFeedback {
 				changes: "",
 				later: "",
 				submitted: 0,
-			}
+			},
 		);
 	}
 
@@ -73,7 +88,13 @@ export class ReviewFeedback {
 				const draft = this.read(id, number);
 				if (draft.submitted)
 					throw Error("Feedback has already been submitted.");
+				const files =
+					p.fileIds === undefined
+						? draft.files
+						: this.attachments.validate(p.fileIds);
 				if (
+					JSON.stringify(draft.files.map(({ id }) => id)) ===
+						JSON.stringify(files.map(({ id }) => id)) &&
 					draft.answered === answered &&
 					draft.changes === changes &&
 					draft.later === later
@@ -91,6 +112,7 @@ export class ReviewFeedback {
 						changes as string,
 						later as string,
 					);
+				this.attachments.link("feedback", String(number), files);
 				return this.read(id, number);
 			})
 			.immediate();
@@ -105,11 +127,13 @@ export class ReviewFeedback {
 				if (draft.revision !== p.revision)
 					throw Error("Feedback draft changed. Reopen this review.");
 				if (
+					!draft.files.length &&
 					![draft.answered, draft.changes, draft.later].some((field) =>
 						field.trim(),
 					)
 				)
 					throw Error("Enter some feedback before submitting it.");
+				this.attachments.validate(draft.files.map(({ id }) => id));
 				const changes = draft.changes.trim();
 				if (changes) requestFollowUp(this.db, id, number, changes);
 				this.db

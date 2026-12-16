@@ -1,5 +1,11 @@
+import {
+	attachedFiles,
+	attachedMessage,
+	attachmentPicker,
+} from "./attachments.js";
 import { inboxAction, inboxView, needsAttention } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
+import { messageTitle } from "./message-editor.js";
 import {
 	bindObjectiveIntent,
 	conditions,
@@ -547,7 +553,9 @@ function initiativeView(data) {
 				? `<ul>${requests
 						.map(
 							(request) => `<li>
-			<details id="request-${esc(request.id)}"><summary>${esc(request.text.trim().split("\n")[0])}</summary>
+			<details id="request-${esc(request.id)}"><summary>${esc(messageTitle(request.text))}</summary>
+				<p class="message-text">${attachedMessage(request.text, request.files)}</p>
+				${attachedFiles(request.files)}
 				<p>${esc(request.route?.kind ?? (request.triage?.terminal ? "Triage in progress" : "Awaiting triage"))}</p>
 				${request.triage ? `<a href="${href(request.triage.objective)}">Open triage session</a>` : ""}
 				${dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective)?.blocked ? `<p>${esc(dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective).blocked)}</p>` : ""}
@@ -642,7 +650,32 @@ function render() {
 					: [],
 			);
 			const draft = view.querySelector("#initiative-edit[open] form");
+			const correction = view.querySelector(
+				'[data-initiative-action="initiative.correct"]',
+			);
 			view.innerHTML = html;
+			const nextCorrection = view.querySelector(
+				'[data-initiative-action="initiative.correct"]',
+			);
+			if (
+				nextCorrection &&
+				correction &&
+				["id", "revision", "attempt"].every(
+					(key) => nextCorrection.dataset[key] === correction.dataset[key],
+				)
+			) {
+				nextCorrection.replaceWith(correction);
+			} else {
+				correctionAttachments.get(correction)?.dispose();
+				if (nextCorrection) {
+					const host = document.createElement("div");
+					nextCorrection.querySelector("button").before(host);
+					correctionAttachments.set(
+						nextCorrection,
+						attachmentPicker(host, nextCorrection),
+					);
+				}
+			}
 			const editor = view.querySelector("#initiative-edit form");
 			if (
 				editor &&
@@ -829,11 +862,21 @@ if (needsTextareaSizing) {
 	});
 	window.addEventListener("resize", fitOpenTextareas);
 }
+let dialogAttachments;
+const correctionAttachments = new WeakMap();
 function form(config, callback) {
+	dialogAttachments?.dispose();
+	dialogAttachments = null;
 	submitForm = callback;
 	const confirmation = !config.fields.length;
 	$("#fields").innerHTML = config.fields.map(fieldControl).join("");
 	$("#fields").hidden = confirmation;
+	if (config.attach)
+		dialogAttachments = attachmentPicker(
+			$("#fields"),
+			$("#form"),
+			config.attachmentEntries,
+		);
 	$("#ok").textContent = config.submit || "Save";
 	openDialog(
 		config.title,
@@ -842,7 +885,7 @@ function form(config, callback) {
 	);
 	fitOpenTextareas();
 	const first = $("#fields").querySelector(
-		'textarea,button,input:not([type="hidden"])',
+		'[contenteditable],textarea:not([hidden]),button,input:not([type="hidden"]):not([hidden])',
 	);
 	(first || $("#cancel")).focus();
 }
@@ -888,17 +931,12 @@ async function launchRequest(id, { runtime, authorizeWork }) {
 
 function newRequest() {
 	const id = crypto.randomUUID();
-	const draft = { request: {}, triage: { runtime: "codex" }, objective: {} };
-	const metadata = [
-		["attachments", "Attachments and references", "Attachment"],
-		["requirements", "Explicit requirements", "Requirement"],
-		["decisions", "Prior decisions", "Prior decision"],
-	];
-	const lines = (value) =>
-		String(value ?? "")
-			.split("\n")
-			.map((line) => line.trim())
-			.filter(Boolean);
+	const draft = {
+		text: "",
+		files: [],
+		triage: { runtime: "codex", authorizeWork: true },
+		objective: {},
+	};
 
 	function show(mode) {
 		const direct = mode === "objective";
@@ -925,42 +963,33 @@ function newRequest() {
 				description: direct
 					? "Queue an objective to launch separately."
 					: "Kiros checks your request and proposes the next step.",
+				attach: true,
+				attachmentEntries: draft.files,
 				fields: [
 					{
 						name: "text",
 						label: "Request",
 						type: "textarea",
-						value: draft.request.text,
+						value: draft.text,
 						required: true,
 					},
 					...fields,
 				],
 				submit: direct ? "Add to queue" : "Submit and start triage",
 			},
-			async ({ parent, condition, runtime }, data) => {
+			async ({ parent, condition, runtime, fileIds }, data) => {
 				const text = String(data.get("text") ?? "");
-				const context = Object.fromEntries(
-					metadata.map(([name]) => [name, lines(data.get(name))]),
-				);
 				if (direct) {
 					const row = await api("objective.add", {
 						id,
-						intent: [
-							text,
-							...metadata.flatMap(([name, , prefix]) =>
-								context[name].map((line) => `${prefix}: ${line}`),
-							),
-						].join("\n"),
+						intent: text,
+						fileIds,
 						waitsFor: parent ? [{ id: parent, when: condition }] : [],
 					});
 					location.hash = href(row.id);
 					return "Objective queued.";
 				}
-				await api("request.submit", {
-					id,
-					text,
-					...context,
-				});
+				await api("request.submit", { id, text, fileIds });
 				submittedRequest = id;
 				location.hash = "#initiatives";
 				try {
@@ -976,30 +1005,22 @@ function newRequest() {
 		const switchButton = `<button class="btn" type="button" id="switch-request-mode">${direct ? "Back to triage" : "Direct objective"}</button>`;
 		const authorization = direct
 			? ""
-			: `<label class="request-authorization"><input name="authorizeWork" type="checkbox" ${draft.triage.authorizeWork ? "checked" : ""}> Also authorize one owner if the request can proceed as one objective</label>`;
+			: `<label class="request-authorization"><input name="authorizeWork" type="checkbox" ${draft.triage.authorizeWork ? "checked" : ""}> Start work automatically after triage</label>`;
 		const options = direct
 			? `<div>${switchButton}</div>`
 			: `<details class="request-options"><summary>Advanced options</summary>${switchButton}</details>`;
 		$("#fields").insertAdjacentHTML(
 			"beforeend",
-			`${authorization}
-			<details id="request-metadata" class="request-options" ${draft.request.metadataOpen ? "open" : ""}><summary>Requirements and prior decisions</summary>
-				<div class="request-details">${metadata.map(([name, label]) => fieldControl({ name, label, type: "textarea", value: draft.request[name] })).join("")}</div>
-			</details>${options}`,
+			`${authorization}${direct ? "" : '<p class="fine">Applies to single objectives. Initiatives still need plan approval.</p>'}${options}`,
 		);
-		$("#field-text").placeholder = "Describe an issue, idea, or complete spec";
+		$("#field-text").dataset.placeholder =
+			"Describe an issue, idea, or complete spec";
 		$("#switch-request-mode").onclick = () => {
 			if (busy) return;
-			const { text, attachments, requirements, decisions, ...values } =
-				Object.fromEntries(new FormData($("#form")));
-			draft.request = {
-				text,
-				attachments,
-				requirements,
-				decisions,
-				metadataOpen: $("#request-metadata").open,
-			};
-			draft[mode] = values;
+			const data = new FormData($("#form"));
+			const { text, ...values } = Object.fromEntries(data);
+			draft.text = text;
+			draft[mode] = { ...values, authorizeWork: data.has("authorizeWork") };
 			show(direct ? "triage" : "objective");
 		};
 	}
@@ -1010,6 +1031,7 @@ async function askWorker(id, entry) {
 	if (!owner) throw Error("No worker assigned.");
 	if (modal.open) return;
 	const history = [];
+	const files = new Map();
 	form(
 		{
 			title: `Ask ${names[owner.runtime]} · ${owner.address ?? "Starting"}`,
@@ -1023,29 +1045,35 @@ async function askWorker(id, entry) {
 				},
 			],
 			submit: "Ask",
+			attach: true,
 		},
 		async ({ question }) => {
+			const attachments = dialogAttachments.files();
 			const { answer } = await api("web.clarify", {
 				id,
 				owner: owner.token,
 				ref: entry?.ref,
 				revision: entry?.revision,
 				question,
-				history: history.slice(-10),
+				...chatAttachments(history.slice(-10), attachments, files),
 			});
+			for (const file of attachments) files.set(file.id, file);
+			dialogAttachments.clear();
 			history.push(question, answer.slice(0, 12000));
 			const turn = document.createElement("div");
 			turn.className = "inbox-copy";
 			const prompt = document.createElement("strong");
-			prompt.textContent = question;
+			prompt.className = "message-text";
+			prompt.innerHTML = attachedMessage(question, attachments);
 			const response = document.createElement("p");
 			response.textContent = answer;
 			turn.append(prompt, response);
 			$("#field-question").closest(".field").before(turn);
-			const input = $("#field-question");
-			input.value = "";
-			input.focus();
-			input.scrollIntoView({ block: "nearest" });
+			const { field, editor } = dialogAttachments.editors[0];
+			field.value = "";
+			dialogAttachments.editors[0].load();
+			editor.focus();
+			editor.scrollIntoView({ block: "nearest" });
 			return false;
 		},
 	);
@@ -1154,9 +1182,10 @@ function objectiveAction(action, retry, index) {
 					},
 				],
 				submit: "Save context",
+				attach: true,
 			},
-			async ({ text }) => {
-				const updated = await api("objective.context", { id, text });
+			async ({ text, fileIds }) => {
+				const updated = await api("objective.context", { id, text, fileIds });
 				return updated.inbox.some(
 					(entry) => entry.kind === "decision" && entry.status === "pending",
 				)
@@ -1201,12 +1230,14 @@ function objectiveAction(action, retry, index) {
 					},
 				],
 				submit: "Send",
+				attach: true,
 			},
-			async ({ text }) => {
+			async ({ text, fileIds }) => {
 				const result = await api("objective.followUp", {
 					id,
 					review: number,
 					text,
+					fileIds,
 				});
 				if (result.dispatch === "sent") return "Follow-up sent to the agent.";
 				return (
@@ -1244,6 +1275,8 @@ function objectiveAction(action, retry, index) {
 	}
 }
 function search() {
+	dialogAttachments?.dispose();
+	dialogAttachments = null;
 	submitForm = null;
 	const hits = overview.objectives.map((job) => {
 		const state = activityState(job);
@@ -1266,7 +1299,7 @@ function validateFields(data) {
 		const name = field.dataset.required;
 		if (String(data.get(name) ?? "").trim()) continue;
 		const control = field.querySelector(
-			'button,textarea,input:not([type="hidden"])',
+			'[contenteditable],button,textarea:not([hidden]),input:not([type="hidden"])',
 		);
 		const error = field.querySelector(".field-error");
 		error.textContent = control.matches("button")
@@ -1291,21 +1324,25 @@ function clearFieldError(event) {
 }
 $("#fields").addEventListener("input", clearFieldError);
 $("#fields").addEventListener("change", clearFieldError);
+$("#fields").addEventListener("messageinput", clearFieldError);
 $("#form").onsubmit = async (event) => {
 	event.preventDefault();
 	if (busy) return;
 	if (!submitForm) return;
-	const data = new FormData($("#form"));
-	if (!validateFields(data)) return;
-	const values = Object.fromEntries(
-		Array.from(data, ([k, v]) => [k, String(v).trim()]),
-	);
+	if (!validateFields(new FormData($("#form")))) return;
 	busy = true;
 	$("#ok").setAttribute("aria-busy", "true");
 	$("#ok").disabled = true;
 	$("#cancel").disabled = true;
 	$("#formError").hidden = true;
 	try {
+		dialogAttachments?.lock(true);
+		const ids = await dialogAttachments?.upload();
+		const data = new FormData($("#form"));
+		const values = Object.fromEntries(
+			Array.from(data, ([key, value]) => [key, String(value).trim()]),
+		);
+		if (ids?.length) values.fileIds = ids;
 		const receipt = await submitForm(values, data);
 		if (receipt === false) return;
 		modal.close();
@@ -1317,6 +1354,13 @@ $("#form").onsubmit = async (event) => {
 		if (sidebarAfterSubmit) tell(error.message);
 	} finally {
 		busy = false;
+		dialogAttachments?.lock(false);
+		if (
+			modal.open &&
+			$("#formError").hidden &&
+			dialogAttachments?.editors[0]?.field.name === "question"
+		)
+			dialogAttachments.editors[0].editor.focus();
 		$("#ok").removeAttribute("aria-busy");
 		$("#ok").disabled = false;
 		$("#cancel").disabled = false;
@@ -1326,6 +1370,12 @@ $("#form").onsubmit = async (event) => {
 		}
 	}
 };
+modal.addEventListener("close", () => {
+	if (!modal.open) {
+		dialogAttachments?.dispose();
+		dialogAttachments = null;
+	}
+});
 modal.addEventListener("cancel", (e) => {
 	if (busy) e.preventDefault();
 });
@@ -1382,6 +1432,14 @@ installKeyboard({
 });
 async function initiativeAction(form) {
 	const { id, revision, request, initiativeAction: method } = form.dataset;
+	const attachments = correctionAttachments.get(form);
+	let fileIds;
+	try {
+		attachments?.lock(true);
+		fileIds = await attachments?.upload();
+	} finally {
+		attachments?.lock(false);
+	}
 	const values = Object.fromEntries(new FormData(form));
 	const params = { id, revision: Number(revision) };
 	if (method === "initiative.begin")
@@ -1398,6 +1456,7 @@ async function initiativeAction(form) {
 			attempt: Number(form.dataset.attempt),
 			member: values.member,
 			correction: values.correction,
+			...(fileIds?.length && { fileIds }),
 			launch: true,
 		});
 	if (method === "initiative.propose")

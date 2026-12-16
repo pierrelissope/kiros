@@ -151,6 +151,9 @@ export function inboxAction(action, entry, ui) {
 				fields,
 				submit,
 				description: [entry.text, explanation].filter(Boolean).join("\n\n"),
+				attach: ["inbox-choose", "inbox-answer", "inbox-reject"].includes(
+					action,
+				),
 			},
 			handler,
 		);
@@ -180,9 +183,13 @@ export function inboxAction(action, entry, ui) {
 				choosing ? "Choose an option" : "Write an answer",
 				[field],
 				"Resolve decision",
-				async ({ answer }) =>
+				async ({ answer, fileIds }) =>
 					decisionReceipt(
-						await resolve(choosing ? { answer } : { answer, custom: true }),
+						await resolve({
+							answer,
+							fileIds,
+							...(choosing ? {} : { custom: true }),
+						}),
 					),
 				"Resolving this decision releases its block and notifies the owner if available. To keep the work blocked and give a reason, use Reject.",
 			);
@@ -199,8 +206,10 @@ export function inboxAction(action, entry, ui) {
 					},
 				],
 				"Reject",
-				async ({ answer }) =>
-					decisionReceipt(await resolve({ answer, outcome: "rejected" })),
+				async ({ answer, fileIds }) =>
+					decisionReceipt(
+						await resolve({ answer, fileIds, outcome: "rejected" }),
+					),
 				"The affected steps will stay blocked until the decision is reopened and answered.",
 			);
 		case "inbox-renew":

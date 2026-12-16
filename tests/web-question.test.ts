@@ -126,3 +126,86 @@ echo '{"state":"MERGED","mergedAt":"2026-01-02T10:00:00Z"}'
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("both private provider forks receive ordered original images and text specs", async () => {
+	const root = mkdtempSync(join(tmpdir(), "kiros-question-files-"));
+	const previousPath = process.env.PATH;
+	const catalog = process.env.KIROS_HOME;
+	process.env.KIROS_HOME = join(root, "catalog");
+	git(root, "init", "-q");
+	const core = new Kiros(root);
+	const db = new Database(join(core.state, "core.sqlite3"));
+	try {
+		const png = Buffer.from(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=",
+			"base64",
+		);
+		const other = Buffer.concat([png, Buffer.from("unique fixture bytes")]);
+		const first = core.attachments.save("one.png", png);
+		const second = core.attachments.save("two.png", other);
+		const spec = core.attachments.save(
+			"spec.md",
+			Buffer.from("Private spec in original bytes."),
+		);
+		const question = `Before [attachment:${first.id}]\\nMiddle [attachment:${spec.id}]\\nAfter [attachment:${second.id}]`;
+		core.call({
+			method: "objective.add",
+			params: { id: "fork", intent: "Fixture" },
+		});
+		db.query("UPDATE objectives SET workspace=?,status='active'").run(
+			core.root,
+		);
+		db.exec(
+			"INSERT INTO owners(objective,token,runtime,checkpoint,address) VALUES('fork','a','codex','','t1'); INSERT INTO owner_sessions VALUES('a','fixture-session')",
+		);
+		for (const runtime of ["codex", "claude"]) {
+			const script = `#!${process.execPath}
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const argv = process.argv.slice(2);
+const input = (await Bun.stdin.text()).trim();
+const claude = ${runtime === "claude"};
+const blocks = claude ? JSON.parse(input).message.content : [];
+const message = JSON.parse(claude ? blocks[0].text : input.slice(input.indexOf("\\n") + 1));
+assert.equal(message.question, ${JSON.stringify(question)});
+assert.deepEqual(message.images.map(({ marker }) => marker), ${JSON.stringify([first, second].map(({ id }) => `[attachment:${id}]`))});
+assert.equal(message.specifications[0].text, "Private spec in original bytes.");
+assert.equal(message.specifications[0].marker, "[attachment:${spec.id}]");
+const received = claude ? blocks.slice(1).map(({ source }) => source.data)
+  : argv.flatMap((arg, index) => arg === "--image" ? [readFileSync(argv[index + 1]).toString("base64")] : []);
+assert.deepEqual(received, ${JSON.stringify([png, other].map((image) => image.toString("base64")))});
+assert.ok(claude ? argv.includes("--no-session-persistence") && argv.includes("stream-json") : argv.includes("read-only") && argv.includes("--ephemeral"));
+console.log(claude ? JSON.stringify({ type: "result", result: "Read original files" }) : "Read original files");
+`;
+			writeFileSync(join(root, runtime), script, { mode: 0o755 });
+			process.env.PATH = `${root}:/usr/bin:/bin`;
+			db.query("UPDATE owners SET runtime=?").run(runtime);
+			expect(
+				await clarify(core, {
+					id: "fork",
+					owner: "a",
+					history: [],
+					question,
+					fileIds: [second.id, spec.id, first.id],
+				}),
+			).toEqual({ answer: "Read original files" });
+		}
+		rmSync(core.attachments.file(first));
+		await expect(
+			clarify(core, {
+				id: "fork",
+				owner: "a",
+				history: [],
+				question,
+				fileIds: [first.id],
+			}),
+		).rejects.toThrow("missing");
+	} finally {
+		process.env.PATH = previousPath;
+		if (catalog === undefined) delete process.env.KIROS_HOME;
+		else process.env.KIROS_HOME = catalog;
+		db.close();
+		core.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});

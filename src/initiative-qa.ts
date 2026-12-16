@@ -296,7 +296,10 @@ export class InitiativeQa {
 			.immediate();
 	}
 
-	correct(p: Record<string, unknown>) {
+	correct(
+		p: Record<string, unknown>,
+		beforeFollowUp: (review: number) => void,
+	) {
 		const id = required(p.id, "initiative id");
 		const key = required(p.member, "affected member key");
 		const reason = required(p.correction, "target QA failure and correction");
@@ -327,6 +330,7 @@ export class InitiativeQa {
 					throw Error(
 						"The affected assignment or target changed. Run QA again.",
 					);
+				beforeFollowUp(member.review);
 				return requestFollowUp(
 					this.db,
 					member.objective,
