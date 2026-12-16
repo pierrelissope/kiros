@@ -50,7 +50,9 @@ La commande `kiros --help` liste les commandes disponibles. [Commandes de revue,
 
 Depuis le dépôt, lance `kiros web` et ouvre l’adresse affichée sur la même machine. Pour conserver un favori, choisis un port avec `kiros web --port 8080`. Garde le terminal ouvert. Ctrl+C arrête le serveur web. Les objectifs et leurs revues restent enregistrés dans le projet.
 
-En haut de la barre latérale, choisis **New objective**, décris le résultat attendu et clique sur **Add to queue**. Le champ grandit pendant la saisie et défile pour les demandes plus longues. Ouvre l’objectif en file et choisis **Launch agent** pour démarrer Codex ou Claude via Herdr. Le pipeline affiche le plan publié par l’agent. Clique sur un état pour retrouver les étapes en parallèle, les décisions bloquantes ou les prérequis.
+Choisis **New request** dans la barre latérale, appuie sur `n` ou sélectionne cette action dans la palette de recherche. Décris la demande, choisis Codex ou Claude et sélectionne **Submit and start triage**. Tu peux aussi autoriser un responsable si la demande tient dans un seul objectif. Suis le résultat dans **Initiatives**.
+
+Pour mettre directement un objectif en file, ouvre **Advanced options** dans **New request** et choisis **Direct objective**. L’objectif en file reprend le texte saisi ainsi que les références, exigences et décisions déjà renseignées. Ajoute un prérequis si nécessaire et sélectionne **Add to queue**. Ouvre l’objectif en file et choisis **Launch agent** quand tu veux démarrer le travail via Herdr.
 
 Pour arrêter le travail, ouvre la fiche et choisis **Stop objective**. Confirme pour fermer la session de l’agent principal lancée par Kiros. L’objectif passe dans **Stopped**, où son plan et ses revues restent consultables. L’arrêt est définitif. Pour retirer l’objectif et ses revues de la factory, choisis **Delete objective** et confirme. Tu peux aussi supprimer directement un objectif en file ou terminé. Dans les deux cas, tu conserves la copie de travail Git et les modifications non committées.
 

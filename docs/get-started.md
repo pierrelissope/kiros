@@ -50,7 +50,9 @@ Use `kiros --help` for the full command list. [Review, acceptance and follow-up 
 
 Run `kiros web` from the project and open the displayed address on the same machine. For a stable bookmark use `kiros web --port 8080`. Keep that terminal open while using the client. Ctrl+C stops the web server. The project keeps its objectives and reviews.
 
-At the top of the sidebar, choose **New objective**, describe the desired outcome and select **Add to queue**. The text field grows as you type and scrolls for longer requests. Open the queued objective and choose **Launch agent** to start a Codex or Claude session through Herdr. The pipeline and step list show the plan as the owner updates it. Filter the list by state to inspect work in parallel, outstanding decisions and prerequisites.
+Choose **New request** in the sidebar, press `n`, or select it in the search palette. Describe the request, choose Codex or Claude, and select **Submit and start triage**. You can also authorize one owner if the request fits a single objective. Follow the outcome in **Initiatives**.
+
+To queue work directly, open **Advanced options** in **New request** and choose **Direct objective**. The queued objective includes the request text and any references, requirements, and prior decisions you entered. Choose a prerequisite if needed and select **Add to queue**. Open the queued objective and choose **Launch agent** when you are ready to start work via Herdr.
 
 To end work on an objective, open it and choose **Stop objective**. Confirm to end its Kiros owner session. The objective moves to **Stopped**, where you can still read its plan and reviews. Stopping is final. To remove the objective and its reviews from the factory, choose **Delete objective** and confirm. You can also delete a queued or completed objective directly. Both actions preserve the Git checkout and any uncommitted changes.
 
