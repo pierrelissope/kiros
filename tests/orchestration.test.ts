@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Kiros } from "../src/core";
 import { git } from "../src/project";
 
@@ -294,6 +294,125 @@ test("an initiative approves one graph revision and replaces just the affected d
 		expect(api("result.get", { id: design })).toMatchObject({
 			review: "Component review.",
 		});
+	} finally {
+		f.close();
+	}
+});
+
+test("dispatch reserves review capacity, holds unattended launches, and recovers after reconnect", async () => {
+	const f = fixture();
+	try {
+		const api = f.connect();
+		api("project.configure", {
+			practices: { instructions: "", checks: [] },
+			storage: "local",
+		});
+		const state = join(f.root, ".git", "terminal-fixture.json");
+		for (const runtime of ["codex", "claude"])
+			writeFileSync(join(f.root, runtime), "#!/bin/sh\nexit 0", {
+				mode: 0o755,
+			});
+		writeFileSync(
+			join(f.root, "hc"),
+			`#!${process.execPath}
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+const store = ${JSON.stringify(state)};
+const rows = existsSync(store) ? JSON.parse(readFileSync(store)) : [];
+const [command, ...args] = process.argv.slice(2);
+if (command === "run") {
+	const option = (name) => args[args.indexOf(name) + 1];
+	const row = { address: "t" + (rows.length + 1), state: "live", name: option("--name"), labels: { "kiros-owner": option("--label").split("=")[1] }, argv: args.slice(args.indexOf("--") + 1) };
+	rows.push(row);
+	writeFileSync(store, JSON.stringify(rows));
+	console.log(JSON.stringify(row));
+} else if (command === "get") {
+	const row = rows.find((item) => item.address === args.at(-1) || item.name === args.at(-1));
+	if (row) console.log(JSON.stringify(row));
+	else { console.error(JSON.stringify({ error: { kind: "not_found" } })); process.exit(1); }
+} else process.exit(1);
+`,
+			{ mode: 0o755 },
+		);
+		const run = async (id?: string) => {
+			const proc = Bun.spawn(
+				[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
+				{
+					cwd: f.root,
+					env: {
+						...process.env,
+						PATH: `${f.root}:${process.env.PATH}`,
+						KIROS_HOME: join(f.root, ".git", "catalog"),
+					},
+					stdin: new Blob([
+						JSON.stringify({ method: "dispatch.run", params: { id } }),
+					]),
+					stdout: "pipe",
+					stderr: "pipe",
+				},
+			);
+			const [code, output, error] = await Promise.all([
+				proc.exited,
+				new Response(proc.stdout).text(),
+				new Response(proc.stderr).text(),
+			]);
+			if (code !== 0) throw Error(error);
+			return JSON.parse(output);
+		};
+		for (const id of ["held", "a", "b", "c"])
+			api("objective.add", { id, intent: id });
+		api("dispatch.enqueue", {
+			id: "held",
+			mode: "unattended",
+			runtime: "claude",
+		});
+		api("dispatch.enqueue", { id: "a" });
+		api("dispatch.enqueue", { id: "b" });
+		api("dispatch.enqueue", { id: "c" });
+		expect(api("dispatch.status")).toMatchObject({
+			total: 3,
+			review: 1,
+			availability: "unknown",
+			tickets: [
+				expect.objectContaining({
+					objective: "held",
+					blocked: expect.stringContaining("no-overage"),
+				}),
+				expect.anything(),
+				expect.anything(),
+				expect.anything(),
+			],
+		});
+		const attempts = await Promise.allSettled([run("a"), run("a")]);
+		expect(
+			attempts.some(
+				(attempt) =>
+					attempt.status === "fulfilled" && attempt.value.objective === "a",
+			),
+		).toBe(true);
+		expect(JSON.parse(readFileSync(state, "utf8"))).toHaveLength(1);
+		expect(await run()).toMatchObject({
+			objective: "b",
+			owner: { runtime: "codex" },
+		});
+		expect(await run()).toMatchObject({ objective: null, authors: 2 });
+		api("objective.finish", {
+			id: "a",
+			body: "Finished work.",
+			deliverables: ["report"],
+		});
+		expect(await run()).toMatchObject({ objective: "c" });
+		expect(await run()).toMatchObject({ objective: null });
+		api("dispatch.enqueue", { id: "held", runtime: "claude", mode: "manual" });
+		api("objective.finish", {
+			id: "b",
+			body: "Finished work.",
+			deliverables: ["report"],
+		});
+		expect(await run()).toMatchObject({
+			objective: "held",
+			owner: { runtime: "claude" },
+		});
+		expect(JSON.parse(readFileSync(state, "utf8"))).toHaveLength(4);
 	} finally {
 		f.close();
 	}

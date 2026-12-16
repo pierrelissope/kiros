@@ -15,6 +15,7 @@ import {
 	setDependencies,
 	waitsFor,
 } from "./dependencies";
+import { Dispatch } from "./dispatch";
 import {
 	currentFollowUp,
 	requestFollowUp,
@@ -94,6 +95,7 @@ export class Kiros {
 	private pullRequests: PullRequests;
 	private intake: Intake;
 	private initiatives: Initiatives;
+	private dispatch: Dispatch;
 
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
@@ -141,6 +143,7 @@ export class Kiros {
 		}
 		this.intake = new Intake(this.db);
 		this.initiatives = new Initiatives(this.db);
+		this.dispatch = new Dispatch(this.db);
 		this.pullRequests = new PullRequests(this.db, this.root);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
@@ -476,6 +479,29 @@ export class Kiros {
 			})
 			.immediate();
 	}
+	private dispatchBlock(id: string) {
+		if (this.initiatives.isSuperseded(id))
+			return "This initiative assignment was superseded.";
+		const row = this.openObjective(id);
+		const gate = this.gate(row);
+		return gate.open ? null : gate.reasons.join("; ");
+	}
+
+	private runOwner(
+		id: unknown,
+		runtime: unknown,
+		transfer?: { from: string; checkpoint: string },
+	) {
+		const row = this.openObjective(id);
+		if (this.initiatives.isSuperseded(row.id))
+			throw Error("This initiative assignment was superseded.");
+		const workspace = row.workspace ?? this.start(row.id).workspace;
+		this.checkGate(this.objective(row.id));
+		if (!workspace || !existsSync(workspace))
+			throw Error("Objective checkout is missing.");
+		return launch(this.db, row.id, workspace, runtime, transfer);
+	}
+
 	private finish(
 		id: unknown,
 		body: unknown,
@@ -979,26 +1005,27 @@ export class Kiros {
 					p.html,
 					p.mergeProof,
 				);
+			case "dispatch.status":
+				return this.dispatch.status((id) => this.dispatchBlock(id));
+			case "dispatch.configure":
+				return this.dispatch.configure(p);
+			case "dispatch.enqueue":
+				this.openObjective(p.id);
+				return this.dispatch.enqueue(p);
+			case "dispatch.run":
+				return this.dispatch.run(
+					p,
+					(id) => this.dispatchBlock(id),
+					(id, runtime) => this.runOwner(id, runtime),
+				);
 			case "objective.run":
-			case "objective.handoff": {
-				const row = this.openObjective(p.id);
-				if (this.initiatives.isSuperseded(row.id))
-					throw Error("This initiative assignment was superseded.");
-				const workspace = row.workspace ?? this.start(row.id).workspace;
-				this.checkGate(this.objective(row.id));
-				if (!workspace || !existsSync(workspace))
-					throw Error("Objective checkout is missing.");
-				const transfer =
-					method === "objective.handoff"
-						? {
-								from: required(p.from, "current owner token"),
-								checkpoint: required(p.checkpoint, "handoff summary"),
-							}
-						: undefined;
-				if (transfer && !p.runtime)
-					throw Error("Choose the destination runtime.");
-				return launch(this.db, row.id, workspace, p.runtime, transfer);
-			}
+				return this.runOwner(p.id, p.runtime);
+			case "objective.handoff":
+				if (!p.runtime) throw Error("Choose the destination runtime.");
+				return this.runOwner(p.id, p.runtime, {
+					from: required(p.from, "current owner token"),
+					checkpoint: required(p.checkpoint, "handoff summary"),
+				});
 			case "result.get": {
 				const row = this.objective(p.id, "read");
 				const saved =
