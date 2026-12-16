@@ -53,6 +53,7 @@ let overview = { project: "", objectives: [], items: [] };
 let objective = null;
 let projectRules = null;
 let orchestration = null;
+let requestDraft = null;
 let review = null;
 let workerList = { sessions: [], available: true };
 let reviewNumber = null;
@@ -336,9 +337,66 @@ function focusSelector(element) {
 		.join("");
 	return `#${CSS.escape(scope.id)} ${element.localName}${attributes}`;
 }
+function triageOutcome(request, initiative) {
+	const { route, triage, objective } = request;
+	if (!route)
+		return triage?.terminal
+			? "<p>The worker is investigating this request.</p>"
+			: "<p>Choose a runtime and start triage.</p>";
+	const detail = (label, value) => `<p><b>${label}</b> ${esc(value)}</p>`;
+	switch (route.kind) {
+		case "available":
+			return (
+				detail("How to use it", route.demonstration) +
+				"<p>No implementation is needed.</p>"
+			);
+		case "existing":
+			return `<p><a href="${href(route.objective)}">Read related work and its latest result</a></p>`;
+		case "reproduced":
+			return (
+				detail("Observed failure", route.scenario) +
+				detail("Regression check", route.regressionCheck) +
+				(objective
+					? `<p><a href="${href(objective)}">Open the queued fix</a></p>`
+					: "")
+			);
+		case "unreproduced":
+			return (
+				detail("Reproduction report", route.report) +
+				"<p>Keep this report open for new evidence.</p>"
+			);
+		case "decision":
+			return (
+				detail("Question", route.question) +
+				`<ul>${route.options.map((value) => `<li>${esc(value)}</li>`).join("")}</ul><p><a href="#inbox">Open inbox to answer</a>. Other requests can continue.</p>`
+			);
+		case "prototype":
+			return (
+				detail("Experiment", route.question) +
+				"<p>The intake worker can run a reversible experiment and update this route with the result.</p>"
+			);
+		case "objective":
+			return (
+				detail("Acceptance criteria", route.acceptance) +
+				(objective
+					? `<p><a href="${href(objective)}">Open the queued objective</a></p>`
+					: "")
+			);
+		case "initiative":
+			return (
+				detail("Proposal", route.proposal) +
+				(initiative
+					? `<p><a href="#initiative/${encodeURIComponent(initiative.id)}">Inspect the exact graph revision</a></p>`
+					: "")
+			);
+		default:
+			return "";
+	}
+}
+
 function initiativeView(data) {
 	if (!data) return '<p class="empty" role="status">Loading initiatives…</p>';
-	const { initiatives, requests, current } = data;
+	const { initiatives, requests, current, dispatch } = data;
 	const link = (id) => `#initiative/${encodeURIComponent(id)}`;
 	const memberView = (member) => `<li>
 		<a href="${href(member.id)}">${esc(member.title)}</a>
@@ -400,15 +458,39 @@ function initiativeView(data) {
 				: "<p>No initiatives yet.</p>"
 		}
 		<h2>Requests</h2>
+		<form id="new-request" class="initiative-form">
+			<label>New request<textarea name="text" rows="4" required placeholder="Describe an issue, idea, or complete spec"></textarea></label>
+			<details id="request-source"><summary>Requirements and prior decisions</summary>
+				<label>Attachments and references<textarea name="attachments" rows="2"></textarea></label>
+				<label>Explicit requirements<textarea name="requirements" rows="2"></textarea></label>
+				<label>Prior decisions<textarea name="decisions" rows="2"></textarea></label>
+			</details>
+			<label>Triage runtime <select name="runtime"><option value="codex">Codex</option><option value="claude">Claude</option></select></label>
+			<label><input name="authorizeWork" type="checkbox"> Also authorize one owner if the request can proceed as one objective</label>
+			<div><button class="btn primary" type="submit">Submit and start triage</button></div>
+		</form>
 		${
 			requests.length
 				? `<ul>${requests
 						.map(
 							(request) => `<li>
 			<details id="request-${esc(request.id)}"><summary>${esc(request.text.trim().split("\n")[0])}</summary>
-				<p>${esc(request.route?.kind ?? "Awaiting triage")}</p>
+				<p>${esc(request.route?.kind ?? (request.triage?.terminal ? "Triage in progress" : "Awaiting triage"))}</p>
+				${request.triage ? `<a href="${href(request.triage.objective)}">Open triage session</a>` : ""}
+				${dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective)?.blocked ? `<p>${esc(dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective).blocked)}</p>` : ""}
+				${
+					!request.route && !request.triage?.terminal
+						? `<form class="initiative-form" data-launch-triage="${esc(request.id)}">
+					<label>Triage runtime <select name="runtime"><option value="codex" ${request.triage?.runtime !== "claude" ? "selected" : ""}>Codex</option><option value="claude" ${request.triage?.runtime === "claude" ? "selected" : ""}>Claude</option></select></label>
+					<label><input name="authorizeWork" type="checkbox" ${request.triage?.authorizeWork ? "checked" : ""}> Also authorize one owner for a simple request</label>
+					<button class="btn" type="submit">Start triage</button></form>`
+						: ""
+				}
 				${request.route ? `<p>${esc(request.route.rationale)}</p><ul>${request.route.evidence.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}
-				${request.objective || request.route?.objective ? `<a href="${href(request.objective ?? request.route.objective)}">Open objective</a>` : ""}
+				${triageOutcome(
+					request,
+					initiatives.find((item) => item.request === request.id),
+				)}
 			</details></li>`,
 						)
 						.join("")}</ul>`
@@ -487,6 +569,13 @@ function render() {
 					: [],
 			);
 			view.innerHTML = html;
+			const intake = view.querySelector("#new-request");
+			if (intake && requestDraft)
+				for (const [name, value] of Object.entries(requestDraft.values)) {
+					const field = intake.elements.namedItem(name);
+					if (field?.type === "checkbox") field.checked = value;
+					else if (field) field.value = value;
+				}
 			for (const details of view.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
 			bindObjectiveIntent(view);
@@ -545,10 +634,12 @@ async function refresh(soundsOnly = false) {
 							api("initiative.list"),
 							api("request.list"),
 							id ? api("initiative.get", { id }) : null,
-						]).then(([initiatives, requests, current]) => ({
+							api("dispatch.status"),
+						]).then(([initiatives, requests, current, dispatch]) => ({
 							initiatives,
 							requests,
 							current,
+							dispatch,
 						}))
 					: null,
 			]);
@@ -1099,7 +1190,68 @@ installKeyboard({
 		return $("#singleKeys");
 	},
 });
+function captureRequest(form) {
+	const values = Object.fromEntries(new FormData(form));
+	return { ...values, authorizeWork: form.elements.authorizeWork.checked };
+}
+
+document.addEventListener("submit", async (event) => {
+	const form = event.target;
+	if (!form.matches("#new-request, [data-launch-triage]")) return;
+	event.preventDefault();
+	if (busy) return;
+	busy = true;
+	const submitter = event.submitter;
+	submitter.disabled = true;
+	let id = form.dataset.launchTriage;
+	try {
+		const values = captureRequest(form);
+		if (!id) {
+			requestDraft ??= { id: crypto.randomUUID(), values };
+			id = requestDraft.id;
+			const lines = (name) =>
+				String(values[name] ?? "")
+					.split("\n")
+					.map((line) => line.trim())
+					.filter(Boolean);
+			await api("request.submit", {
+				id,
+				text: values.text,
+				attachments: lines("attachments"),
+				requirements: lines("requirements"),
+				decisions: lines("decisions"),
+			});
+			requestDraft = null;
+			form.reset();
+		}
+		const { launch } = await api("request.launch", {
+			id,
+			runtime: values.runtime,
+			authorizeWork: values.authorizeWork,
+		});
+		tell(
+			launch?.blocked ??
+				(launch?.owner
+					? "Triage started."
+					: "Request saved. Triage is queued."),
+		);
+	} catch (error) {
+		tell(error.message);
+	} finally {
+		submitter.disabled = false;
+		busy = false;
+		await refresh();
+		document.getElementById(`request-${id}`)?.setAttribute("open", "");
+	}
+});
+
 document.addEventListener("input", (e) => {
+	const intake = e.target.closest("#new-request");
+	if (intake)
+		requestDraft = {
+			id: requestDraft?.id ?? crypto.randomUUID(),
+			values: captureRequest(intake),
+		};
 	if (e.target.id === "query") {
 		query = e.target.value;
 		updateRows();

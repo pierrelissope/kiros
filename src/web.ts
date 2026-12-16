@@ -100,6 +100,12 @@ const parameters = new Map<string, string[]>([
 	["initiative.get", ["id"]],
 	["initiative.events", ["id", "after"]],
 	["request.list", []],
+	[
+		"request.submit",
+		["id", "text", "attachments", "requirements", "decisions"],
+	],
+	["request.launch", ["id", "runtime", "authorizeWork"]],
+	["dispatch.status", []],
 	["review.list", ["id"]],
 	["feedback.list", ["id"]],
 	[
@@ -315,6 +321,7 @@ export function serveWeb(core: Kiros, port = 0) {
 					method === "objective.delete" ||
 					method === "objective.followUp" ||
 					method === "feedback.submit" ||
+					method === "request.launch" ||
 					method === "inbox.resolve"
 				) {
 					server.timeout(request, 0);

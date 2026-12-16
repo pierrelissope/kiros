@@ -68,6 +68,7 @@ import {
 import { type PullRequest, PullRequests } from "./pull-requests";
 import { checkReviewTemplate, type Review } from "./review";
 import { ReviewFeedback } from "./review-feedback";
+import { WorkflowSessions } from "./workflow-sessions";
 import { checkout, snapshot } from "./workspace";
 
 type Objective = {
@@ -101,6 +102,7 @@ export class Kiros {
 	private dispatch: Dispatch;
 	private reviews: IndependentReviews;
 	private feedback: ReviewFeedback;
+	private workflowSessions: WorkflowSessions;
 	private initiativeQa: InitiativeQa;
 
 	constructor(cwd: string) {
@@ -156,6 +158,7 @@ export class Kiros {
 		);
 		this.pullRequests = new PullRequests(this.db, this.root);
 		this.feedback = new ReviewFeedback(this.db);
+		this.workflowSessions = new WorkflowSessions(this.db);
 		this.initiativeQa = new InitiativeQa(
 			this.db,
 			this.root,
@@ -444,6 +447,122 @@ export class Kiros {
 				).ref,
 		);
 	}
+	private addWorkflowObjective(id: string, intent: string) {
+		return this.call({ method: "objective.add", params: { id, intent } });
+	}
+
+	private runTicket(id: string) {
+		try {
+			return this.dispatch.run(
+				{ id },
+				(objective) => this.dispatchBlock(objective),
+				(objective, runtime) => this.runOwner(objective, runtime),
+			);
+		} catch (error) {
+			return {
+				objective: null,
+				blocked: error instanceof Error ? error.message : String(error),
+			};
+		}
+	}
+
+	private requestView(id: string) {
+		const request = this.intake.get({ id });
+		const session = this.workflowSessions.find("triage", id);
+		return {
+			...request,
+			triage: session
+				? { ...session, terminal: this.workflowSessions.terminal(session) }
+				: null,
+		};
+	}
+
+	private launchTriage(p: Record<string, unknown>) {
+		const id = required(p.id, "request id");
+		const request = this.intake.get({ id });
+		if (
+			request.route &&
+			request.route.kind !== "decision" &&
+			request.route.kind !== "prototype"
+		)
+			return this.requestView(id);
+		const session = this.workflowSessions.create(
+			"triage",
+			id,
+			0,
+			p.runtime,
+			p.authorizeWork === true,
+			(objective, intent) => this.addWorkflowObjective(objective, intent),
+		);
+		this.dispatch.enqueue({
+			id: session.objective,
+			runtime: session.runtime,
+			mode: "manual",
+		});
+		const launch = this.runTicket(session.objective);
+		return { ...this.requestView(id), launch };
+	}
+
+	private completeTriage(p: Record<string, unknown>) {
+		const id = required(p.id, "request id");
+		const session = this.workflowSessions.find("triage", id);
+		if (!session)
+			throw Error("Launch the intake worker before submitting triage.");
+		this.workflowSessions.checkTerminal(session, process.env.HC_TERMINAL_ID);
+		const admitted = this.db
+			.transaction(() => {
+				const routed = this.intake.route(p, (objective) =>
+					this.objective(objective, "read"),
+				);
+				switch (routed.route?.kind) {
+					case "objective":
+					case "reproduced": {
+						const request = this.intake.admit(
+							{ id, revision: routed.revision },
+							(params) => this.call({ method: "objective.add", params }),
+						);
+						if (request.objective && session.authorizeWork)
+							this.dispatch.enqueue({
+								id: request.objective,
+								runtime: session.runtime,
+								mode: "manual",
+							});
+						break;
+					}
+					case "initiative":
+						this.initiatives.propose({
+							id,
+							request: id,
+							requestRevision: routed.revision,
+							revision: 0,
+							graph: p.graph,
+						});
+						break;
+					case "decision":
+						this.call({
+							method: "decision.ask",
+							params: {
+								id: session.objective,
+								key: `triage-${routed.revision}`,
+								category: "product",
+								owner: "operator",
+								text: routed.route.question,
+								evidence: routed.route.evidence.join("\n"),
+								options: routed.route.options,
+							},
+						});
+						return null;
+					case "prototype":
+						return null;
+				}
+				this.workflowSessions.finish(session);
+				return this.intake.get({ id }).objective;
+			})
+			.immediate();
+		if (admitted && session.authorizeWork) this.runTicket(admitted);
+		return this.requestView(id);
+	}
+
 	private startingRef(id: string) {
 		const target = this.initiatives.targetOf(id);
 		return target ? `refs/heads/${target}` : "HEAD";
@@ -544,11 +663,19 @@ export class Kiros {
 		this.checkGate(this.objective(row.id));
 		if (!workspace || !existsSync(workspace))
 			throw Error("Objective checkout is missing.");
-		return launch(this.db, row.id, workspace, runtime, transfer, () => {
-			if (this.initiatives.isSuperseded(row.id))
-				throw Error("This initiative assignment was superseded.");
-			this.checkGate(this.objective(row.id));
-		});
+		return launch(
+			this.db,
+			row.id,
+			workspace,
+			runtime,
+			transfer,
+			() => {
+				if (this.initiatives.isSuperseded(row.id))
+					throw Error("This initiative assignment was superseded.");
+				this.checkGate(this.objective(row.id));
+			},
+			this.workflowSessions.prompt(row.id),
+		);
 	}
 
 	private finish(
@@ -913,9 +1040,13 @@ export class Kiros {
 					this.call({ method: "objective.add", params }),
 				);
 			case "request.list":
-				return this.intake.list();
+				return this.intake.list().map(({ id }) => this.requestView(id));
 			case "request.get":
-				return this.intake.get(p);
+				return this.requestView(required(p.id, "request id"));
+			case "request.launch":
+				return this.launchTriage(p);
+			case "request.completeTriage":
+				return this.completeTriage(p);
 			case "request.submit":
 				return this.intake.submit(p);
 			case "request.route":

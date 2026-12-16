@@ -1561,3 +1561,16 @@ a {
 .initiative-members .fine {
 	display: block;
 }
+
+.initiative-form {
+	display: grid;
+	gap: 0.6rem;
+	margin-block: 0.8rem;
+	max-width: 46rem;
+}
+
+.initiative-form label > textarea {
+	display: block;
+	width: 100%;
+	resize: vertical;
+}

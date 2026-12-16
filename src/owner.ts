@@ -247,6 +247,7 @@ export function launch(
 	runtime: unknown,
 	transfer?: { from: string; checkpoint: string },
 	verify?: () => void,
+	kickoff?: string,
 ) {
 	if (!Bun.which("hc"))
 		throw Error(
@@ -392,7 +393,7 @@ export function launch(
 								},
 							}),
 						]),
-				prompt,
+				kickoff ?? prompt,
 			]);
 			if (term?.state !== "live" || !/^t[a-z0-9]+$/i.test(term.address))
 				throw Error(
