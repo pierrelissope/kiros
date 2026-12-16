@@ -95,3 +95,15 @@ Every command below calls the same method as `kiros api`. The [API reference](ap
 Run the update from the same installation that started the web server. A successful upgrade drains active requests, then serves the new build on the same address. An open tab refreshes after its dialog closes, so a draft survives the upgrade. If the server was started with a version predating live updates, restart `kiros web` once after upgrading. For a development checkout, update the source with Git and restart your development build. [API reference](api.md) · [Build a client](build.md)
 
 Dernière vérification: 2026-12-09
+
+## Coordinate requests and reviews
+
+Run `kiros workflow` to list supported orchestration methods. Pass the method and an optional file containing its JSON parameters. Use `-` for standard input. See [API parameters](api.md#orchestration) and the [workflow guide](orchestration.md).
+
+```sh
+kiros workflow request.list
+echo '{"id":"inbox"}' | kiros workflow initiative.get -
+kiros initiative-wait inbox 12
+```
+
+The last command waits for events after cursor 12 in the existing inbox initiative. Resume from the last processed event number.

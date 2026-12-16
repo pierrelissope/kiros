@@ -83,3 +83,15 @@ Chaque commande ci-dessous appelle la même méthode que `kiros api`. La [réfé
 | `kiros api` / `kiros serve` | Lit une requête JSON sur l’entrée standard ou expose l’API du projet sur un socket Unix local pour un autre client. |
 
 Lance la mise à jour depuis l’installation qui sert le client web. Après une mise à jour réussie, le serveur termine les requêtes en cours puis sert la nouvelle version à la même adresse. Un onglet ouvert conserve le brouillon en cours et recharge l’interface après fermeture du formulaire. Si le serveur utilisait une version antérieure à la mise à jour à chaud, relance `kiros web` une fois après la mise à niveau. Pour une copie de développement, mets les sources à jour avec Git puis relance ta version. [Référence API](api.md) · [Construire un client](build.md)
+
+## Piloter les demandes et les revues
+
+Lance `kiros workflow` pour lister les méthodes d’orchestration. Indique la méthode et éventuellement un fichier contenant ses paramètres JSON. Utilise `-` pour lire l’entrée standard. Consulte les [paramètres de l’API](api.md#orchestration) et le [guide d’orchestration](orchestration.md).
+
+```sh
+kiros workflow request.list
+echo '{"id":"inbox"}' | kiros workflow initiative.get -
+kiros initiative-wait inbox 12
+```
+
+La dernière commande attend les événements du chantier existant inbox après le curseur 12. Reprends au numéro du dernier événement traité.

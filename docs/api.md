@@ -141,6 +141,29 @@ Read the `followUp` object returned by `objective.get` to track progress.
 
 | Method | Parameters (optional in brackets) |
 | --- | --- |
+| `request.submit` | id, text, [attachments], [requirements], [decisions] |
+| `request.list` | — |
+| `request.launch` | id, [runtime], [authorizeWork] |
+| `initiative.propose` | id, request, [requestRevision], revision, graph |
+| `initiative.begin` | id, revision, [evidence], [runtime], [authorizeMembers], [authorizeReviews], [authorizeQa], [qaCommands] |
+| `initiative.list` | — |
+| `initiative.get` | id |
+| `initiative.events` | id, [after] |
+| `initiative.qa` | id, revision |
+| `initiative.correct` | id, member, attempt, correction, [launch] |
+| `dispatch.status` | — |
+| `dispatch.configure` | total, review, previous |
+| `review.configure` | initiatives, riskAtOrAbove, previous |
+| `review.launch` | id, result, [runtime], [authorizeCorrection] |
+| `review.status` | id, result |
+| `review.list` | id |
+| `review.respond` | id, result, response |
+| `review.arbitrate` | id, result, arbitration |
+| `review.correct` | id, result, correction |
+| `review.resume` | id |
+| `feedback.list` | id |
+| `feedback.save` | id, result, revision, answered, changes, later |
+| `feedback.submit` | id, result, revision |
 | `web.overview` | None |
 | `web.projectRules` | None |
 | `project.setRiskPolicy` | `previous`, `policy` |
@@ -214,29 +237,47 @@ An identical question reuses its reference. Supply a stable key to distinguish s
 
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `request.submit` | id, text, [attachments], [requirements], [decisions] | Save the immutable request. Arrays contain text or attachment references. |
-| `request.list`, `request.get` | — / id | Read intake records and their current revisions. |
-| `request.route` | id, revision, route | Record evidence and a disposition. |
-| `request.admit` | id, revision | Queue one objective for an `objective` or `reproduced` route. |
-| `initiative.propose` | id, request, requestRevision, revision, graph | Save a proposal. Start at revision zero. |
-| `initiative.approve` | id, revision, evidence | Approve the exact graph and queue affected assignments. |
-| `initiative.list`, `initiative.get` | — / id | Read graph revisions or one initiative with member status and QA. |
-| `initiative.events` | id, [after] | Return up to 100 scoped events after the numeric cursor. |
-| `dispatch.status`, `dispatch.configure` | — / total, review, previous | Inspect the queue or set capacity with a compare-and-swap. |
-| `dispatch.enqueue`, `dispatch.run` | id, [runtime], [mode] / [id] | Queue a launch and run an eligible manual ticket. Modes are `manual` or `unattended`. |
-| `review.policy`, `review.configure` | — / initiatives, riskAtOrAbove, previous | Read or change the independent-review policy. Use null to skip the PR risk threshold. |
-| `review.assign`, `review.submit` | id, result, reviewer, [previous], [evidence] / id, result, digest, verdict, evidence, [findings] | Assign an existing Herdr address. Submit `pass` or `changes` from that terminal. Findings have `severity`, `text`, and `evidence`. |
-| `review.checkout` | id, result | Open the saved commit in an isolated worktree from the assigned terminal. |
-| `review.list` | id | Read independent rounds, findings, and responses. |
-| `review.respond`, `review.arbitrate` | id, result, response / id, result, arbitration | Record a response or an operator arbitration. |
-| `review.correct`, `review.resume` | id, result, correction / id | Save and explicitly dispatch a correction. |
-| `feedback.get`, `feedback.list` | id, result / id | Read private review feedback. |
-| `feedback.save`, `feedback.submit` | id, result, revision, answered, changes, later / id, result, revision | Save the draft or submit it once. |
-| `initiative.qa`, `initiative.qaStatus` | id, revision / id | Run configured checks at the exact local target commit or inspect attempts. |
-| `initiative.correct` | id, member, attempt, correction | Record a targeted follow-up for a failed attempt. |
+| `request.submit` | id, text, [attachments], [requirements], [decisions] | Save immutable text and optional lists of references, requirements and prior decisions. |
+| `request.list` | — | List requests and triage sessions. |
+| `request.get` | id | Read the request and its current route revision. |
+| `request.launch` | id, [runtime], [authorizeWork] | Start triage. Optionally authorize one owner for a simple outcome. |
+| `request.completeTriage` | id, revision, route, [graph] | Assigned terminal only. Save evidence and disposition, admit work or propose a graph. |
+| `request.route` | id, revision, route | Record a disposition without starting work. |
+| `request.admit` | id, revision | Queue the single objective for an actionable route. |
+| `initiative.propose` | id, request, [requestRevision], revision, graph | Save a proposal. Include the intake revision on creation and start graph revisions at zero. |
+| `initiative.approve` | id, revision, evidence | Approve an exact graph and queue affected assignments. |
+| `initiative.begin` | id, revision, [evidence], [runtime], [authorizeMembers], [authorizeReviews], [authorizeQa], [qaCommands] | Approve with evidence or resume a coordinator. Grant roles separately. QA requires the exact command list. |
+| `initiative.list` | — | List initiatives and revisions. |
+| `initiative.get` | id | Read members, coordinator, grants, QA plan and attempts. |
+| `initiative.events` | id, [after] | Read up to 100 events after a numeric cursor. |
+| `initiative.advance` | id, revision, [cursor] | Assigned coordinator only. Reconcile eligible work and save progress. |
+| `initiative.qaAuthorize` | id, revision, commands | Authorize the exact target checks displayed in qaPlan.commands. |
+| `initiative.qa` | id, revision | Verify the integrated target commit against approved checks. |
+| `initiative.qaStatus` | id | Read verification attempts and current closure state. |
+| `initiative.correct` | id, member, attempt, correction, [launch] | Request a targeted correction after a failed attempt. |
+| `dispatch.status` | — | Read capacity, queue and reasons for holds. |
+| `dispatch.configure` | total, review, previous | Set capacity and review reserve against previous values. |
+| `dispatch.enqueue` | id, [runtime], [mode] | Queue manual or unattended work. Unattended launches require verified spending protection. |
+| `dispatch.run` | [id] | Run an eligible manual ticket. |
+| `dispatch.reconcile` | — | Resume eligible authorized launches within capacity. |
+| `review.policy` | — | Read independent review settings. |
+| `review.configure` | initiatives, riskAtOrAbove, previous | Set initiative coverage and a PR threshold from 1 to 5 or null. |
+| `review.assign` | id, result, reviewer, [previous], [evidence] | Assign an existing independent Herdr terminal. |
+| `review.launch` | id, result, [runtime], [authorizeCorrection] | Launch a dedicated reviewer for the saved result. |
+| `review.checkout` | id, result | Open the exact reviewed commit from the assigned terminal. |
+| `review.status` | id, result | Check the current review requirement and session. |
+| `review.submit` | id, result, digest, verdict, evidence, [findings] | Submit pass or changes from the assigned terminal. Findings include severity, text and evidence. |
+| `review.list` | id | Read review rounds, findings and responses. |
+| `review.respond` | id, result, response | Record the owner response. |
+| `review.arbitrate` | id, result, arbitration | Record the operator decision on disputed feedback. |
+| `review.correct` | id, result, correction | Save the correction scope. |
+| `review.resume` | id | Dispatch a pending correction. |
+| `feedback.get` | id, result | Read private feedback on one revision. |
+| `feedback.list` | id | Read private feedback history. |
+| `feedback.save` | id, result, revision, answered, changes, later | Save an editable draft. |
+| `feedback.submit` | id, result, revision | Submit a saved draft once. Only requested changes go to the owner. |
 
 Each route requires `kind`, `rationale`, and an `evidence` array. Use `available` with `demonstration`, `existing` with `objective`, `reproduced` with `scenario` and `regressionCheck`, or `unreproduced` with `report`. Use `decision` with `question` and `options`, `prototype` with `question`, `objective` with `acceptance`, or `initiative` with `proposal`.
 
 A graph has `title`, `coordinator`, `target`, and `members`. Each member has `key`, `intent`, `acceptance`, and optional `waitsFor`. Use member keys in dependency entries. Choose `done` if downstream work needs explicit acceptance. Choose `integrated` if it needs the verified commit in its starting history.
-
-Use these write methods from the CLI or the trusted Unix socket. Kiros Web exposes initiative and request reads, review history, and private feedback. [Orchestration guide](orchestration.md)
+Each member can include a target `check`. Supply combined `scenarios` with `criterion`, `expected`, `command` and an optional `member`. Cover each original explicit requirement. Inspect the exact project and scenario commands in `qaPlan` before authorization. A changed graph or command list needs fresh authorization. See the [orchestration guide](orchestration.md).
