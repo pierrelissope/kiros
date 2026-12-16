@@ -244,7 +244,13 @@ test("an initiative approves one graph revision and replaces just the affected d
 			]),
 		});
 		expect(member("api").gate.open).toBe(true);
-		api("objective.start", { id: design });
+		const main = git(f.root, "rev-parse", "main").trim();
+		git(f.root, "switch", "-qc", "alternate");
+		git(f.root, "commit", "--allow-empty", "-qm", "Diverge from target");
+		expect(api("objective.start", { id: design })).toMatchObject({
+			base: main,
+			branch: "main",
+		});
 		api("objective.finish", {
 			id: design,
 			body: "Component review.",

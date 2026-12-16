@@ -312,6 +312,20 @@ export class Initiatives {
 			.immediate();
 	}
 
+	targetOf(objective: string) {
+		return this.db
+			.query<
+				{ target: string },
+				[string]
+			>(`SELECT json_extract(r.graph,'$.target') AS target
+			FROM initiative_assignments a JOIN initiative_revisions r
+			ON r.initiative=a.initiative AND r.revision=a.revision
+			WHERE a.objective=? AND r.revision=(
+				SELECT max(revision) FROM initiative_revisions WHERE initiative=a.initiative AND approval IS NOT NULL
+			)`)
+			.get(objective)?.target;
+	}
+
 	hasAssignment(objective: string) {
 		return !!this.db
 			.query("SELECT 1 FROM initiative_assignments WHERE objective=?")

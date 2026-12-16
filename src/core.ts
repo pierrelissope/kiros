@@ -268,7 +268,7 @@ export class Kiros {
 						this.db,
 						edges,
 						this.root,
-						base ?? "HEAD",
+						base ?? this.startingRef(row.id),
 						this.pullRequests,
 						(id, number) => this.reviewBlocked(id, number),
 					)
@@ -444,6 +444,11 @@ export class Kiros {
 				).ref,
 		);
 	}
+	private startingRef(id: string) {
+		const target = this.initiatives.targetOf(id);
+		return target ? `refs/heads/${target}` : "HEAD";
+	}
+
 	private start(id: unknown) {
 		// Persist the intended base before creating a worktree so a retry can recover it.
 		this.db
@@ -456,7 +461,13 @@ export class Kiros {
 				const config = settings(this.root);
 				if (!config.configured)
 					throw Error("Configure the repository with kiros setup first.");
-				const base = git(this.root, "rev-parse", "HEAD").trim();
+				const target = this.initiatives.targetOf(row.id);
+				const base = git(
+					this.root,
+					"rev-parse",
+					"--verify",
+					target ? `refs/heads/${target}^{commit}` : "HEAD",
+				).trim();
 				const admission = this.checkGate(row, base);
 				captureConfig(
 					this.root,
@@ -482,7 +493,8 @@ export class Kiros {
 				this.db
 					.query("INSERT OR IGNORE INTO learning_runs(objective) VALUES(?)")
 					.run(row.id);
-				const branch = git(this.root, "branch", "--show-current").trim();
+				const branch =
+					target ?? git(this.root, "branch", "--show-current").trim();
 				this.db
 					.query("UPDATE objectives SET base=?,branch=?,practices=? WHERE id=?")
 					.run(base, branch, JSON.stringify(practices), row.id);
