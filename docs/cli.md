@@ -42,6 +42,22 @@ For repository changes to integrate, the agent delivers a draft PR by default af
 
 Acceptance records the human review decision. Publishing a PR and merging its commit are separate actions. An accepted result satisfies a verified-result prerequisite. An integrated prerequisite also needs the verified commit in the dependent objective’s starting Git history. [Coordinate objectives](coordination.md)
 
+## Choose the Codex model
+
+Run these commands from a project. Without an objective ID, the preference applies to all repositories using the same Kiros home (`KIROS_HOME`, by default `~/.local/share/kiros`). Add an existing objective ID to override it in this repository.
+
+```sh
+kiros codex-model set gpt-6.3-astra
+kiros codex-model set gpt-6.2-sol export
+kiros codex-model show export
+# {"model":"gpt-6.2-sol","source":"objective"}
+kiros run export codex
+```
+
+Kiros passes the first available model to Codex with `--model`. It checks the objective, then your preference, then the built-in default `gpt-6.2-sol`. Choose a model available to your Codex account. Changes apply when Kiros launches a new Codex owner. Running sessions and Claude are unaffected.
+
+Use `kiros codex-model reset export` to remove the override or `kiros codex-model reset` to clear your preference across repositories.
+
 ## Route PRs by risk
 
 In Kiros Web, open **Settings**, choose **Edit pull request risk policy**, and select which levels are eligible. Use **Observation** to record decisions without merging, or **Automatic merge** to let Kiros attempt a merge after verification.

@@ -544,6 +544,63 @@ console.log(JSON.stringify(item));
 	return { api, registry };
 }
 
+test("Codex launches use the objective override before the shared user preference", () => {
+	const f = fixture();
+	try {
+		const { root } = f.repo("project");
+		const other = f.repo("other");
+		const { api, registry } = fakeOwners(f.temp, root);
+		const cli = (...args: string[]) =>
+			Bun.spawnSync(
+				[
+					process.execPath,
+					resolve(import.meta.dir, "../src/cli.ts"),
+					"codex-model",
+					...args,
+				],
+				{
+					cwd: root,
+					env: { ...process.env, KIROS_HOME: join(f.temp, "catalog") },
+				},
+			);
+		const id = "export";
+		api("objective.add", { id, intent: "Export data" });
+		expect(cli("set", "gpt-6.3-astra").exitCode).toBe(0);
+		expect(other.api("codexModel.get")).toEqual({
+			model: "gpt-6.3-astra",
+			source: "user",
+		});
+		for (const model of ["", "--help", "two words", 42, undefined])
+			expect(() => api("codexModel.set", { model })).toThrow();
+		expect(cli("set", "custom", id).exitCode).toBe(0);
+		expect(JSON.parse(cli("show", id).stdout.toString())).toEqual({
+			model: "custom",
+			source: "objective",
+		});
+		// The fake terminal loses its first launch receipt.
+		expect(() => api("objective.run", { id, runtime: "codex" })).toThrow();
+		expect(api("codexModel.set", { id, model: null })).toEqual({
+			model: "gpt-6.3-astra",
+			source: "user",
+		});
+		api("objective.run", { id });
+		api("objective.add", { id: "check", intent: "Check data" });
+		api("objective.run", { id: "check", runtime: "codex" });
+		const rows = JSON.parse(readFileSync(registry, "utf8"));
+		expect(
+			rows.map(
+				({ argv }: { argv: string[] }) => argv[argv.indexOf("--model") + 1],
+			),
+		).toEqual(["custom", "gpt-6.3-astra"]);
+		expect(JSON.parse(cli("reset").stdout.toString())).toEqual({
+			model: "gpt-6.2-sol",
+			source: "default",
+		});
+	} finally {
+		f.close();
+	}
+});
+
 test("owner launch and handoff requests survive retries and uncertain responses", () => {
 	const f = fixture();
 	try {

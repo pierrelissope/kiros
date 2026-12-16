@@ -69,6 +69,7 @@ const help = `Kiros · a local software factory
   kiros risk-policy show
   kiros risk-policy set PREVIOUS.json POLICY.json
   kiros list                    List objectives
+  kiros codex-model show [ID] | set MODEL [ID] | reset [ID]
   kiros run ID [codex|claude]     Launch the main agent in its checkout
   kiros follow-up ID REVIEW "request"   Route a new turn on a saved review
   kiros handoff ID RUNTIME "checkpoint"
@@ -679,6 +680,29 @@ async function main() {
 					params: { id, name: args[1], provider: args[2], address: args[3] },
 				};
 				break;
+			case "codex-model": {
+				const action = args[0];
+				const size = action === "set" ? 2 : 1;
+				if (
+					!["show", "set", "reset"].includes(action) ||
+					args.length < size ||
+					args.length > size + 1
+				)
+					throw Error(
+						"Usage: kiros codex-model show [ID] | set MODEL [ID] | reset [ID]",
+					);
+				request =
+					action === "show"
+						? { method: "codexModel.get", params: { id: args[1] } }
+						: {
+								method: "codexModel.set",
+								params: {
+									id: args[size],
+									model: action === "reset" ? null : args[1],
+								},
+							};
+				break;
+			}
 			case "run":
 				request = { method: "objective.run", params: { id, runtime: args[1] } };
 				break;
@@ -924,6 +948,7 @@ async function main() {
 			cmd === "workflow" ||
 			cmd === "api" ||
 			cmd === "private-practice" ||
+			cmd === "codex-model" ||
 			cmd === "risk-policy" ||
 			cmd === "merge-history" ||
 			cmd === "merge-outcome"
