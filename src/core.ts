@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { Attachments } from "./attachments";
 import {
 	inputDeliverables,
 	type Kind,
@@ -96,6 +97,7 @@ export type Request = { method: string; params?: Record<string, unknown> };
 export class Kiros {
 	readonly root: string;
 	readonly state: string;
+	readonly attachments: Attachments;
 	private db: Database;
 	private pullRequests: PullRequests;
 	private intake: Intake;
@@ -138,6 +140,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS measured_practices(cause TEXT NOT NULL, playbook TEXT NOT NULL, proposal TEXT UNIQUE NOT NULL REFERENCES inbox(ref), adoptedThrough INTEGER, fixCommit TEXT, PRIMARY KEY(cause,playbook));
       CREATE TABLE IF NOT EXISTS notes(number INTEGER PRIMARY KEY, objective TEXT NOT NULL REFERENCES objectives(id), kind TEXT NOT NULL, text TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS objective_notes ON notes(objective,kind,number);`);
+		this.attachments = new Attachments(this.db, state);
 		const { HC_TERMINAL_ID, CODEX_THREAD_ID } = process.env;
 		if (
 			HC_TERMINAL_ID &&

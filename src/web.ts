@@ -25,12 +25,14 @@ import reader from "../web/reader.js" with { type: "text" };
 import sounds from "../web/sounds.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
 import workers from "../web/workers.js" with { type: "text" };
+import { attachmentLimit } from "./attachments";
 import type { Request as ApiRequest, Kiros } from "./core";
 import type { PrivatePractice } from "./private-practices";
 import { settings } from "./project";
 import { listGuides, readGuide, saveGuide } from "./project-memory";
 import type { Review } from "./review";
 import { runApi } from "./server";
+import { boundedBody, serveAttachment } from "./web-attachments";
 import { clarify } from "./web-question";
 import { renderWebReview, serveReview } from "./web-review";
 import { terminalSocket } from "./web-terminal";
@@ -196,12 +198,28 @@ export function serveWeb(core: Kiros, port = 0) {
 		port,
 		development: false,
 		websocket: terminalSocket,
-		maxRequestBodySize: 1024 * 1024,
+		maxRequestBodySize: attachmentLimit,
 		async fetch(request, server) {
 			if (request.headers.get("host") !== server.url.host)
 				return errorResponse("Unknown host.", 403);
 			const url = new URL(request.url);
 			const path = url.pathname;
+			if (path === "/attachment") {
+				try {
+					return await serveAttachment(
+						request,
+						url,
+						server.url.origin,
+						core.attachments,
+						headers,
+					);
+				} catch (error) {
+					return errorResponse(
+						error instanceof Error ? error.message : String(error),
+						400,
+					);
+				}
+			}
 			if (path === "/terminal") {
 				if (
 					request.headers.get("origin") !== server.url.origin ||
@@ -260,7 +278,9 @@ export function serveWeb(core: Kiros, port = 0) {
 				return errorResponse("Send application/json.", 415);
 
 			try {
-				const { method, params = {} } = (await request.json()) as ApiRequest;
+				const { method, params = {} } = JSON.parse(
+					(await boundedBody(request, 1024 * 1024)).toString("utf8"),
+				) as ApiRequest;
 				const allowed = parameters.get(method);
 				if (
 					!allowed ||
