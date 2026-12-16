@@ -74,9 +74,9 @@ plugins:
 
 extra_css:
   - stylesheets/kiros.css
-  - stylesheets/discovery.css
 
 markdown_extensions:
+  - attr_list
   - pymdownx.highlight
   - pymdownx.inlinehilite
   - pymdownx.superfences
