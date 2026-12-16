@@ -31,6 +31,7 @@ import {
 	sharedInbox,
 	submitEntry,
 } from "./inbox";
+import { IndependentReviews } from "./independent-review";
 import { Initiatives } from "./initiative";
 import { Intake } from "./intake";
 import { metrics, observeCause, suggestPractices } from "./learning";
@@ -96,6 +97,7 @@ export class Kiros {
 	private intake: Intake;
 	private initiatives: Initiatives;
 	private dispatch: Dispatch;
+	private reviews: IndependentReviews;
 
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
@@ -144,6 +146,10 @@ export class Kiros {
 		this.intake = new Intake(this.db);
 		this.initiatives = new Initiatives(this.db);
 		this.dispatch = new Dispatch(this.db);
+		this.reviews = new IndependentReviews(
+			this.db,
+			() => this.dispatch.policy().review,
+		);
 		this.pullRequests = new PullRequests(this.db, this.root);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
@@ -238,7 +244,14 @@ export class Kiros {
 		if (row.status === "stopped") reasons.unshift("Objective is stopped.");
 		const check =
 			!row.base && edges.length
-				? blockers(this.db, edges, this.root, base ?? "HEAD", this.pullRequests)
+				? blockers(
+						this.db,
+						edges,
+						this.root,
+						base ?? "HEAD",
+						this.pullRequests,
+						(id, number) => this.reviewBlocked(id, number),
+					)
 				: { blocked: [], proofs: [] };
 		reasons.push(...check.blocked);
 		const proofs = row.base
@@ -584,6 +597,10 @@ export class Kiros {
 				const saved = this.db
 					.query("INSERT INTO results(objective,data) VALUES(?,?)")
 					.run(row.id, JSON.stringify(result));
+				this.reviews.recordAuthor(
+					Number(saved.lastInsertRowid),
+					process.env.HC_TERMINAL_ID,
+				);
 				this.db
 					.query("UPDATE objectives SET status=? WHERE id=?")
 					.run(
@@ -615,6 +632,10 @@ export class Kiros {
 						"Only an objective in review with passing checks can be completed.",
 					);
 				this.checkDelivery(row);
+				if (this.reviewBlocked(row.id, review))
+					throw Error(
+						"The latest result requires a passing independent review.",
+					);
 				if (decisions(this.db, row.id).length)
 					throw Error(
 						"Resolve pending decisions before accepting this review.",
@@ -681,6 +702,18 @@ export class Kiros {
 			)
 			.get(id);
 	}
+	private reviewBlocked(id: string, number: number) {
+		const saved = this.latest(id);
+		if (!saved || saved.number !== number) return true;
+		const result = JSON.parse(saved.data) as Result;
+		const level = result.deliverables?.some((item) => item.kind === "pr")
+			? assessRisk(this.root, result.base, result.head, this.riskPolicy()).level
+			: null;
+		return (
+			this.reviews.needsReview(id, level) && !this.reviews.passed(id, number)
+		);
+	}
+
 	private riskPolicy() {
 		const saved = this.db
 			.query<{ data: string }, []>("SELECT data FROM pr_risk_policy WHERE id=1")
@@ -737,6 +770,41 @@ export class Kiros {
 						setupProject(this.root, p.practices, p.previous, p.storage),
 					)
 					.immediate();
+			case "review.policy":
+				return this.reviews.policy();
+			case "review.configure":
+				return this.reviews.configure(p);
+			case "review.list":
+				return this.reviews.list(this.objective(p.id, "read").id);
+			case "review.assign":
+				return this.reviews.assign(
+					this.objective(p.id).id,
+					p,
+					process.env.HC_TERMINAL_ID,
+				);
+			case "review.submit": {
+				const id = this.objective(p.id).id;
+				const saved = this.call({
+					method: "result.get",
+					params: { id },
+				}) as Review;
+				if (saved.stale !== false)
+					throw Error("The reviewed checkout has changed or is unavailable.");
+				return this.reviews.submit(id, p, process.env.HC_TERMINAL_ID);
+			}
+			case "review.respond":
+				return this.reviews.respond(this.objective(p.id).id, p);
+			case "review.arbitrate":
+				return this.reviews.arbitrate(this.objective(p.id).id, p);
+			case "review.correct":
+				return this.reviews.correct(this.objective(p.id).id, p);
+			case "review.resume": {
+				const row = this.openObjective(p.id);
+				const follow = currentFollowUp(this.db, row.id);
+				if (!follow || !row.workspace)
+					throw Error("No saved correction to resume.");
+				return dispatchFollowUp(this.db, follow, row.workspace);
+			}
 			case "initiative.events":
 				return this.initiatives.events(p);
 			case "initiative.list":
@@ -1157,14 +1225,20 @@ export class Kiros {
 							JSON.stringify(this.riskPolicy()) === JSON.stringify(policy);
 						const outcome =
 							ready && unchanged
-								? mergeVerifiedPullRequest(
-										this.root,
-										preview,
-										current.branch ?? "",
-										policy,
-										number,
-										method,
-									)
+								? this.reviewBlocked(row.id, preview.number)
+									? {
+											status: "blocked",
+											reason:
+												"The latest result requires a passing independent review.",
+										}
+									: mergeVerifiedPullRequest(
+											this.root,
+											preview,
+											current.branch ?? "",
+											policy,
+											number,
+											method,
+										)
 								: {
 										status: "blocked",
 										reason: ready

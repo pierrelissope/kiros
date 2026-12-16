@@ -135,6 +135,11 @@ test("an initiative approves one graph revision and replaces just the affected d
 			practices: { instructions: "", checks: [] },
 			storage: "local",
 		});
+		api("review.configure", {
+			initiatives: false,
+			riskAtOrAbove: null,
+			previous: api("review.policy"),
+		});
 		api("request.submit", { id, text: "Ship the dashboard and inbox." });
 		api("request.route", {
 			id,
@@ -299,22 +304,15 @@ test("an initiative approves one graph revision and replaces just the affected d
 	}
 });
 
-test("dispatch reserves review capacity, holds unattended launches, and recovers after reconnect", async () => {
-	const f = fixture();
-	try {
-		const api = f.connect();
-		api("project.configure", {
-			practices: { instructions: "", checks: [] },
-			storage: "local",
+function mockTerminals(root: string) {
+	const state = join(root, ".git", "terminal-fixture.json");
+	for (const runtime of ["codex", "claude"])
+		writeFileSync(join(root, runtime), "#!/bin/sh\nexit 0", {
+			mode: 0o755,
 		});
-		const state = join(f.root, ".git", "terminal-fixture.json");
-		for (const runtime of ["codex", "claude"])
-			writeFileSync(join(f.root, runtime), "#!/bin/sh\nexit 0", {
-				mode: 0o755,
-			});
-		writeFileSync(
-			join(f.root, "hc"),
-			`#!${process.execPath}
+	writeFileSync(
+		join(root, "hc"),
+		`#!${process.execPath}
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 const store = ${JSON.stringify(state)};
 const rows = existsSync(store) ? JSON.parse(readFileSync(store)) : [];
@@ -331,33 +329,46 @@ if (command === "run") {
 	else { console.error(JSON.stringify({ error: { kind: "not_found" } })); process.exit(1); }
 } else process.exit(1);
 `,
-			{ mode: 0o755 },
-		);
-		const run = async (id?: string) => {
-			const proc = Bun.spawn(
-				[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
-				{
-					cwd: f.root,
-					env: {
-						...process.env,
-						PATH: `${f.root}:${process.env.PATH}`,
-						KIROS_HOME: join(f.root, ".git", "catalog"),
-					},
-					stdin: new Blob([
-						JSON.stringify({ method: "dispatch.run", params: { id } }),
-					]),
-					stdout: "pipe",
-					stderr: "pipe",
-				},
-			);
-			const [code, output, error] = await Promise.all([
-				proc.exited,
-				new Response(proc.stdout).text(),
-				new Response(proc.stderr).text(),
-			]);
-			if (code !== 0) throw Error(error);
-			return JSON.parse(output);
-		};
+		{ mode: 0o755 },
+	);
+
+	return state;
+}
+
+async function cli(root: string, method: string, params = {}) {
+	const proc = Bun.spawn(
+		[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
+		{
+			cwd: root,
+			env: {
+				...process.env,
+				PATH: `${root}:${process.env.PATH}`,
+				KIROS_HOME: join(root, ".git", "catalog"),
+			},
+			stdin: new Blob([JSON.stringify({ method, params })]),
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+	);
+	const [code, output, error] = await Promise.all([
+		proc.exited,
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text(),
+	]);
+	if (code !== 0) throw Error(error);
+	return JSON.parse(output);
+}
+
+test("dispatch reserves review capacity, holds unattended launches, and recovers after reconnect", async () => {
+	const f = fixture();
+	try {
+		const api = f.connect();
+		api("project.configure", {
+			practices: { instructions: "", checks: [] },
+			storage: "local",
+		});
+		const state = mockTerminals(f.root);
+		const run = (id?: string) => cli(f.root, "dispatch.run", { id });
 		for (const id of ["held", "a", "b", "c"])
 			api("objective.add", { id, intent: id });
 		api("dispatch.enqueue", {
@@ -414,6 +425,161 @@ if (command === "run") {
 		});
 		expect(JSON.parse(readFileSync(state, "utf8"))).toHaveLength(4);
 	} finally {
+		f.close();
+	}
+});
+
+test("an independent reviewer finds a real defect and verifies the corrected saved version", async () => {
+	const f = fixture();
+	const oldTerminal = process.env.HC_TERMINAL_ID;
+	try {
+		const api = f.connect();
+		const id = "release";
+		api("project.configure", {
+			practices: { instructions: "", checks: [] },
+			storage: "local",
+		});
+		api("request.submit", { id, text: "Provide total." });
+		api("request.route", {
+			id,
+			revision: 0,
+			route: {
+				kind: "initiative",
+				proposal: "Supply a value.",
+				rationale: "Report on a release candidate.",
+				evidence: ["Release needs independent verification."],
+			},
+		});
+		api("initiative.propose", {
+			id,
+			request: id,
+			requestRevision: 1,
+			revision: 0,
+			graph: {
+				title: "Report total",
+				coordinator: "Operator",
+				target: "main",
+				members: [
+					{ key: "total", intent: "Write total", acceptance: "Total is 4." },
+				],
+			},
+		});
+		const approved = api("initiative.approve", {
+			id,
+			revision: 1,
+			evidence: "Approved scope.",
+		}) as { revisions: { assignments: { objective: string }[] }[] };
+		const task = approved.revisions[0].assignments[0].objective;
+		const session = { id: task };
+		const { workspace } = api("objective.start", session) as {
+			workspace: string;
+		};
+		const file = join(workspace, "total.txt");
+		writeFileSync(file, "3\n");
+		git(workspace, "add", "total.txt");
+		git(workspace, "commit", "-qm", "Write total");
+		process.env.HC_TERMINAL_ID = "tauthor";
+		const first = api("objective.finish", {
+			...session,
+			body: "Total produced.",
+			deliverables: ["report"],
+		}) as { number: number };
+		expect(() =>
+			api("objective.complete", { ...session, review: first.number }),
+		).toThrow("independent review");
+		process.env.HC_TERMINAL_ID = "toperator";
+		expect(() =>
+			api("review.assign", {
+				...session,
+				result: first.number,
+				reviewer: "tauthor",
+			}),
+		).toThrow("distinct");
+		const assign = (result: number) =>
+			api("review.assign", { ...session, result, reviewer: "treviewer" }) as {
+				digest: string;
+			};
+		const round = assign(first.number);
+		const observed = readFileSync(file, "utf8").trim();
+		expect(observed).toBe("3");
+		const finding = {
+			...session,
+			result: first.number,
+			digest: round.digest,
+			verdict: "changes",
+			evidence: "Read the checked-out saved file.",
+			findings: [
+				{
+					severity: "blocking",
+					text: "Expected total 4.",
+					evidence: `Observed ${observed}.`,
+				},
+			],
+		};
+		expect(() => api("review.submit", finding)).toThrow("assigned reviewer");
+		process.env.HC_TERMINAL_ID = "treviewer";
+		expect(api("review.submit", finding)).toMatchObject({ verdict: "changes" });
+		process.env.HC_TERMINAL_ID = "tauthor";
+		api("review.respond", {
+			...session,
+			result: first.number,
+			response: "Confirmed the expected total.",
+		});
+		api("review.correct", {
+			...session,
+			result: first.number,
+			correction: "Use the expected total of 4.",
+		});
+		mockTerminals(f.root);
+		expect(await cli(f.root, "review.resume", session)).toMatchObject({
+			dispatch: "sent",
+		});
+		api("objective.plan", {
+			...session,
+			playbook: "bug-fix",
+			followUpOf: first.number,
+			steps: [{ id: "correction", title: "Correct the total" }],
+		});
+		api("step.start", { ...session, step: "correction" });
+		writeFileSync(file, "4\n");
+		git(workspace, "commit", "-qam", "Correct total");
+		api("step.done", {
+			...session,
+			step: "correction",
+			evidence: "Read back total 4.",
+		});
+		const next = api("objective.finish", {
+			...session,
+			body: "Corrected the total.",
+			deliverables: ["report"],
+		}) as { number: number };
+		expect(() => api("review.submit", finding)).toThrow("latest saved result");
+		const corrected = assign(next.number);
+		const total = readFileSync(file, "utf8").trim();
+		expect(total).toBe("4");
+		process.env.HC_TERMINAL_ID = "treviewer";
+		api("review.submit", {
+			...session,
+			result: next.number,
+			digest: corrected.digest,
+			verdict: "pass",
+			evidence: `Observed total ${total}.`,
+		});
+		process.env.HC_TERMINAL_ID = "toperator";
+		expect(
+			api("objective.complete", { ...session, review: next.number }),
+		).toMatchObject({ status: "done" });
+		expect(api("review.list", session)).toMatchObject([
+			{ result: next.number, verdict: "pass" },
+			{
+				result: first.number,
+				verdict: "changes",
+				response: "Confirmed the expected total.",
+			},
+		]);
+	} finally {
+		if (oldTerminal === undefined) delete process.env.HC_TERMINAL_ID;
+		else process.env.HC_TERMINAL_ID = oldTerminal;
 		f.close();
 	}
 });
