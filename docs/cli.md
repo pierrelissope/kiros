@@ -1,6 +1,6 @@
 # Factory CLI
 
-Run Kiros in the project repository, or use `kiros -C PATH COMMAND` from another directory. `ID` below is the objective ID from `kiros list`. `REVIEW` is the number printed under **Verification** by `kiros review ID`. Use `kiros --help` for the full command list.
+Run Kiros in the project repository or point it there with `kiros -C PATH COMMAND`. Find the objective ID with `kiros list` and the saved review number under **Verification** in `kiros review ID`. Use `kiros --help` for all commands and flags.
 
 ## Take an objective from review to Done
 
@@ -93,8 +93,6 @@ Every command below calls the same method as `kiros api`. The [API reference](ap
 | `kiros api` / `kiros serve` | Read one JSON request from stdin, or serve the project API on a local Unix socket for a separate client. |
 
 Run the update from the same installation that started the web server. A successful upgrade drains active requests, then serves the new build on the same address. An open tab refreshes after its dialog closes, so a draft survives the upgrade. If the server was started with a version predating live updates, restart `kiros web` once after upgrading. For a development checkout, update the source with Git and restart your development build. [API reference](api.md) · [Build a client](build.md)
-
-Dernière vérification: 2026-12-09
 
 ## Coordinate requests and reviews
 

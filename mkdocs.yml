@@ -1,5 +1,5 @@
-site_name: Kiros Docs
-site_description: Install and operate the Kiros software factory.
+site_name: Kiros
+site_description: Coordinate coding agents and review what they ship.
 site_url: https://pierrelissope.github.io/kiros/
 repo_name: pierrelissope/kiros
 repo_url: https://github.com/pierrelissope/kiros
@@ -11,9 +11,8 @@ exclude_docs: |
 
 theme:
   name: material
-  font:
-    text: Inter
-    code: IBM Plex Mono
+  custom_dir: docs-theme
+  font: false
   icon:
     logo: material/layers-triple-outline
   features:
@@ -21,7 +20,6 @@ theme:
     - content.action.edit
     - navigation.footer
     - navigation.sections
-    - navigation.expand
     - navigation.path
     - navigation.top
     - search.highlight
@@ -53,14 +51,17 @@ plugins:
         - locale: fr
           name: Français
           build: true
-          site_name: Kiros Docs
-          site_description: Installe et utilise la software factory Kiros.
+          site_name: Kiros
+          site_description: Coordonne tes agents de code et relis leurs livraisons.
           nav_translations:
-            Overview: Présentation
-            Using Kiros: Utiliser Kiros
+            Discover: Découvrir
+            Start here: Démarrage
+            Operating Kiros: Utiliser Kiros
+            Reference: Référence
             Get started: Démarrer
             Factory CLI: CLI de la factory
             How it works: Fonctionnement
+            Playbooks and practices: Playbooks et pratiques
             Coordinate objectives: Piloter les objectifs
             From request to delivery: De la demande à la livraison
             Examples: Exemples
@@ -69,9 +70,11 @@ plugins:
             API reference: Référence API
             Project: Projet
             Contribute: Contribuer
+            Acceptance evidence: Preuves de validation
 
 extra_css:
   - stylesheets/kiros.css
+  - stylesheets/discovery.css
 
 markdown_extensions:
   - pymdownx.highlight
@@ -79,16 +82,20 @@ markdown_extensions:
   - pymdownx.superfences
 
 nav:
-  - Overview: index.md
-  - Using Kiros:
+  - Discover: index.md
+  - Start here:
       - Get started: get-started.md
-      - Factory CLI: cli.md
       - How it works: how-it-works.md
+  - Operating Kiros:
+      - Playbooks and practices: playbooks.md
       - Coordinate objectives: coordination.md
       - From request to delivery: orchestration.md
       - Examples: examples.md
   - Integration:
       - Build on the API: build.md
+  - Reference:
+      - Factory CLI: cli.md
       - API reference: api.md
   - Project:
       - Contribute: contribute.md
+      - Acceptance evidence: orchestration-coverage.md

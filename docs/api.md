@@ -1,13 +1,13 @@
 # Local API
 
-From your Git project, send one request to `kiros api`. It returns JSON.
+Send one JSON request to `kiros api` from the project repository. Read methods return data such as queue entries, steps or saved results. Write methods can create work or change project state. The first example queues an objective and the second reads the queue.
 
 ```sh
 echo '{"method":"objective.add","params":{"intent":"Explain how tests run","deliverables":["report"]}}' | kiros api
 echo '{"method":"objective.list"}' | kiros api
 ```
 
-For a custom backend, run `kiros serve`. Have your backend send the same JSON via `POST /api` over the Unix socket it prints. Socket clients have full access. Checks execute project code with your filesystem and network permissions.
+For a persistent client, run `kiros serve` and send the same JSON via `POST /api` over the printed Unix socket. Socket clients have full access. Checks execute project code with your filesystem and network permissions. See [Build on the API](build.md) for a read-only queue viewer.
 
 | Method | Parameters (optional in brackets) | What it does |
 | --- | --- | --- |
@@ -55,17 +55,30 @@ Pass `id` and `revision` as JSON integers. Use the revision returned by the list
 
 ## Results and retries
 
-For PR deliverables, `result.get` includes `risk` with `level`, `reasons`, `disposition`, and the current `policy`. The classifier uses the saved base and head. A null level means the diff could not be classified. The dispositions are `human-review` and `auto-merge-eligible`. The latter means the risk meets the threshold. GitHub conditions are checked when the agent calls `result.merge`.
+For a PR deliverable, `result.get` includes `risk` with `level`, `reasons`, `disposition` and the current `policy`. Kiros classifies the saved base and head. A null level means it could not classify the diff. The disposition is `human-review` or `auto-merge-eligible`. GitHub checks run separately when the agent calls `result.merge`.
 
-The policy is local to the clone. The default uses `mode: "observe"`, `mergeBelow: null`, and empty path and level lists. A threshold from 2 through 5 makes levels strictly below it eligible. `lowRiskPaths` allows exact repository-relative `.md` and `.txt` paths to qualify for level 1. `humanReviewPaths` adds exact paths or directories with a trailing slash to mandatory human review. Built-in categories such as authentication, CI, dependencies and agent instructions also require a human. `disabledLevels` excludes individual levels. Kiros keeps the highest level found across changed paths and recognizes exact renames and copies.
+### Configure the risk policy
 
-For an eligible PR, save the HTML review and a `mergeProof` such as `{"scopePaths":["docs/releases.md"],"outsideScope":[],"unverified":[]}`. Declare the exact paths reviewed against the request, including both paths of a rename. Record any deviations and unverified items. Kiros checks the declared paths against the actual diff and requires human review for changes to existing test files it recognizes, including moves that can affect test discovery. The declaration records the reviewer's judgment about what the objective covers.
+The policy belongs to the clone. The default is `mode: "observe"`, `mergeBelow: null` and empty lists.
 
-The agent follows CI and calls `result.merge` with the PR number and a `merge`, `squash`, or `rebase` method. The PR can be opened separately or with `result.publish`. It must be in the project repository and match the verified commit and target. The latest review must include passing Kiros checks and all decisions must be resolved. Kiros reassesses the diff against the current GitHub target and requires its commit in the verified head. GitHub must report the PR ready, the reported checks passing, and any required review satisfied. The merge account must be subject to the repository's protections.
+| Field | Effect |
+| --- | --- |
+| `mergeBelow` | An integer from 2 through 5 makes levels strictly below it eligible. |
+| `lowRiskPaths` | Exact repository-relative `.md` and `.txt` paths can qualify for level 1. |
+| `humanReviewPaths` | Exact paths and directories with a trailing slash require human review. |
+| `disabledLevels` | Excludes individual risk levels. |
 
-Observation mode records `would-merge` when Kiros would send a merge request. GitHub still decides whether the request can succeed. Only `mode: "automatic"` requests a merge. The other statuses are `human-review`, `blocked`, `merged`, `already-merged`, and `merge-unconfirmed`. An interrupted run leaves a record with status `interrupted`. `result.mergeHistory` returns the policy snapshot, PR number, verified head, decision, and any recorded follow-up outcomes. Change policy from a trusted checkout. Edit the policy in Web settings. The browser uses the same validation and stale-write checks as the local API.
+Built-in categories such as authentication, CI, dependencies and agent instructions also require a human. Kiros keeps the highest level across changed paths and recognizes exact renames and copies. Edit the policy in Web settings or through the local API from a trusted checkout. Both validate the input and reject stale edits.
 
-Kiros uses an immediate merge and rereads the target before the request. The GitHub endpoint atomically guards the head SHA only. Repository rules requiring an up-to-date branch protect against target advances during the final request. GitHub merge queues and ambiguous states require manual handling.
+### Send a merge request
+
+1. Save a passing HTML review with a `mergeProof` such as `{"scopePaths":["docs/releases.md"],"outsideScope":[],"unverified":[]}`. Include both paths of a rename and list scope deviations or gaps in verification. Kiros compares the declared paths with the actual diff. Recognized changes to existing test files, including moves that affect test discovery, require human review.
+2. Follow CI and call `result.merge` with the PR number and `merge`, `squash` or `rebase`. The PR must match the project repository, reviewed commit and target. Resolve any open decisions and satisfy the required reviews. The account performing the merge must be subject to the repository protections.
+3. Kiros reclassifies the change against the current GitHub target. The target commit must be in the verified head’s history. GitHub must report the PR ready and its checks passing.
+
+In observation mode Kiros records `would-merge`. Only `mode: "automatic"` sends a merge request. Other statuses include `human-review`, `blocked`, `merged`, `already-merged`, `merge-unconfirmed` and `interrupted`. `result.mergeHistory` returns the policy snapshot, PR number, verified head, decision and follow-up outcomes.
+
+Kiros requests an immediate merge and rereads the target before the request. The GitHub endpoint atomically guards the head SHA. Require an up-to-date branch in GitHub to protect against concurrent updates to the target. GitHub merge queues and ambiguous states need manual handling.
 
 For a new PR, Kiros uses the first usable title from the PR deliverables, the saved objective plan title, or the verified commit subject, in that order. Use a descriptive title on one line, up to 72 characters, and follow the repository’s title conventions. Kiros excludes the objective prompt and its first line. If every title is unusable, publication fails before pushing. Save a new review with a valid PR deliverable title and retry. An existing PR keeps its title when Kiros updates the commit and description.
 
