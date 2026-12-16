@@ -19,7 +19,7 @@ For a custom backend, run `kiros serve`. Have your backend send the same JSON vi
 | `project.privatePractice.add` | text | Add a private practice or return the existing practice with the same text |
 | `project.privatePractice.update` | id, revision, text | Replace the text and return the updated practice |
 | `project.privatePractice.delete` | id, revision | Delete a private practice and return `{deleted: true}` |
-| `objective.add` | intent, [deliverables], [id], [source], [waitsFor] | Queue work. Reuse an ID for retries. |
+| `objective.add` | intent, [deliverables], [id], [source], [waitsFor], [fileIds] | Queue work. Reuse an ID for retries. |
 | `objective.list` | [includeSteps] | Read the queue |
 | `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
 | `objective.start` | id | Get a separate checkout and its practices |
@@ -141,7 +141,7 @@ Read the `followUp` object returned by `objective.get` to track progress.
 
 | Method | Parameters (optional in brackets) |
 | --- | --- |
-| `request.submit` | id, text, [attachments], [requirements], [decisions] |
+| `request.submit` | id, text, [attachments], [requirements], [decisions], [fileIds] |
 | `request.list` | — |
 | `request.launch` | id, [runtime], [authorizeWork] |
 | `initiative.propose` | id, request, [requestRevision], revision, graph |
@@ -150,7 +150,7 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `initiative.get` | id |
 | `initiative.events` | id, [after] |
 | `initiative.qa` | id, revision |
-| `initiative.correct` | id, member, attempt, correction, [launch] |
+| `initiative.correct` | id, member, attempt, correction, [launch], [fileIds] |
 | `dispatch.status` | — |
 | `dispatch.configure` | total, review, previous |
 | `review.configure` | initiatives, riskAtOrAbove, previous |
@@ -158,11 +158,11 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `review.status` | id, result |
 | `review.list` | id |
 | `review.respond` | id, result, response |
-| `review.arbitrate` | id, result, arbitration |
-| `review.correct` | id, result, correction |
+| `review.arbitrate` | id, result, arbitration, [fileIds] |
+| `review.correct` | id, result, correction, [fileIds] |
 | `review.resume` | id |
 | `feedback.list` | id |
-| `feedback.save` | id, result, revision, answered, changes, later |
+| `feedback.save` | id, result, revision, answered, changes, later, [fileIds] |
 | `feedback.submit` | id, result, revision |
 | `web.overview` | None |
 | `web.projectRules` | None |
@@ -174,18 +174,18 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `web.workerScreen` | `id`, `session` |
 | `web.openWorker` | `id`, `session` |
 | `objective.get` | `id` |
-| `objective.add` | `intent`, [`id`], [`deliverables`], [`waitsFor`] |
+| `objective.add` | `intent`, [`id`], [`deliverables`], [`waitsFor`], [fileIds] |
 | `objective.dependencies` | `id`, `waitsFor`, [`previous`] |
 | `web.waitForInput` | `id`, `key`, `text` |
 | `web.clarify` | `id`, `owner`, `question`, `history`, [`ref`, `revision`] |
 | `objective.run` | `id`, [`runtime`] |
 | `objective.stop` | `id` |
 | `objective.delete` | `id` |
-| `objective.context` | `id`, `text` |
+| `objective.context` | `id`, `text`, [fileIds] |
 | `objective.complete` | `id`, `review` |
-| `objective.followUp` | `id`, `review`, `text` |
+| `objective.followUp` | `id`, `review`, `text`, [fileIds] |
 | `result.get` | `id`, [`number`] |
-| `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`] |
+| `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`], [fileIds] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists.
@@ -206,14 +206,14 @@ Send one JSON object with `method` and an optional `params` object. The request 
 | --- | --- | --- |
 | `objective.run` | id, [runtime] | Launch or find the owner terminal. Runtime is codex or claude. |
 | `objective.handoff` | id, from, runtime, checkpoint | Use the current owner token as from. Save the checkpoint and switch sessions. |
-| `objective.followUp` | id, review, text | Reopen the latest saved review, dispatch the request to the router and return its dispatch status. |
+| `objective.followUp` | id, review, text, [fileIds] | Reopen the latest saved review, dispatch the request to the router and return its dispatch status. |
 | `objective.plan` | id, [followUpOf], [playbook], [title], [requestedDeliverables], [deliverables], [steps], [revision] | Send the short objective title with the first steps. Omitting it on revisions keeps the current title. |
 | `step.start` | id, step | Start a ready step. Multiple independent steps can run. |
 | `step.done` | id, step, evidence | Complete a running step with evidence. |
 | `objective.dependencies` | id, waitsFor, [previous] | Replace prerequisites before admission. |
 | `objective.gate` | id, [step] | Read open, reasons, waitsFor and proofs. |
 | `objective.signal` | id, name, evidence | Record an immutable named milestone. |
-| `objective.context` | id, text, [notify], [priority], [key] | Add context for all workers. |
+| `objective.context` | id, text, [notify], [priority], [key], [fileIds] | Add context for all workers. |
 | `worker.attach` | id, name, provider, address | Register a terminal, URL or provider-specific reference. |
 | `worker.detach` | id, name | Remove the worker link. |
 | `decision.ask` | id, text, [key], [category], [priority], [evidence], [recommendation], [blocks], [owner], [options], [expiresAt], [cause], [practice] | Open a decision or record a permitted routine recommendation. Noncritical questions require evidence. |
@@ -221,7 +221,7 @@ Send one JSON object with `method` and an optional `params` object. The request 
 | `inbox.list` | [scope] | Return pending items and unavailable repositories. Use all to span local repositories. |
 | `decision.renew` | ref, revision, [expiresAt] | Reopen a rejected or expired decision on human instruction. |
 | `improvement.metrics` | — | Proposals, affected objective IDs and before/after recurrence by cause and playbook. |
-| `inbox.resolve` | ref, answer, [custom], [outcome], [revision], [commit] | Save the human reply. For a human decision, `notification.state` reports `sent`, `no_owner`, `unavailable` (retry the same reply), or `unconfirmed` (inspect the terminal). |
+| `inbox.resolve` | ref, answer, [custom], [outcome], [revision], [commit], [fileIds] | Save the human reply. For a human decision, `notification.state` reports `sent`, `no_owner`, `unavailable` (retry the same reply), or `unconfirmed` (inspect the terminal). |
 
 To answer a decision in your own words, send `inbox.resolve` with `custom: true`, your text in `answer` and the current revision. If you omit `custom` and the decision lists options, choose one of them. To keep the work blocked, send `outcome: "rejected"` with the reason in `answer`. `objective.context` adds a note and leaves the decision open.
 
@@ -235,9 +235,11 @@ An identical question reuses its reference. Supply a stable key to distinguish s
 
 ## Orchestration
 
+`fileIds` accepts IDs of files already uploaded in this project’s Web client. `request.submit` still accepts the legacy `attachments` list of text references and the `requirements` and `decisions` lists. A triage route can supply extracted `route.requirements` and `route.decisions` arrays. A marker of the form `[attachment:<id>]` preserves a file’s position in the text. Local manifests mark unavailable files.
+
 | Method | Parameters | Result |
 | --- | --- | --- |
-| `request.submit` | id, text, [attachments], [requirements], [decisions] | Save immutable text and optional lists of references, requirements and prior decisions. |
+| `request.submit` | id, text, [attachments], [requirements], [decisions], [fileIds] | Save immutable text and optional lists of references, requirements and prior decisions. |
 | `request.list` | — | List requests and triage sessions. |
 | `request.get` | id | Read the request and its current route revision. |
 | `request.launch` | id, [runtime], [authorizeWork] | Start triage. Optionally authorize one owner for a simple outcome. |
@@ -254,7 +256,7 @@ An identical question reuses its reference. Supply a stable key to distinguish s
 | `initiative.qaAuthorize` | id, revision, commands | Authorize the exact target checks displayed in qaPlan.commands. |
 | `initiative.qa` | id, revision | Verify the integrated target commit against approved checks. |
 | `initiative.qaStatus` | id | Read verification attempts and current closure state. |
-| `initiative.correct` | id, member, attempt, correction, [launch] | Request a targeted correction after a failed attempt. |
+| `initiative.correct` | id, member, attempt, correction, [launch], [fileIds] | Request a targeted correction after a failed attempt. |
 | `dispatch.status` | — | Read capacity, queue and reasons for holds. |
 | `dispatch.configure` | total, review, previous | Set capacity and review reserve against previous values. |
 | `dispatch.enqueue` | id, [runtime], [mode] | Queue manual or unattended work. Unattended launches require verified spending protection. |
@@ -269,12 +271,12 @@ An identical question reuses its reference. Supply a stable key to distinguish s
 | `review.submit` | id, result, digest, verdict, evidence, [findings] | Submit pass or changes from the assigned terminal. Findings include severity, text and evidence. |
 | `review.list` | id | Read review rounds, findings and responses. |
 | `review.respond` | id, result, response | Record the owner response. |
-| `review.arbitrate` | id, result, arbitration | Record the operator decision on disputed feedback. |
-| `review.correct` | id, result, correction | Save the correction scope. |
+| `review.arbitrate` | id, result, arbitration, [fileIds] | Record the operator decision on disputed feedback. |
+| `review.correct` | id, result, correction, [fileIds] | Save the correction scope. |
 | `review.resume` | id | Dispatch a pending correction. |
 | `feedback.get` | id, result | Read private feedback on one revision. |
 | `feedback.list` | id | Read private feedback history. |
-| `feedback.save` | id, result, revision, answered, changes, later | Save an editable draft. |
+| `feedback.save` | id, result, revision, answered, changes, later, [fileIds] | Save an editable draft. |
 | `feedback.submit` | id, result, revision | Submit a saved draft once. Only requested changes go to the owner. |
 
 Each route requires `kind`, `rationale`, and an `evidence` array. Use `available` with `demonstration`, `existing` with `objective`, `reproduced` with `scenario` and `regressionCheck`, or `unreproduced` with `report`. Use `decision` with `question` and `options`, `prototype` with `question`, `objective` with `acceptance`, or `initiative` with `proposal`.
