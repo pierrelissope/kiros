@@ -666,6 +666,17 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 		expect(() => api("review.submit", finding)).toThrow("assigned reviewer");
 		process.env.HC_TERMINAL_ID = "treviewer";
 		expect(api("review.submit", finding)).toMatchObject({ verdict: "changes" });
+		process.env.HC_TERMINAL_ID = "toperator";
+		expect(
+			api("review.arbitrate", {
+				...session,
+				result: first.number,
+				arbitration: "The expected total is four. Request correction.",
+			}),
+		).toMatchObject({ verdict: "changes" });
+		expect(() =>
+			api("objective.complete", { ...session, review: first.number }),
+		).toThrow("independent review");
 		process.env.HC_TERMINAL_ID = "tauthor";
 		api("review.respond", {
 			...session,

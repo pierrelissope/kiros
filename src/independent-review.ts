@@ -165,6 +165,18 @@ export class IndependentReviews {
 		};
 	}
 
+	checkEscalation(id: string) {
+		const history = this.list(id).slice(0, 3);
+		if (
+			history.length === 3 &&
+			history.every(({ verdict }) => verdict === "changes") &&
+			!history[0].arbitration
+		)
+			throw Error(
+				"Three rounds requested changes. Record the operator's next action before assigning another reviewer.",
+			);
+	}
+
 	assign(id: string, p: Record<string, unknown>, author: string | undefined) {
 		const reviewer = required(p.reviewer, "reviewer Herdr terminal");
 		if (!/^t[a-z0-9]+$/i.test(reviewer))
@@ -217,15 +229,7 @@ export class IndependentReviews {
 						throw Error("This result already has an assigned reviewer.");
 					return existing;
 				}
-				const history = this.list(id).slice(0, 3);
-				if (
-					history.length === 3 &&
-					history.every(({ verdict }) => verdict === "changes") &&
-					!history[0].arbitration
-				)
-					throw Error(
-						"Three rounds requested changes. Record the operator's next action before assigning another reviewer.",
-					);
+				this.checkEscalation(id);
 				const active =
 					this.db
 						.query<{ count: number }, []>(`SELECT count(*) AS count

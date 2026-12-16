@@ -88,7 +88,9 @@ async function setup() {
 				: ""
 		}
 		${
-			latest && round?.verdict === "changes" && !objective.followUp
+			latest &&
+			round?.verdict === "changes" &&
+			objective.followUp?.review !== result
 				? `<form data-review-action="review.arbitrate">
 			<label>Arbitration<textarea name="arbitration" required></textarea></label>
 			<button class="btn" type="submit">Record arbitration</button>

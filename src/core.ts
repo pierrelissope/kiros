@@ -792,6 +792,7 @@ export class Kiros {
 					);
 				const existing = this.workflowSessions.find("review", id, result);
 				if (existing) return existing;
+				this.reviews.checkEscalation(id);
 				if (this.reviews.list(id).some((round) => round.result === result))
 					throw Error("This result already has an assigned reviewer.");
 				if (
@@ -811,6 +812,17 @@ export class Kiros {
 				);
 			})
 			.immediate();
+		if (this.objective(session.objective, "read").status === "done") {
+			const verdict = this.reviews
+				.list(id)
+				.find((round) => round.result === result);
+			if (verdict?.verdict === "changes")
+				return {
+					blocked:
+						"Independent review requested changes. Resolve or start the correction in Web.",
+				};
+			return { objective: session.objective, verdict: verdict?.verdict };
+		}
 		return this.runWorkflow(session, true);
 	}
 
