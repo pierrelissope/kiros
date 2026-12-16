@@ -30,6 +30,7 @@ import {
 	sharedInbox,
 	submitEntry,
 } from "./inbox";
+import { Intake } from "./intake";
 import { metrics, observeCause, suggestPractices } from "./learning";
 import { captureConfig, localConfig } from "./local-config";
 import {
@@ -90,6 +91,7 @@ export class Kiros {
 	readonly state: string;
 	private db: Database;
 	private pullRequests: PullRequests;
+	private intake: Intake;
 
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
@@ -135,6 +137,7 @@ export class Kiros {
                 WHERE owners.runtime='codex' AND owners.retired=0 AND owners.address=? AND objectives.workspace=?`)
 				.run(CODEX_THREAD_ID, HC_TERMINAL_ID, this.root);
 		}
+		this.intake = new Intake(this.db);
 		this.pullRequests = new PullRequests(this.db, this.root);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
@@ -705,6 +708,18 @@ export class Kiros {
 						setupProject(this.root, p.practices, p.previous, p.storage),
 					)
 					.immediate();
+			case "request.list":
+				return this.intake.list();
+			case "request.get":
+				return this.intake.get(p);
+			case "request.submit":
+				return this.intake.submit(p);
+			case "request.route":
+				return this.intake.route(p, (id) => this.objective(id, "read"));
+			case "request.admit":
+				return this.intake.admit(p, (params) =>
+					this.call({ method: "objective.add", params }),
+				);
 			case "objective.add":
 				return this.db
 					.transaction(() => {
