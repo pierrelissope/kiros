@@ -1541,3 +1541,23 @@ a {
 	display: flex;
 	gap: 6px;
 }
+
+.initiative-page {
+	max-width: 62rem;
+	margin-inline: auto;
+	padding: 1.5rem;
+}
+
+.initiative-members {
+	display: grid;
+	gap: 0.8rem;
+}
+
+.initiative-members > li {
+	padding: 0.6rem 0;
+}
+
+.initiative-members li small,
+.initiative-members .fine {
+	display: block;
+}

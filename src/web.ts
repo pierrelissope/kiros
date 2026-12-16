@@ -18,6 +18,9 @@ import keyboard from "../web/keyboard.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
 import projectRules from "../web/project-rules.js" with { type: "text" };
+import readerCss from "../web/reader.css" with { type: "text" };
+import readerHtml from "../web/reader.html" with { type: "text" };
+import reader from "../web/reader.js" with { type: "text" };
 import sounds from "../web/sounds.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
 import workers from "../web/workers.js" with { type: "text" };
@@ -47,6 +50,9 @@ const assets = new Map<string, [string, string | Blob]>([
 		],
 	],
 	["/basecoat.js", ["text/javascript", basecoat]],
+	["/read", ["text/html; charset=utf-8", String(readerHtml)]],
+	["/reader.css", ["text/css", readerCss]],
+	["/reader.js", ["text/javascript", reader]],
 	["/app.js", ["text/javascript", app]],
 	["/keyboard.js", ["text/javascript", keyboard]],
 	["/sounds.js", ["text/javascript", sounds]],
@@ -90,6 +96,17 @@ const parameters = new Map<string, string[]>([
 	["objective.stop", ["id"]],
 	["objective.delete", ["id"]],
 	["objective.followUp", ["id", "review", "text"]],
+	["initiative.list", []],
+	["initiative.get", ["id"]],
+	["initiative.events", ["id", "after"]],
+	["request.list", []],
+	["review.list", ["id"]],
+	["feedback.list", ["id"]],
+	[
+		"feedback.save",
+		["id", "result", "revision", "answered", "changes", "later"],
+	],
+	["feedback.submit", ["id", "result", "revision"]],
 	["result.get", ["id", "number"]],
 	[
 		"inbox.resolve",
@@ -297,6 +314,7 @@ export function serveWeb(core: Kiros, port = 0) {
 					method === "objective.stop" ||
 					method === "objective.delete" ||
 					method === "objective.followUp" ||
+					method === "feedback.submit" ||
 					method === "inbox.resolve"
 				) {
 					server.timeout(request, 0);

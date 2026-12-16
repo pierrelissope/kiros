@@ -66,6 +66,7 @@ import {
 } from "./project";
 import { type PullRequest, PullRequests } from "./pull-requests";
 import { checkReviewTemplate, type Review } from "./review";
+import { ReviewFeedback } from "./review-feedback";
 import { checkout, snapshot } from "./workspace";
 
 type Objective = {
@@ -98,6 +99,7 @@ export class Kiros {
 	private initiatives: Initiatives;
 	private dispatch: Dispatch;
 	private reviews: IndependentReviews;
+	private feedback: ReviewFeedback;
 
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
@@ -151,6 +153,7 @@ export class Kiros {
 			() => this.dispatch.policy().review,
 		);
 		this.pullRequests = new PullRequests(this.db, this.root);
+		this.feedback = new ReviewFeedback(this.db);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
 			this.db
@@ -770,6 +773,26 @@ export class Kiros {
 						setupProject(this.root, p.practices, p.previous, p.storage),
 					)
 					.immediate();
+			case "feedback.list":
+				return this.feedback.list(this.objective(p.id, "read").id);
+			case "feedback.get":
+				return this.feedback.read(this.objective(p.id, "read").id, p.result);
+			case "feedback.save":
+				return this.feedback.save(this.objective(p.id).id, p);
+			case "feedback.submit": {
+				const row = this.objective(p.id);
+				const feedback = this.feedback.submit(row.id, p);
+				const follow = currentFollowUp(this.db, row.id);
+				return {
+					...feedback,
+					followUp:
+						follow?.review === feedback.result &&
+						row.workspace &&
+						this.gate(this.objective(row.id)).open
+							? dispatchFollowUp(this.db, follow, row.workspace)
+							: null,
+				};
+			}
 			case "review.policy":
 				return this.reviews.policy();
 			case "review.configure":
@@ -803,6 +826,7 @@ export class Kiros {
 				const follow = currentFollowUp(this.db, row.id);
 				if (!follow || !row.workspace)
 					throw Error("No saved correction to resume.");
+				this.checkGate(row);
 				return dispatchFollowUp(this.db, follow, row.workspace);
 			}
 			case "initiative.events":

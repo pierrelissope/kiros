@@ -259,6 +259,7 @@ function savedReview(objective, review) {
 	const htmlPath = review.htmlPath && esc(review.htmlPath);
 	const content = htmlPath
 		? `<div class="filters review-links" aria-label="HTML review">
+			<a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Read with feedback</a>
 			<a class="btn" href="${htmlPath}" target="_blank" rel="noopener noreferrer">Open full page</a>
 			<button class="btn" data-action="copy-review-link">Copy link</button>
 			<a class="btn" href="${htmlPath}&amp;download=1" download>Download HTML</a>

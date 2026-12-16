@@ -1,0 +1,80 @@
+.reader {
+	height: 100dvh;
+	display: grid;
+	grid-template-rows: auto auto minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr);
+}
+
+#reader-nav {
+	grid-row: 1;
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	flex-wrap: wrap;
+	padding: 0.65rem 1rem;
+}
+
+#reader-status {
+	grid-row: 2;
+	margin: 0;
+	padding: 0.45rem 1rem;
+}
+
+#reader-status:empty {
+	display: none;
+}
+
+.reader-layout {
+	grid-row: 3;
+	display: flex;
+	min-height: 0;
+}
+
+#artifact {
+	flex: 1;
+	min-width: 0;
+	width: 100%;
+	border: 0;
+	background: #1c1c1e;
+}
+
+#conversation {
+	overflow: auto;
+	flex: 0 0 min(28rem, 42vw);
+	padding: 1rem;
+	border-inline-start: 1px solid #d5d5d5;
+}
+
+#conversation[hidden] {
+	display: none;
+}
+
+#conversation form {
+	display: grid;
+	gap: 0.65rem;
+	margin-block: 0.85rem;
+}
+
+#conversation textarea {
+	display: block;
+	width: 100%;
+	min-height: 4.5rem;
+	resize: vertical;
+}
+
+#conversation .reader-transcript {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 650px) {
+	.reader-layout {
+		flex-direction: column;
+	}
+
+	#conversation {
+		flex-basis: 45%;
+		border-inline-start: 0;
+		border-block-start: 1px solid #d5d5d5;
+	}
+}

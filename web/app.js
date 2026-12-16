@@ -43,11 +43,16 @@ const groups = {
 	done: "Done",
 	stopped: "Stopped",
 };
-const pages = { inbox: "Inbox", settings: "Settings" };
+const pages = {
+	inbox: "Inbox",
+	settings: "Settings",
+	initiatives: "Initiatives",
+};
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
 let objective = null;
 let projectRules = null;
+let orchestration = null;
 let review = null;
 let workerList = { sessions: [], available: true };
 let reviewNumber = null;
@@ -155,6 +160,8 @@ async function api(method, params = {}) {
 }
 function route() {
 	const hash = location.hash.slice(1);
+	if (hash.startsWith("initiative/"))
+		return { screen: "initiatives", id: decodeURIComponent(hash.slice(11)) };
 	if (hash.startsWith("objective/"))
 		return { screen: "objective", id: hash.slice(10) };
 	return {
@@ -228,6 +235,7 @@ function updateNav() {
 	const html = `<div class="label">Workspace</div>
    ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
    ${navLink("inbox", pages.inbox, icon("tray"), overview.items.filter(needsAttention).length)}
+   ${navLink("initiatives", pages.initiatives, icon("stack"))}
    ${navLink("settings", pages.settings, icon("sliders"))}
    <div class="label">Work queue</div>
    ${sections.map(([key, label]) => navLink(key, label, statusIcon(key), counts[key])).join("")}
@@ -328,6 +336,78 @@ function focusSelector(element) {
 		.join("");
 	return `#${CSS.escape(scope.id)} ${element.localName}${attributes}`;
 }
+function initiativeView(data) {
+	if (!data) return '<p class="empty" role="status">Loading initiatives…</p>';
+	const { initiatives, requests, current } = data;
+	const link = (id) => `#initiative/${encodeURIComponent(id)}`;
+	const memberView = (member) => `<li>
+		<a href="${href(member.id)}">${esc(member.title)}</a>
+		<span class="fine">${esc(member.phase)}${member.owner ? ` · ${esc(member.owner.runtime)} · ${esc(member.owner.address ?? "launch pending")}` : ""}</span>
+		${member.gate.reasons.length ? `<ul>${member.gate.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}
+		${member.gate.waitsFor.length ? `<ul>${member.gate.waitsFor.map((edge) => `<li><a href="${href(edge.id)}">Prerequisite</a> · ${esc(edge.when)}</li>`).join("")}</ul>` : ""}
+		${member.results.length ? `<small>Latest review ${member.results.at(-1).number}</small>` : ""}
+	</li>`;
+	if (current) {
+		const [proposal] = current.revisions;
+		const active = current.revisions.find((revision) => revision.approval);
+		return `<section class="initiative-page">
+			<p><a href="#initiatives">All initiatives</a></p>
+			<h1>${esc(proposal.graph.title)}</h1>
+			<p>Coordinator ${esc(proposal.graph.coordinator)} · Target <code>${esc(proposal.graph.target)}</code></p>
+			<p>${proposal.approval ? `Approved revision ${proposal.revision}` : `Revision ${proposal.revision} awaits approval`}</p>
+			${active ? `<h2>Work in revision ${active.revision}</h2><ul class="initiative-members">${current.members.map(memberView).join("")}</ul>` : ""}
+			<h2>Graph revisions</h2>
+			${current.revisions
+				.map(
+					({
+						revision,
+						graph,
+						approval,
+					}) => `<details id="initiative-revision-${revision}" ${revision === proposal.revision ? "open" : ""}>
+				<summary>Revision ${revision} · ${approval ? "Approved" : "Proposed"}</summary>
+				${approval ? `<p>${esc(approval)}</p>` : ""}
+				<ul>${graph.members
+					.map(
+						(
+							member,
+						) => `<li><b>${esc(member.key)}</b> · ${esc(member.acceptance)}
+					${member.waitsFor.length ? `<ul>${member.waitsFor.map((edge) => `<li>${esc(edge.id)} · ${esc(edge.when)}</li>`).join("")}</ul>` : ""}
+				</li>`,
+					)
+					.join("")}</ul></details>`,
+				)
+				.join("")}</section>`;
+	}
+	return `<section class="initiative-page">
+		<h1>Initiatives</h1>
+		${
+			initiatives.length
+				? `<ul>${initiatives
+						.map(
+							(
+								item,
+							) => `<li><a href="${link(item.id)}">${esc(item.revisions[0].graph.title)}</a>
+			· ${item.revisions[0].approval ? "Approved" : "Awaiting approval"}</li>`,
+						)
+						.join("")}</ul>`
+				: "<p>No initiatives yet.</p>"
+		}
+		<h2>Requests</h2>
+		${
+			requests.length
+				? `<ul>${requests
+						.map(
+							(request) => `<li>
+			<details id="request-${esc(request.id)}"><summary>${esc(request.text.trim().split("\n")[0])}</summary>
+				<p>${esc(request.route?.kind ?? "Awaiting triage")}</p>
+				${request.route ? `<p>${esc(request.route.rationale)}</p><ul>${request.route.evidence.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}
+				${request.objective || request.route?.objective ? `<a href="${href(request.objective ?? request.route.objective)}">Open objective</a>` : ""}
+			</details></li>`,
+						)
+						.join("")}</ul>`
+				: "<p>No requests yet.</p>"
+		}</section>`;
+}
 function render() {
 	const { screen, id } = route();
 	const view = $("#view");
@@ -368,6 +448,8 @@ function render() {
 						review,
 					})
 				: `<p class="empty" role="status">${icon("circle-notch", "spin inline-spinner")}Loading objective…</p>`;
+	} else if (screen === "initiatives") {
+		html = initiativeView(orchestration);
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
 	} else if (screen === "settings") {
@@ -443,14 +525,26 @@ async function refresh(soundsOnly = false) {
 			await overviewRead;
 			return;
 		}
-		const [factory, detail, sessions, rules] = await Promise.all([
-			overviewRead,
-			screen === "objective" ? api("objective.get", { id }) : null,
-			screen === "objective" ? api("web.workers", { id }) : null,
-			screen === "settings"
-				? api("web.projectRules").catch((error) => ({ error: error.message }))
-				: null,
-		]);
+		const [factory, detail, sessions, rules, initiativeData] =
+			await Promise.all([
+				overviewRead,
+				screen === "objective" ? api("objective.get", { id }) : null,
+				screen === "objective" ? api("web.workers", { id }) : null,
+				screen === "settings"
+					? api("web.projectRules").catch((error) => ({ error: error.message }))
+					: null,
+				screen === "initiatives"
+					? Promise.all([
+							api("initiative.list"),
+							api("request.list"),
+							id ? api("initiative.get", { id }) : null,
+						]).then(([initiatives, requests, current]) => ({
+							initiatives,
+							requests,
+							current,
+						}))
+					: null,
+			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
 		const number = reviewNumber ?? latest;
@@ -470,6 +564,7 @@ async function refresh(soundsOnly = false) {
 		if (version !== requestVersion) return;
 		overview = factory;
 		projectRules = rules;
+		orchestration = initiativeData;
 		if (detail && objective?.id !== id) rememberObjective(id);
 		objective = detail;
 		workerList = sessions;
@@ -1105,6 +1200,7 @@ window.addEventListener("hashchange", () => {
 	reviewNumber = null;
 	objective = null;
 	review = null;
+	orchestration = null;
 	lastContent = "";
 	query = "";
 	agent = "";
