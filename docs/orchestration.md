@@ -194,22 +194,69 @@ For duplicate alerts, test the combined behavior on the target commit. Emit an a
 
 Update the installed Kiros CLI used by Herdr before enabling the new roles. Serving Web from a checkout does not update the command in existing worker terminals. The CLI must resolve `kiros playbook kiros-triage`, `kiros-coordinator`, and `kiros-review` from the same release as Web.
 
-1. Open **New request** from the sidebar, keyboard shortcut `n`, or search palette. Describe the issue, requirements and prior decisions together in **Request**. Select Codex or Claude and choose **Submit and start triage**. **Start work automatically after triage** is checked by default here. It authorizes the selected runtime to start one owner for a single-objective route. Initiative work still needs approval of the exact plan and its permissions. Follow triage in **Initiatives**. To queue a classic objective and launch it separately, choose **Direct objective** under **Advanced options**. Switching preserves the request and its files. The intake worker investigates, extracts explicit constraints from the original prose, and records the route, evidence and next action. Use the inbox only for a product decision the worker cannot resolve. A capability that already exists comes back with a demonstration.
-2. Open a proposed initiative and inspect its members and prerequisites. Use **Revise proposal** to amend an acceptance criterion, a prerequisite or a check. Approve the exact replacement revision. Authorize owner and reviewer launches for that revision if you want the coordinator to advance them without asking again. The coordinator consumes initiative events and preserves its place across restarts. When a coordinator terminal is lost, use **Start or resume coordinator**. Confirmed lost terminals can be replaced without recreating existing owners.
-3. Inspect the active assignments and why each one is held. An unattended launch with unknown spending protection waits for an explicit grant. The **Settings** page controls project capacity and independent-review policy. The default pool has two author slots and one independent-review slot. Waiting coordinator sessions do not occupy author slots.
-4. Open **Read with feedback** or **Review result and feedback**. The assigned reviewer gets the exact saved commit in an isolated worktree. A blocking verdict sends authorized corrections to the owner, and a fresh result receives a fresh reviewer verdict. When work is held, use the reviewer or correction launch action. Record arbitration for contested findings. Human acceptance is a separate action on the latest eligible result.
-5. In **Conversation**, ask the current worker a side question without resolving a pending decision. Save and edit feedback before submitting it once. **Organize notes** uses the private read-only fork to suggest how to fill the three draft fields. It leaves them editable and requires an explicit submission before requested changes enter the workflow. Earlier review versions remain readable. **Download HTML** exports the artifact without private feedback.
-6. Review the exact project, per-member and combined target acceptance commands before authorizing them on the current proposal. Missing criteria, a revised graph or changed commands hold QA. Once the reviewed commits are in the local target history, use **Verify target commit** or let the authorized coordinator run the checks at that exact commit. Kiros then records the expected and observed behavior. A failure keeps the initiative open. Request a targeted correction, integrate the new result, and verify again.
+### Submit a request
 
+Press `n` or open **New request** from the sidebar or search palette. Put your goal, constraints and prior decisions in **Request**. Pick Claude or Codex.
+
+| What you want | What to do |
+| --- | --- |
+| Have the agent triage the request and start work if one objective is enough | Select **Submit and start triage**. **Start work automatically after triage** is checked by default. |
+| Read the triage result before starting work | Uncheck that option before submitting. |
+| Queue an objective yourself | Open **Advanced options → Direct objective**. Switching modes keeps your text and files. |
+
+Open **Initiatives** for the evidence and proposed next step. If the feature already exists, the agent can show you where to find it. Look in the Inbox for product decisions that need your input.
+
+### Approve the plan and start agents
+
+An initiative always needs your approval. In **Revise proposal**, check the objectives, criteria, dependencies and checks. Approve the exact revision you reviewed. You can authorize owners and reviewers to start for that revision.
+
+**Lost the coordinator terminal?** Select **Start or resume coordinator**. It picks up from the saved event cursor without duplicating active owners.
+
+**Work still queued?** Check prerequisites and launch permissions, then look at capacity in **Settings**. Each project starts with two owner slots and one reviewer slot. Waiting coordinators leave the owner slots free.
+
+If Kiros can’t confirm protection against paid overages, it waits for explicit permission. It keeps the selected runtime. Authorizing a launch doesn’t cap spending at the provider.
+
+### Review a result and request changes
+
+Open **Read with feedback** or **Review result and feedback**.
+
+- **Conversation** opens a private chat with the owner’s context. Asking a question leaves the decision pending.
+- **Organize notes** uses a read-only fork to sort your notes into three editable fields. Save a draft and refine it before the single submission. Only submitted change requests enter the correction workflow.
+- **Download HTML** exports the review without private feedback. Earlier versions remain available in Kiros.
+
+Set the independent review policy in **Settings**. The reviewer inspects the exact commit in an isolated worktree. A blocking finding sends an authorized correction to the owner. The new result gets a fresh verdict.
+
+If a reviewer or a correction is waiting for permission, use its launch action. Record your ruling on any disputed finding. Human acceptance applies to the latest eligible result.
+
+### Verify the target branch
+
+1. Read the project checks, each objective’s commands and the combined scenario before authorizing them for this revision. Missing criteria, edited commands or a new plan revision pause QA.
+2. Confirm that the reviewed commits appear in the local target branch’s history. If a squash merge replaced a commit, verify a result that’s in that history.
+3. Select **Verify target commit** or let the authorized coordinator run the checks. Kiros records the exact commit, expected outcome and observed result.
+
+A failure keeps the initiative open. Request a focused correction, integrate the fix and run verification again.
 
 ### Use private attachments
 
 Put the caret between paragraphs and paste a screenshot with Ctrl+V or Cmd+V. The image appears where you pasted it. Keep typing below it, or add another image. **Attach files** opens the picker. You can also drag files into the message. Remove a file from the draft with its **Remove** button.
 
-The same editor is available for requests, direct objectives, questions and replies in private worker chats, context, follow-ups, inbox decisions, review feedback, arbitration and correction scopes. It accepts PNG, JPEG, GIF, WebP and UTF-8 specifications in Markdown, plain text, CSV, TSV, JSON, YAML and XML. Each message can hold eight files totaling 15 MiB. Images can be up to 5 MiB each and text files up to 64 KiB. File content is validated at upload. PDFs, office documents and archives are outside the supported list.
+The same editor is available for requests, direct objectives, questions and replies in private worker chats, context, follow-ups, inbox decisions, review feedback, arbitration and correction scopes.
 
-Kiros uploads on send or draft save. Files live under `kiros-core/attachments` in the repository’s shared Git metadata directory, outside the tracked tree. Isolated Kiros worktrees use the same local store. A saved marker maps its position in the message to the exact file; `kiros show` prints that mapping. A missing file appears as unavailable. Remove or reattach an unavailable file before trying to send it again. Files and feedback stay outside the generated HTML and PR. Delivery checks reject private attachment references, exact inline image data and exact image copies in the outgoing Git history. The exact-copy check covers images. Review copied text, re-encoded images and content transcribed by an agent before sharing.
+| File | Supported formats | Limit per file |
+| --- | --- | --- |
+| Image | PNG, JPEG, GIF, WebP | 5 MiB |
+| UTF-8 text | Markdown, plain text, CSV, TSV, JSON, YAML, XML | 64 KiB |
 
-Private questions send specs and image content to the selected provider in the read-only fork. Closing the chat clears its on-screen transcript. Each question includes up to five recent exchanges. Previous files are eligible only if referenced by those exchanges and fit within the same eight-file and 15 MiB limits. New attachments take priority. Files uploaded by a failed send or an earlier saved draft remain in local project storage.
+Each message can hold up to eight files totaling 15 MiB. Kiros validates the content on upload. PDFs, office documents and archives are unsupported.
 
-The examples above describe decisions a coordinator and reviewer still have to reason through. Kiros records those choices and enforces the available gates. Launch grants provide scope for the selected runtime, but Kiros has no confirmed provider guarantee against paid overage. It does not choose a fallback provider. Git integration currently requires commit ancestry. A squash merge that drops the reviewed commit requires a freshly verified result on the target history. [Local API](api.md#orchestration) · [Acceptance evidence](orchestration-coverage.md)
+Kiros uploads on send or draft save. Files live under `kiros-core/attachments` in the repository’s shared Git metadata directory, outside the tracked tree. Isolated Kiros worktrees use the same local store. A saved marker maps its position in the message to the exact file; `kiros show` prints that mapping.
+
+A missing file appears as unavailable. Remove or reattach an unavailable file before trying to send it again.
+
+Files and feedback stay outside the generated HTML and PR. Delivery checks reject private attachment references, exact inline image data and exact image copies in the outgoing Git history. The exact-copy check covers images. Review copied text, re-encoded images and content transcribed by an agent before sharing.
+
+Private questions send specs and image content to the selected provider in the read-only fork. Closing the chat clears its on-screen transcript.
+
+Each question includes up to five recent exchanges. Previous files are eligible only if referenced by those exchanges and fit within the same eight-file and 15 MiB limits. New attachments take priority. Files uploaded by a failed send or an earlier saved draft remain in local project storage.
+
+[Local API](api.md#orchestration) · [Acceptance evidence](orchestration-coverage.md)

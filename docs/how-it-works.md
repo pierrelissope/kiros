@@ -45,7 +45,16 @@ Checks run in order with the local user's permissions. Include dependency setup 
 - [Verify the sign-in flow](../tests/e2e/README.md)
 ```
 
-If the repository already has a skill for preparing test data, link directly to its `SKILL.md`. The owner reads the relevant guides and passes their paths to delegated workers. On handoff, Claude and Codex share the index in the objective checkout. In Git mode, the worktree gets the guides from its starting commit. In local mode, Kiros copies the regular files and directories under `.kiros/` at the first start. The objective and its verification checkout each receive a separate copy of that snapshot. Edits in the project apply to future starts. An existing objective keeps its own files across handoffs. This applies to worktrees created by Kiros. A plain `git worktree add` only checks out tracked files. For a temporary detail such as the port assigned to one objective, use `kiros context ID "…"`.
+Already have a setup skill? Link directly to its `SKILL.md`. The owner reads the relevant guides and passes their paths to delegated workers. Claude and Codex share the same index on handoff.
+
+| Mode | What the worktree gets |
+| --- | --- |
+| Git | Guides from the starting commit |
+| Local | A copy of regular files and directories under `.kiros/` at first start. The verification checkout gets its own copy of the same snapshot. |
+
+Edits apply to future starts. An active objective keeps its version across handoffs. Only Kiros-created worktrees get the local copy. A plain `git worktree add` checks out tracked files.
+
+For a temporary detail like the dev server port for one objective, use `kiros context ID "…"`.
 
 ## Where the state lives
 

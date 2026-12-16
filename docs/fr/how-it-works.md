@@ -43,7 +43,16 @@ Les commandes s’exécutent dans l’ordre avec les droits de ton utilisateur. 
 - [Vérifier le parcours de connexion](../tests/e2e/README.md)
 ```
 
-Si le dépôt possède un skill pour préparer des données, l’entrée peut pointer directement vers son `SKILL.md`. Le responsable de l’objectif ouvre les fiches utiles et transmet leurs chemins aux workers concernés. Claude et Codex retrouvent le même index dans la copie de travail lors d’un relais. En mode Git, le worktree reçoit les guides de son commit de départ. En mode local, Kiros copie les fichiers ordinaires et les dossiers sous `.kiros/` au premier démarrage. L’objectif et la copie de vérification reçoivent chacun un exemplaire de cet instantané. Une modification dans le projet concerne les prochains démarrages. Un objectif en cours conserve ses fichiers lors d’un relais. Ce comportement concerne les worktrees créés par Kiros. Un simple `git worktree add` récupère les fichiers suivis par Git. Pour transmettre un détail temporaire, comme le port utilisé par cet objectif, utilise `kiros context ID "…"`.
+Tu as déjà un skill de setup ? Pointe directement vers son `SKILL.md`. Le responsable lit les guides utiles et transmet leurs chemins aux workers. Quand Claude et Codex se passent le relais, ils retrouvent le même index dans le worktree.
+
+| Mode | Ce que reçoit le worktree |
+| --- | --- |
+| Git | Les guides du commit de départ |
+| Local | Une copie des fichiers ordinaires et dossiers de `.kiros/` au premier démarrage. La vérification reçoit sa propre copie du même instantané. |
+
+Les modifications profitent aux prochains démarrages. Un objectif déjà lancé conserve sa version, même après un passage de relais. Seuls les worktrees créés par Kiros bénéficient de la copie locale. Un simple `git worktree add` récupère les fichiers suivis par Git.
+
+Pour une info temporaire comme le port de dev d’un objectif, utilise `kiros context ID "…"`.
 
 ## Retrouver les données
 

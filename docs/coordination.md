@@ -51,7 +51,16 @@ Combine conditions as needed. An agent or integration records a fact with `kiros
 
 ## Decide from the inbox
 
-`kiros inbox` shows pending items in registered repositories for your local account, even outside a repository. The agent first inspects the code and runs available tests. When it needs human judgment, it records the question, investigation and recommendation. In an active chat it relays the same reference. Answer in chat through the agent or with `kiros -C REPO_PATH answer REF "your answer"`. A valid answer releases the affected steps. To reject and keep them blocked, use `kiros reject REF "reason"`. To reconsider a rejected or expired question, use `kiros renew REF REVISION`, then `kiros answer REF "choice" NEW_REVISION`. Workers read new context and answers at checkpoints.
+`kiros inbox` shows pending items in registered repositories for your local account, even outside a repository. The agent first inspects the code and runs available tests. When it needs human judgment, it records the question, investigation and recommendation. In an active chat it relays the same reference. Reply through the agent in chat or use the CLI.
+
+| Action | Command |
+| --- | --- |
+| Answer and release the affected steps | `kiros -C REPO_PATH answer REF "your answer"` |
+| Reject and keep them blocked | `kiros reject REF "reason"` |
+| Reopen a rejected or expired question | `kiros renew REF REVISION` |
+| Answer the new revision | `kiros answer REF "choice" NEW_REVISION` |
+
+Workers read new context and answers at checkpoints.
 
 If the listed choices do not fit, use `kiros answer REF "Use JSON for new exports" --custom`. Kiros records your words as the decision. Read the answer with `kiros show ID`. To add background while leaving the decision open, use `kiros context ID "Older clients read CSV"`. The decision stays in the inbox.
 
@@ -63,16 +72,24 @@ In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommenda
 
 For a feature, open the file from `kiros skill kiros-feature-review` during framing. Copy its HTML template and capture the real feature during verification. Save screenshots or recordings inside the HTML, with the candidate commit, environment, test data and what each case showed. Keep private input out of shareable evidence.
 
-`kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. An objective can request several deliverables. Repeat `--as` for additional kinds or attach Markdown with `--report FILE` and `--artifact FILE`.
+`kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs.
+
+The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. An objective can request several deliverables. Repeat `--as` for additional kinds or attach Markdown with `--report FILE` and `--artifact FILE`.
 
 The owner calls `result.publish` after a passing review with a PR deliverable and a non-empty patch, then shares the draft PR link. To publish a verified PR deliverable yourself, use `kiros publish ID`.
 
-Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`. In Git mode, commit the project practice to share it with other clones. In local mode, the next objective receives the updated file at start. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
+Propose a practice with `kiros propose ID "Check the empty CSV"`. Answer `private` for future objectives in this clone, `project` for a reviewable config change in the main checkout, or `decline`.
+
+In Git mode, commit the project practice to share it with other clones. In local mode, the next objective receives the updated file at start. SQLite keeps decisions and execution state local under the Git directory shared by worktrees. [API reference](api.md)
 
 Use `kiros improvements` to see recurring causes, proposals and their observed pre- and post-fix rates. [Missing fixture example](examples.md)
 
 ## Follow up on a review
 
-Run `kiros follow-up ID NUMBER "Show that B still works after removing A"` with the saved review number shown by `kiros review ID`. Kiros retains the request, review and checkout. For each new follow-up, Kiros invokes `$poteto-mode` in Codex or `/poteto-mode` in Claude Code with the request, review reference and previous playbook name. The router can choose the previous playbook again. The objective stays in `routing` until the owner records the selected playbook for this review with `objective.plan`. If the skill is unavailable, the follow-up remains blocked.
+Run `kiros follow-up ID NUMBER "Show that B still works after removing A"` with the saved review number shown by `kiros review ID`. Kiros retains the request, review and checkout.
 
-Repeating the same request for the same review reuses the dispatch. For `pending`, retry after restoring runtime access. For `unconfirmed`, inspect the terminal before using a handoff to recover. The next delivery names the review it answers. Use `kiros review ID NUMBER` to read the earlier version.
+For each new follow-up, Kiros invokes `$poteto-mode` in Codex or `/poteto-mode` in Claude Code with the request, review reference and previous playbook name. The router can choose the previous playbook again. The objective stays in `routing` until the owner records the selected playbook for this review with `objective.plan`. If the skill is unavailable, the follow-up remains blocked.
+
+Repeating the same request for the same review reuses the dispatch.
+
+For `pending`, retry after restoring runtime access. For `unconfirmed`, inspect the terminal before using a handoff to recover. The next delivery names the review it answers. Use `kiros review ID NUMBER` to read the earlier version.
