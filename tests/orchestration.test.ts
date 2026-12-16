@@ -219,6 +219,18 @@ test("an initiative approves one graph revision and replaces just the affected d
 		const first = api("initiative.approve", approval);
 		expect(f.connect()("initiative.approve", approval)).toEqual(first);
 		expect(api("objective.list")).toHaveLength(4);
+		expect(api("initiative.get", { id })).toMatchObject({
+			qaPlan: {
+				authorized: false,
+				missing: expect.arrayContaining([
+					expect.stringContaining("combined target acceptance scenario"),
+				]),
+			},
+		});
+		expect(() =>
+			api("initiative.qaAuthorize", { id, revision: 1, commands: [] }),
+		).toThrow("target check");
+
 		expect(() =>
 			api("request.route", {
 				id,

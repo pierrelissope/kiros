@@ -451,6 +451,13 @@ export class Kiros {
 				).ref,
 		);
 	}
+	private requireOperator() {
+		if (this.workflowSessions.fromTerminal(process.env.HC_TERMINAL_ID))
+			throw Error(
+				"This action requires the operator. A workflow terminal cannot grant approval.",
+			);
+	}
+
 	private addWorkflowObjective(id: string, intent: string) {
 		return this.call({ method: "objective.add", params: { id, intent } });
 	}
@@ -1245,6 +1252,7 @@ export class Kiros {
 				};
 			}
 			case "review.launch":
+				this.requireOperator();
 				return this.launchReview(p);
 			case "review.checkout": {
 				const row = this.objective(p.id, "read");
@@ -1321,6 +1329,7 @@ export class Kiros {
 			case "review.respond":
 				return this.reviews.respond(this.objective(p.id).id, p);
 			case "review.arbitrate":
+				this.requireOperator();
 				return this.reviews.arbitrate(this.objective(p.id).id, p);
 			case "review.correct":
 				return this.reviews.correct(this.objective(p.id).id, p);
@@ -1333,12 +1342,14 @@ export class Kiros {
 				return dispatchFollowUp(this.db, follow, row.workspace);
 			}
 			case "initiative.begin":
+				this.requireOperator();
 				return this.beginInitiative(p);
 			case "initiative.advance":
 				return this.advanceInitiative(p);
 			case "initiative.qa":
 				return this.initiativeQa.run(p);
 			case "initiative.qaAuthorize":
+				this.requireOperator();
 				return this.initiativeQa.authorize(p);
 			case "initiative.qaStatus":
 				return this.initiativeQa.status(required(p.id, "initiative id"));
@@ -1391,6 +1402,7 @@ export class Kiros {
 			case "initiative.propose":
 				return this.initiatives.propose(p);
 			case "initiative.approve":
+				this.requireOperator();
 				return this.initiatives.approve(p, (params) =>
 					this.call({ method: "objective.add", params }),
 				);
@@ -1399,6 +1411,7 @@ export class Kiros {
 			case "request.get":
 				return this.requestView(required(p.id, "request id"));
 			case "request.launch":
+				this.requireOperator();
 				return this.launchTriage(p);
 			case "request.completeTriage":
 				return this.completeTriage(p);
@@ -1634,6 +1647,7 @@ export class Kiros {
 			case "objective.start":
 				return this.start(p.id);
 			case "objective.complete":
+				this.requireOperator();
 				return this.complete(p.id, reviewNumber(p.review));
 			case "objective.finish": {
 				const id = this.objective(p.id).id;
@@ -1986,6 +2000,7 @@ export class Kiros {
 			case "decision.renew":
 				return this.db.transaction(() => renewDecision(this.db, p)).immediate();
 			case "inbox.resolve": {
+				this.requireOperator();
 				const item = this.db
 					.transaction(() =>
 						resolveEntry(

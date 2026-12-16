@@ -52,6 +52,14 @@ const evidence = process.argv[2] ? resolve(process.argv[2]) : null;
 if (evidence) mkdirSync(evidence, { recursive: true });
 let web = serveWeb(core);
 
+function endFixtureTerminal(address: string) {
+	const proc = Bun.spawnSync([join(bin, "hc"), "kill", "--json", address], {
+		env: { ...process.env },
+	});
+	assert.equal(proc.exitCode, 0, proc.stderr.toString());
+	assert.equal(JSON.parse(proc.stdout.toString()).state, "finished");
+}
+
 function checkedFiles() {
 	const errors = readdirSync(terminals).filter((name) =>
 		name.endsWith(".error"),
@@ -244,7 +252,7 @@ try {
 	// Losing the coordinator must not create another author or bypass the pending approval.
 	const firstCoordinator = initiative().coordinator?.terminal;
 	assert.ok(firstCoordinator);
-	Bun.spawnSync([join(bin, "hc"), "kill", "--json", firstCoordinator]);
+	endFixtureTerminal(firstCoordinator);
 	web.server.stop(true);
 	web = serveWeb(core);
 	await page.goto(new URL(`#initiative/${intake.id}`, web.address).href);
@@ -264,7 +272,7 @@ try {
 	await page.getByRole("link", { name: "Fixture design" }).first().click();
 	await page.getByRole("button", { name: "Mark as done" }).click();
 	await page
-		.getByRole("dialog")
+		.locator("#form")
 		.getByRole("button", { name: "Mark as done" })
 		.click();
 	await until(
@@ -313,8 +321,7 @@ try {
 		item.endsWith(".json"),
 	)) {
 		const row = JSON.parse(readFileSync(join(terminals, name), "utf8"));
-		if (row.state === "live")
-			Bun.spawnSync([join(bin, "hc"), "kill", "--json", row.address]);
+		if (row.state === "live") endFixtureTerminal(row.address);
 	}
 	await browser.close();
 	web.server.stop(true);

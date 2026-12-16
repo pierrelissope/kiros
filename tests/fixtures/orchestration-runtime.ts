@@ -130,6 +130,16 @@ async function triage(id: string) {
 		return;
 	}
 	if (request.text.includes("initiative")) {
+		try {
+			await api("initiative.begin", {
+				id,
+				revision: 1,
+				evidence: "The intake worker cannot approve its graph.",
+			});
+			throw Error("A workflow terminal was allowed to grant approval.");
+		} catch (error) {
+			if (!String(error).includes("requires the operator")) throw error;
+		}
 		const marker = readFileSync("existing.txt", "utf8").trim();
 		await api("request.completeTriage", {
 			id,
@@ -264,7 +274,11 @@ async function deliver(id: string) {
 
 async function review(id: string, result: number) {
 	const checkout = await api("review.checkout", { id, result });
-	const key = checkout.intent.includes("Fixture design") ? "design" : checkout.intent.includes("Fixture API") ? "api" : "dashboard";
+	const key = checkout.intent.includes("Fixture design")
+		? "design"
+		: checkout.intent.includes("Fixture API")
+			? "api"
+			: "dashboard";
 	const file = `${key}.txt`;
 	const observed = readFileSync(join(checkout.workspace, file), "utf8").trim();
 	const changes = observed === "red";

@@ -1589,7 +1589,7 @@ a {
 	padding-block: 12px;
 }
 
-.initiative-page summary {
+.initiative-page details > summary {
 	cursor: pointer;
 	width: fit-content;
 	max-width: 100%;
@@ -1605,8 +1605,8 @@ a {
 	margin-bottom: 10px;
 }
 
-.initiative-page details > ul,
-.initiative-members ul {
+.initiative-members ul,
+.initiative-page details > ul {
 	padding-inline-start: 20px;
 	margin-block: 6px;
 	color: var(--soft);
@@ -1675,7 +1675,7 @@ a {
 	margin: 0;
 }
 
-.initiative-form .btn {
+.initiative-page .initiative-form .btn {
 	justify-self: start;
 }
 
@@ -1712,7 +1712,7 @@ a {
 	align-items: end;
 }
 
-.proposal-edge label:not([hidden]),
+.proposal-member .proposal-edge label:not([hidden]),
 #initiative-edit label:has(input[name="title"]) {
 	display: grid;
 	min-width: 0;
@@ -1730,7 +1730,7 @@ a {
 	gap: 6px 12px;
 }
 
-.assignment-title > a {
+.initiative-members .assignment-title > a {
 	flex: 1 1 12rem;
 	font-size: 14px;
 }

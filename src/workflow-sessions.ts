@@ -182,6 +182,14 @@ export class WorkflowSessions {
 			.get(role, subject, revision);
 	}
 
+	fromTerminal(address: string | undefined) {
+		if (!address) return null;
+		return this.db
+			.query<Session, [string]>(`SELECT w.* FROM workflow_sessions w
+			JOIN owners o ON o.objective=w.objective WHERE o.address=? AND o.retired=0`)
+			.get(address);
+	}
+
 	forObjective(objective: string) {
 		return this.db
 			.query<Session, [string]>(
