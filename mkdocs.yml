@@ -54,6 +54,35 @@ plugins:
           site_name: Kiros
           site_description: Coordonne tes agents de code et relis leurs livraisons.
           nav_translations:
+            "Orchestration acceptance evidence": "Preuves de validation de l’orchestration"
+            "Contribute to Kiros": "Contribuer à Kiros"
+            "Local API": "Référence API"
+            "Architecture and integrations": "Architecture et intégrations"
+            "Developer reference": "Référence technique"
+            "Use private attachments": "Joindre des fichiers privés"
+            "Queue, Inbox, terminals and settings": "File, Inbox, terminaux et réglages"
+            "Web interface": "Interface Web"
+            "Friction reports and improvement proposals": "Frictions et propositions d’amélioration"
+            "Project memory and private instructions": "Mémoire du projet et consignes privées"
+            "Continuous improvement": "Amélioration continue"
+            "Pull requests, risk and automatic merge": "PR, risque et merge automatique"
+            "Review artifacts and follow-ups": "Artefacts de review et follow-ups"
+            "Independent reviews and arbitration": "Reviews indépendantes et arbitrage"
+            "Reviews and delivery": "Reviews et livraison"
+            "Final QA on the target branch": "QA finale sur la branche cible"
+            "Runtime handoff and CLI operations": "Transfert de runtime et commandes"
+            "Coordinator, parallelism and capacity": "Coordinateur, parallélisme et capacité"
+            "Orchestration": "Orchestration"
+            "Playbook catalog": "Catalogue des playbooks"
+            "Routing and Poteto Mode": "Routing et Poteto Mode"
+            "Overview and customization": "Vue d’ensemble et personnalisation"
+            "Playbooks and workflows": "Playbooks et workflows"
+            "Decisions and approvals": "Décisions et validations"
+            "Dependencies": "Dépendances"
+            "Initiatives and plan revisions": "Initiatives et révisions du plan"
+            "Objectives, workers and steps": "Objectifs, workers et étapes"
+            "Requests and triage": "Demandes et triage"
+            "Core concepts": "Concepts clés"
             Discover: Découvrir
             Start here: Démarrage
             Operating Kiros: Utiliser Kiros
@@ -83,19 +112,37 @@ markdown_extensions:
 
 nav:
   - Discover: index.md
-  - Start here:
-      - Get started: get-started.md
-      - How it works: how-it-works.md
-  - Operating Kiros:
-      - Playbooks and practices: playbooks.md
-      - Coordinate objectives: coordination.md
-      - From request to delivery: orchestration.md
-      - Examples: examples.md
-  - Integration:
-      - Build on the API: build.md
-  - Reference:
-      - Factory CLI: cli.md
-      - API reference: api.md
-  - Project:
-      - Contribute: contribute.md
-      - Acceptance evidence: orchestration-coverage.md
+  - Get started: get-started.md
+  - Core concepts:
+      - "How it works": how-it-works.md
+      - "Requests and triage": routing.md
+      - "Objectives, workers and steps": objectives.md
+      - "Initiatives and plan revisions": initiatives.md
+      - "Dependencies": dependencies.md
+      - "Decisions and approvals": decisions.md
+  - Playbooks and workflows:
+      - "Overview and customization": playbooks.md
+      - "Routing and Poteto Mode": workflows.md
+      - "Playbook catalog": catalog.md
+      - "Examples": examples.md
+  - Orchestration:
+      - "Coordinator, parallelism and capacity": coordinator.md
+      - "Runtime handoff and CLI operations": coordination.md
+      - "Final QA on the target branch": qa.md
+      - "From request to delivery": orchestration.md
+  - Reviews and delivery:
+      - "Independent reviews and arbitration": reviews.md
+      - "Review artifacts and follow-ups": artifacts.md
+      - "Pull requests, risk and automatic merge": merge.md
+  - Continuous improvement:
+      - "Project memory and private instructions": memory.md
+      - "Friction reports and improvement proposals": improvement.md
+  - Web interface:
+      - "Queue, Inbox, terminals and settings": web.md
+      - "Use private attachments": attachments.md
+  - Developer reference:
+      - "Architecture and integrations": build.md
+      - "Factory CLI": cli.md
+      - "Local API": api.md
+      - "Contribute to Kiros": contribute.md
+      - "Orchestration acceptance evidence": orchestration-coverage.md

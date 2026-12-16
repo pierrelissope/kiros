@@ -2,6 +2,22 @@
 
 An objective records the outcome, any prerequisites and the deliverables you want. Its owner plans the work in a separate Git worktree. Kiros keeps the queue, the plan and the evidence tied to each saved result.
 
+
+
+## Map the workflow
+
+<figure class="doc-flow">
+<figcaption>Who owns each decision?</figcaption>
+<ol>
+<li><strong>Triage</strong><span>Scope and evidence</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+<li><strong>Operator</strong><span>Plan and permissions</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+<li><strong>Owners</strong><span>Steps and results</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+<li><strong>Coordinator</strong><span>Combined QA for initiatives</span></li>
+</ol>
+</figure>
+
+[Triage and playbook routing](routing.md) · [Objectives, workers and steps](objectives.md) · [Initiatives and plan revisions](initiatives.md) · [From request to delivery](orchestration.md)
+
 ## Follow one objective
 
 <figure class="doc-flow">
