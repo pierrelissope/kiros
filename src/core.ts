@@ -30,6 +30,7 @@ import {
 	sharedInbox,
 	submitEntry,
 } from "./inbox";
+import { Initiatives } from "./initiative";
 import { Intake } from "./intake";
 import { metrics, observeCause, suggestPractices } from "./learning";
 import { captureConfig, localConfig } from "./local-config";
@@ -92,6 +93,7 @@ export class Kiros {
 	private db: Database;
 	private pullRequests: PullRequests;
 	private intake: Intake;
+	private initiatives: Initiatives;
 
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
@@ -138,6 +140,7 @@ export class Kiros {
 				.run(CODEX_THREAD_ID, HC_TERMINAL_ID, this.root);
 		}
 		this.intake = new Intake(this.db);
+		this.initiatives = new Initiatives(this.db);
 		this.pullRequests = new PullRequests(this.db, this.root);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
@@ -708,6 +711,32 @@ export class Kiros {
 						setupProject(this.root, p.practices, p.previous, p.storage),
 					)
 					.immediate();
+			case "initiative.events":
+				return this.initiatives.events(p);
+			case "initiative.list":
+				return this.initiatives.list();
+			case "initiative.get": {
+				const initiative = this.initiatives.get(
+					required(p.id, "initiative id"),
+				);
+				const active = initiative.revisions.find(
+					(revision) => revision.approval,
+				);
+				return {
+					...initiative,
+					members:
+						active?.assignments.map(({ key, objective }) => ({
+							key,
+							...this.view(this.objective(objective, "delete")),
+						})) ?? [],
+				};
+			}
+			case "initiative.propose":
+				return this.initiatives.propose(p);
+			case "initiative.approve":
+				return this.initiatives.approve(p, (params) =>
+					this.call({ method: "objective.add", params }),
+				);
 			case "request.list":
 				return this.intake.list();
 			case "request.get":
@@ -953,6 +982,8 @@ export class Kiros {
 			case "objective.run":
 			case "objective.handoff": {
 				const row = this.openObjective(p.id);
+				if (this.initiatives.isSuperseded(row.id))
+					throw Error("This initiative assignment was superseded.");
 				const workspace = row.workspace ?? this.start(row.id).workspace;
 				this.checkGate(this.objective(row.id));
 				if (!workspace || !existsSync(workspace))
