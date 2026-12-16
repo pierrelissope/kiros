@@ -1,6 +1,6 @@
 # Contribute to Kiros
 
-Start with a workflow you want to improve. If a change can live in repository practices or a client, try it there first. Changes to the core affect every client.
+Use this guide to preview a change in a local checkout, run the relevant checks and open a PR. For docs changes, check the site in English and French.
 
 ## Run a checkout
 
@@ -39,7 +39,7 @@ python3 -m venv .venv
 .venv/bin/python -m mkdocs serve
 ```
 
-Open the local URL printed by MkDocs. Run `.venv/bin/python -m mkdocs build --strict` to check both languages. GitHub Pages publishes the result on pushes to main.
+Open the local URL printed by MkDocs. Run `.venv/bin/python -m mkdocs build --strict` to check both languages. In the browser, follow a deep link under the `/kiros/` subpath, switch to its translated page and check a narrow viewport in both palettes. GitHub Pages publishes the site on pushes to main.
 
 ## Share a change
 

@@ -1,5 +1,7 @@
 # Exemples
 
+Tu peux essayer ces trois modes de livraison dans un dépôt Git configuré. Le dernier exemple montre comment un problème récurrent devient une proposition de pratique.
+
 ## Produire un rapport en terminal
 
 Dans un projet configuré, ajoute une enquête à la file. Remplace `ID` par l’identifiant renvoyé par `add`.
@@ -46,6 +48,16 @@ La revue conserve le contenu de `benchmark.md`. La dernière commande ouvre la d
 Une fois le résultat prêt, `kiros patch ID > export.patch` écrit le patch.
 
 ## Améliorer un playbook
+
+<figure class="doc-flow">
+<figcaption>Une fixture d’export manquante peut donner lieu à une pratique</figcaption>
+<ol>
+  <li><strong>Suivre la cause</strong><span>Utilise missing-export-fixture sur les objectifs concernés.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Relire la proposition</strong><span>Compare les deux cas. Adopte la règle dans ce clone ou pour le projet, ou décline.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Appliquer aux prochains objectifs</strong><span>Les nouveaux objectifs récupèrent la pratique à leur démarrage.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Mesurer la récurrence</strong><span>Compare les objectifs qui ont le même playbook initial avant et après l’adoption.</span></li>
+</ol>
+</figure>
 
 Lors d’un correctif d’export, le worker constate qu’il manque une fixture. Dans sa question ou sa note de friction, il envoie la catégorie `setup`, la cause `missing-export-fixture` et la pratique proposée. Au deuxième objectif distinct du même playbook touché par cette cause, une proposition arrive dans l’inbox avec les références des objectifs. Une approbation obligatoire reste une décision humaine.
 

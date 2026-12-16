@@ -1,10 +1,12 @@
 # Référence API
 
-Envoie une requête JSON à `kiros api` depuis le dépôt. Les mêmes méthodes sont disponibles avec `POST /api` sur le socket de `kiros serve`.
+Envoie une requête JSON à `kiros api` depuis le dépôt du projet. Les méthodes de lecture renvoient la file, des étapes ou des résultats enregistrés. Les méthodes d’écriture peuvent créer du travail ou modifier le projet. Le premier exemple met un objectif en file.
 
 ```sh
 echo '{"method":"objective.add","params":{"intent":"Examiner les tests","deliverables":["report"]}}' | kiros api
 ```
+
+Pour un client persistant, lance `kiros serve` et envoie le même JSON avec `POST /api` sur le socket Unix affiché. Les clients du socket ont tous les droits sur l’API. Les checks s’exécutent avec les permissions réseau et fichiers de ton compte. [Exemple de client en lecture seule](build.md)
 
 | Méthode | Paramètres (optionnels entre crochets) | Résultat |
 | --- | --- | --- |
@@ -44,23 +46,34 @@ La création, le lancement et l’enregistrement de la revue restent locaux. L�
 
 Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résultat contient le format du patch dans `patchEncoding` (`utf8` ou `base64`). `kiros patch ID` produit directement les octets du patch. `stale` vaut vrai si le commit de la copie de travail a changé, et null si Kiros ne peut pas le lire. Fournis `number` pour consulter une version précédente.
 
-La publication exige des vérifications réussies, une origine GitHub, le droit de pousser et une CLI `gh` authentifiée. Après une modification, termine à nouveau l’objectif pour vérifier le nouveau commit. [Construire un client](build.md)
-
 Pour une nouvelle PR, Kiros prend le premier titre utilisable parmi les titres des livrables PR, le titre enregistré dans le plan de l’objectif, puis le sujet du commit vérifié. Rédige un titre descriptif sur une ligne, avec 72 caractères au maximum, selon les conventions du dépôt. Kiros exclut le texte de la demande et sa première ligne. Si aucun titre ne convient, la publication échoue avant le push. Enregistre une nouvelle revue avec un titre de livrable PR valide, puis relance la publication. Une PR existante conserve son titre quand Kiros met à jour son commit et sa description.
 
 ## Risque et fusion des PR
 
-Pour un livrable PR, `result.get` renvoie `risk` avec `level`, `reasons`, `disposition` et la politique en vigueur dans `policy`. Le classement utilise la base et le commit de la revue. Un niveau nul indique que le diff n’a pas pu être classé. La disposition vaut `human-review` ou `auto-merge-eligible`. L’admissibilité par le risque est une condition distincte des contrôles GitHub.
+Pour un livrable PR, `result.get` renvoie `risk` avec `level`, `reasons`, `disposition` et la politique actuelle dans `policy`. Kiros classe le diff entre la base et le commit de la revue. Un niveau nul veut dire que le diff n’a pas pu être classé. La disposition vaut `human-review` ou `auto-merge-eligible`. Les contrôles GitHub sont évalués séparément lors de l’appel à `result.merge`.
 
-La politique s’applique au clone. Par défaut, `mode` vaut `observe`, `mergeBelow` vaut `null` et les listes de chemins et de niveaux sont vides. Un seuil entier de 2 à 5 rend admissibles les niveaux strictement inférieurs. `lowRiskPaths` contient les chemins exacts, relatifs au dépôt, des fichiers `.md` et `.txt` admissibles au niveau 1. `humanReviewPaths` ajoute des chemins exacts ou des dossiers terminés par une barre oblique à la revue obligatoire. Les catégories intégrées comme l’authentification, la CI, les dépendances et les instructions d’agents imposent aussi une revue humaine. `disabledLevels` exclut des niveaux précis. Kiros retient le plus haut niveau et reconnaît les renommages et copies à contenu identique.
+### Configurer la politique de risque
 
-Pour une PR admissible, enregistre la revue HTML et une preuve `mergeProof` telle que `{"scopePaths":["docs/releases.md"],"outsideScope":[],"unverified":[]}`. Déclare les chemins exacts couverts par la demande, avec les deux chemins d’un renommage. Indique les écarts et les points non vérifiés. Kiros compare les chemins déclarés au diff réel et exige une revue humaine pour les modifications des fichiers de test existants qu’il reconnaît, y compris les déplacements qui peuvent modifier leur découverte. La déclaration consigne le jugement de la personne ou de l’agent qui a relu la demande.
+La politique s’applique au clone. Par défaut, `mode` vaut `observe`, `mergeBelow` vaut `null` et les listes sont vides.
 
-L’agent suit la CI puis appelle `result.merge` avec le numéro de PR et une méthode parmi `merge`, `squash` et `rebase`. La PR peut avoir été ouverte séparément ou avec `result.publish`. Elle doit appartenir au dépôt du projet et correspondre au commit vérifié et à la branche cible. La dernière revue doit contenir des vérifications Kiros réussies et toutes les décisions doivent être résolues. Kiros réévalue le diff face à la cible GitHub et exige que son commit figure dans l’historique du candidat. GitHub doit indiquer que la PR est prête, que les checks signalés passent et que la revue requise est satisfaite. Le compte de fusion doit être soumis aux protections du dépôt.
+| Champ | Effet |
+| --- | --- |
+| `mergeBelow` | Un entier de 2 à 5 rend éligibles les niveaux strictement inférieurs. |
+| `lowRiskPaths` | Les chemins exacts de fichiers `.md` et `.txt`, relatifs au dépôt, peuvent passer au niveau 1. |
+| `humanReviewPaths` | Les chemins exacts et les dossiers avec une barre oblique finale exigent une revue humaine. |
+| `disabledLevels` | Exclut certains niveaux. |
 
-Le mode observation consigne `would-merge` quand Kiros enverrait la demande de fusion. GitHub décide si la demande peut aboutir. Seul le mode `automatic` lance la fusion. Les autres résultats sont `human-review`, `blocked`, `merged` `already-merged` et `merge-unconfirmed`. Une exécution interrompue laisse une tentative au statut `interrupted`. `result.mergeHistory` renvoie la politique appliquée, la PR, le SHA vérifié, la décision et ses suites enregistrées. Modifie la politique depuis un checkout de confiance. Modifie-la dans les paramètres Web. Le navigateur applique la même validation et refuse d’écraser une modification plus récente.
+L’authentification, la CI, les dépendances et les instructions d’agents font partie des catégories qui imposent une revue humaine. Kiros garde le niveau le plus élevé sur tous les fichiers modifiés et reconnaît les renommages et copies à contenu identique. Pour modifier la politique, passe par les paramètres de Web ou l’API locale depuis un checkout de confiance. Les deux vérifient les paramètres et refusent les écritures sur une révision périmée.
 
-Kiros demande une fusion immédiate et relit la cible juste avant. L’API GitHub verrouille atomiquement le SHA de la tête seul. Une règle de branche à jour protège contre une avancée de la cible pendant l’appel final. Les files de fusion et les états ambigus nécessitent un traitement manuel.
+### Demander une fusion
+
+1. Enregistre une revue HTML réussie avec une preuve `mergeProof` comme `{"scopePaths":["docs/releases.md"],"outsideScope":[],"unverified":[]}`. Indique les deux chemins pour un renommage, les écarts de périmètre et ce qui reste à vérifier. Kiros compare les chemins au diff. Les modifications de fichiers de test existants reconnus, y compris les déplacements qui changent leur découverte, demandent une revue humaine.
+2. Suis la CI, puis appelle `result.merge` avec le numéro de PR et la méthode `merge`, `squash` ou `rebase`. La PR doit correspondre au dépôt, au commit revu et à la branche cible. Résous les décisions et obtiens les revues requises. Le compte utilisé pour fusionner doit respecter les protections du dépôt.
+3. Kiros réévalue le diff face à la cible GitHub. Le commit de la cible doit être dans l’historique du candidat. GitHub doit indiquer que la PR est prête et que ses checks passent.
+
+En mode observation, Kiros consigne `would-merge`. Seul le mode `automatic` envoie la demande de fusion. Les autres statuts comprennent `human-review`, `blocked`, `merged`, `already-merged`, `merge-unconfirmed` et `interrupted`. `result.mergeHistory` renvoie la politique appliquée, la PR, le SHA vérifié, la décision et ses suites.
+
+Kiros demande une fusion immédiate et relit la cible juste avant. L’API GitHub verrouille le SHA de la tête. Une règle de branche à jour protège contre une avancée de la cible pendant l’appel final. Traite les files de fusion et les états ambigus manuellement.
 
 ## Règles privées
 

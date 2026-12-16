@@ -1,6 +1,6 @@
 # Construire sur l’API
 
-Construis une page locale qui affiche les objectifs en attente et leur livraison. Le navigateur demande la page à ton backend. Ce dernier interroge Kiros par un socket Unix.
+L’API locale te permet d’afficher les objectifs en attente et leurs livrables. Le backend de l’exemple interroge Kiros par son socket Unix et renvoie un tableau HTML au navigateur.
 
 ## Se connecter à un projet
 
@@ -53,9 +53,13 @@ console.table(data.objectives.map(({ title, phase, steps }) => ({
 
 Pour consulter une version, appelle `objective.get` avec `{id}`, puis `result.get` avec `{id, number}` pour la version choisie dans `results`.
 
-Affiche **Mark as done** pour la dernière revue si `status === "ready"`, si `gate.open` vaut vrai, si l’inbox ne contient aucune décision sans réponse et si `review.stale === false`. À la confirmation, envoie `{id, review: number}` à `objective.complete` avec le numéro que le lecteur vient de voir. Si le serveur refuse la demande, relis l’objectif et affiche le motif. [Méthodes du navigateur, paramètres et règles de nouvelle tentative](api.md)
+Affiche **Mark as done** pour la dernière revue si `status === "ready"`, si `gate.open` vaut vrai, si l’inbox ne contient aucune décision sans réponse et si `review.stale === false`. À la confirmation, envoie `{id, review: number}` à `objective.complete` avec le numéro que le lecteur vient de voir. Le serveur vérifie aussi le verdict indépendant si la politique l’exige. S’il refuse la demande, relis l’objectif et affiche le motif. [Méthodes du navigateur, paramètres et règles de nouvelle tentative](api.md)
 
-Exécute `kiros update` depuis l’installation qui sert le client pour récupérer une version plus récente sur `main`. Sur les installations qui prennent en charge le remplacement du processus, le serveur termine les requêtes en cours et reprend sur le même port. Une réponse réussie de `web.overview` contient l’en-tête `X-Kiros-Web-Instance`, qui change avec le processus. La page intégrée diffère son rechargement tant qu’un dialogue est ouvert, qu’une action est en cours ou que le curseur se trouve dans le champ de recherche. [Mettre à jour le client installé](get-started.md#mettre-kiros-a-jour)
+### Détecter la mise à jour du serveur web
+
+Lance `kiros update` depuis l’installation qui sert Web. Si elle gère le remplacement du processus, le serveur finit les requêtes en cours puis reprend sur le même port.
+
+Une réponse réussie de `web.overview` inclut `X-Kiros-Web-Instance`. Si sa valeur change, le processus web a changé. Le client intégré attend la fermeture des fenêtres, la fin de l’action en cours et la sortie du champ de recherche avant de recharger. [Mettre à jour le client installé](get-started.md#mettre-kiros-a-jour)
 
 ## Appeler Kiros depuis un script
 

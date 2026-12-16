@@ -1,8 +1,6 @@
 # Piloter un objectif
 
-> Corrige l’export vide et ouvre une PR avec un artifact de revue.
-
-Écris cette demande telle quelle. L’agent utilise `poteto-mode` pour choisir le playbook et enregistre son nom. Si le skill est indisponible ou si tu imposes un autre parcours, l’agent en indique la raison dans les notes de l’objectif. Un passage de relais reprend le playbook enregistré. Une enquête peut donner lieu à un rapport. Les changements à intégrer au dépôt sont livrés par PR, sauf si tu choisis un autre mode de livraison.
+Un objectif a un agent responsable et un plan. L’agent choisit un playbook avec `poteto-mode` et garde le nom pour les passages de relais. Si le routeur est indisponible ou que tu imposes un autre workflow, l’agent en note la raison. Demande un rapport pour une enquête, une PR pour un changement à intégrer ou un patch à appliquer toi-même.
 
 ## Lancer et reprendre
 
@@ -63,7 +61,7 @@ Dans `.kiros/factory.json`, `"autoDecide": ["format"]` autorise une recommandati
 
 ## Vérifier et améliorer
 
-Pour une feature, le skill `kiros-feature-review` prépare une revue pour quelqu’un qui découvre l’objectif. En deux à trois minutes, on doit pouvoir retrouver le problème, le changement observable, la preuve et la décision à prendre. Un exemple suit une action de bout en bout, de la commande ou du geste jusqu’au résultat visible, puis aux fichiers qui le rendent possible. Pour chaque nouvelle commande, le lecteur retrouve quand la lancer, ce qu’elle change et comment vérifier son effet. La revue situe les fichiers modifiés par rôle, explique les impacts clients et signale les migrations ou communications encore nécessaires. Si le changement traverse plusieurs composants ou modifie ce que deux worktrees partagent, le skill recommande un petit schéma du parcours, accompagné du test qui vérifie ce comportement. Les preuves détaillées, la preview et la PR sont accessibles par liens. Si le runtime le permet, un ChatGPT Site ou un Claude Artifact peut présenter cette même revue.
+Pour une feature, ouvre le fichier indiqué par `kiros skill kiros-feature-review` au cadrage. Utilise son gabarit HTML. Pendant les vérifications, prends des captures du vrai parcours et relève le commit, l’environnement, les données de test et ce que chaque cas a montré. Intègre les captures à la page sans y reprendre de données privées.
 
 `kiros finish ID revue.md --as report --check 'bun test export.test.ts'` ajoute un contrôle spécifique aux contrôles obligatoires du projet. Kiros exécute ces commandes dans une copie propre du commit et conserve leurs sorties. L’agent décrit séparément ses essais manuels, leurs résultats, leurs preuves et les cas encore incertains. Lis l’artifact avec `kiros review ID`. Un objectif peut demander plusieurs livrables. Répète `--as` pour préciser les types ou joins du Markdown avec `--report FICHIER` et `--artifact FICHIER`.
 

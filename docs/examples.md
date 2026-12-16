@@ -1,5 +1,7 @@
 # Examples
 
+These commands cover three delivery modes you can try in a configured Git repository. The final example shows how an obstacle becomes a proposed practice.
+
 ## Deliver a report from the terminal
 
 In a configured Git project, queue and start an investigation. Replace `ID` in the following commands with the ID printed by `add`.
@@ -46,6 +48,16 @@ The saved review includes the contents of `benchmark.md`. The last command opens
 After the agent finishes, `kiros patch ID > export.patch` writes a Git patch.
 
 ## Improve a playbook
+
+<figure class="doc-flow">
+<figcaption>A missing export fixture becomes a project practice</figcaption>
+<ol>
+  <li><strong>Track the cause</strong><span>Use missing-export-fixture on the affected objectives.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Review the proposal</strong><span>Compare the two occurrences. Adopt privately or for the project, or decline.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Apply on future work</strong><span>New objectives capture the guidance at start.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Measure recurrence</strong><span>Compare objectives using the same initial playbook before and after adoption.</span></li>
+</ol>
+</figure>
 
 While fixing exports, a worker discovers a missing fixture. It reports category `setup`, cause `missing-export-fixture` and a proposed practice on its decision or friction note. When a second distinct objective with the same initial playbook encounters it, the inbox gets one proposal with references to both objectives. Mandatory approvals stay with their decision maker.
 

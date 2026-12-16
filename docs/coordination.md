@@ -1,8 +1,6 @@
 # Coordinate an objective
 
-> Fix empty exports and open a PR with a review artifact.
-
-Write the request in your own words. The owner uses `poteto-mode` to select the playbook and records its name. If the skill is unavailable or you explicitly choose another workflow, the owner records the reason in the objective notes. A handoff resumes the recorded playbook. An investigation can deliver a report. Repository changes to integrate are delivered by PR unless you choose another delivery mode.
+An objective has one owner and a plan. The owner selects a playbook with `poteto-mode` and records it for handoff. If routing is unavailable or you specify another workflow, the notes explain the choice. Use a report for an investigation or a PR for a change you want to integrate. You can request a patch or another delivery mode.
 
 ## Launch and hand off
 
@@ -63,7 +61,7 @@ In `.kiros/factory.json`, `"autoDecide": ["format"]` allows a routine recommenda
 
 ## Verify and improve
 
-For a feature, the `kiros-feature-review` skill prepares a review for someone new to the objective. A two-to-three-minute skim should cover the problem, observable change, evidence and decision. One worked example connects a user action to its visible result and the files that implement it. For each new command, the reader can find when to run it, what it changes and how to check the outcome. The review groups changed files by responsibility, explains customer impact and identifies any outstanding migration or communication. When a change crosses components or alters what two worktrees share, the skill calls for a small diagram of the affected path alongside the test that verifies the behavior. Link detailed evidence, the preview and the PR when available. A ChatGPT Site or Claude Artifact can present the same review when supported.
+For a feature, open the file from `kiros skill kiros-feature-review` during framing. Copy its HTML template and capture the real feature during verification. Save screenshots or recordings inside the HTML, with the candidate commit, environment, test data and what each case showed. Keep private input out of shareable evidence.
 
 `kiros finish ID review.md --as report --check 'bun test export.test.ts'` adds a task-specific check to the project's required checks. Kiros runs the commands in a clean checkout of the commit and saves their outputs. The owner separately documents manual steps, observations, evidence and untested cases. Read the artifact with `kiros review ID`. An objective can request several deliverables. Repeat `--as` for additional kinds or attach Markdown with `--report FILE` and `--artifact FILE`.
 

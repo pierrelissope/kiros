@@ -1,6 +1,6 @@
 # Contribuer à Kiros
 
-Pars d’un usage concret. Une pratique du projet ou un client de l’API suffisent souvent pour essayer une idée. Une modification du cœur concerne tous les clients.
+Ce guide explique comment préparer une modification dans un clone local, lancer les vérifications et ouvrir une PR. Pour la doc, vérifie les pages en anglais et en français.
 
 ## Lancer le projet
 
@@ -36,6 +36,8 @@ python3 -m venv .venv
 ```
 
 Ouvre l’adresse locale affichée. La commande `.venv/bin/python -m mkdocs build --strict` vérifie les deux langues. GitHub Pages publie le résultat après chaque push sur main.
+
+Dans le navigateur, ouvre un lien profond sous `/kiros/`, change de langue et vérifie aussi une largeur mobile dans les deux thèmes.
 
 ## Proposer une modification
 

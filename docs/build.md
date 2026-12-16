@@ -1,6 +1,6 @@
 # Build on the API
 
-Build a local page that shows which objectives are waiting and what each will deliver. The browser reads the page from your backend. Only the backend opens Kiros's Unix socket.
+Use the local API to build a view of waiting objectives and their deliverables. The example backend queries Kiros through its Unix socket and returns an HTML table to your browser.
 
 ## Connect to a project
 
@@ -53,9 +53,13 @@ console.table(data.objectives.map(({ title, phase, steps }) => ({
 
 To let the reader inspect any version, call `objective.get` with `{id}`, then `result.get` with `{id, number}` from the selected entry in `results`.
 
-Show **Mark as done** for the latest review when `status === "ready"`, `gate.open` is true, the inbox has no unanswered decision and `review.stale === false`. On confirmation, send `{id, review: number}` to `objective.complete`, using the number the reader saw. If the server refuses it, refresh the objective and show the reason. [Browser methods, parameters and retry rules](api.md)
+Show **Mark as done** for the latest review when `status === "ready"`, `gate.open` is true, the inbox has no unanswered decision and `review.stale === false`. On confirmation, send `{id, review: number}` to `objective.complete`, using the number the reader saw. The server also enforces required independent review at acceptance. If it refuses the request, refresh the objective and show the reason. [Browser methods, parameters and retry rules](api.md)
 
-Run `kiros update` from the installation serving the client to pick up a newer revision from `main`. On installations that support process replacement, the running web server drains requests and reopens the same port. A successful `web.overview` response includes `X-Kiros-Web-Instance`, which changes with the process. The built-in page waits to reload while a dialog is open, an action is busy or the queue search has focus. [Update the installed client](get-started.md#update-kiros)
+### Handle a running web update
+
+Run `kiros update` from the installation serving Web. If it supports process replacement, the server finishes active requests and resumes on the same port.
+
+A successful `web.overview` response includes `X-Kiros-Web-Instance`. A changed value means the web process changed. The built-in client waits to reload until open dialogs close, the current action finishes and the queue search loses focus. [Update the installed client](get-started.md#update-kiros)
 
 ## Call Kiros from a script
 

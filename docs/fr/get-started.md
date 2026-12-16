@@ -1,97 +1,77 @@
 # Démarrer
 
-Pars d’une question sur ton projet et retrouve le rapport dans ton terminal. Ce guide couvre la v3 en alpha. Il te faut macOS ou Linux, Git, Bun et un dépôt Git avec au moins un commit.
+Installe Kiros, configure les checks du projet et enregistre ton premier rapport. Il te faut Git, Bun et un dépôt avec au moins un commit, sur macOS ou Linux.
 
 ## Installer Kiros
-
-La première commande installe la CLI depuis GitHub. La seconde installe les skills qui permettent à Codex et Claude Code de piloter Kiros et de préparer la revue d’une feature.
 
 ```sh title="Terminal"
 bun add --global github:pierrelissope/kiros
 kiros install-skills
+kiros --version
 ```
 
-Vérifie avec `kiros --version`. Si le terminal ne trouve pas la commande, ajoute à ton PATH le dossier indiqué par `bun pm bin -g`. Si tu utilises npm et préfères un exécutable autonome, clone le dépôt Kiros et lance `./install.sh` dans cette copie.
+Si le terminal ne trouve pas `kiros`, ajoute au PATH le dossier indiqué par `bun pm bin -g`. Pour compiler un binaire autonome, clone Kiros et lance `./install.sh` dans ce clone.
 
-L’installation enregistre `poteto-mode` comme skill natif dans Codex et Claude Code. Au démarrage d’un nouvel objectif, Kiros commence son message par `$poteto-mode` ou `/poteto-mode` selon le runtime. Les deux entrées pointent vers le routeur livré avec Kiros.
+`kiros install-skills` enregistre Kiros, le gabarit de revue et le routeur Pstack pour Claude Code et Codex. `kiros playbook` et `kiros skill` listent le catalogue installé. `kiros playbook feature` affiche le chemin du fichier à lire.
 
-Kiros inclut les skills et playbooks pstack. Lance `kiros skill` ou `kiros playbook` pour voir les noms disponibles. Une commande comme `kiros playbook feature` affiche le chemin absolu du fichier Markdown, même hors du dépôt. Dans un autre runtime capable de lire un fichier, demande à l’agent de lire le fichier indiqué par `kiros skill kiros`, puis celui de `kiros skill poteto-mode`. Le routeur inclut des adaptateurs Codex, Claude Code et un guide portable. Une mise à jour de Kiros fournit la version correspondante du catalogue.
-
-**Si tu veux que Kiros lance l’agent**, installe Herdr Core et vérifie que `hc --version` fonctionne. `kiros run`, la connexion à ce terminal avec `kiros open` et le passage de relais avec `kiros handoff` utilisent `hc`. Il te faut aussi la CLI Claude Code ou Codex de ton choix, déjà connectée. Si ton agent est déjà ouvert, `kiros start ID` prépare sa copie de travail. La file, les plans, l’inbox et la revue fonctionnent sans Herdr Core. [Installer Herdr Core](https://herdr.dev/core/)
+Installe [Herdr Core](https://herdr.dev/core/) et connecte-toi à Claude Code ou Codex si tu veux que Kiros lance l’agent. Vérifie que `hc --version` fonctionne dans le même environnement. Tu peux aussi partir d’un agent déjà ouvert. `kiros start ID` prépare son worktree, et la file, l’Inbox et les revues fonctionnent sans Herdr.
 
 ## Mettre Kiros à jour
 
-Lance `kiros update` (ou `kiros upgrade`) depuis n’importe quel dossier. La CLI récupère le dernier commit de la branche `main` officielle avec le client web et les skills pour Claude Code et Codex. Un serveur web lancé depuis cette installation passe à la nouvelle version à la même adresse locale dès que les requêtes en cours sont terminées. Un onglet ouvert recharge l’interface à la prochaine actualisation, après fermeture du formulaire en cours.
+`kiros update` ou `kiros upgrade` installe le dernier build officiel de `main`, avec le client web et les skills correspondants. Si le serveur web lancé gère la mise à jour à chaud, son adresse reste la même. Un terminal connecté ou une fenêtre ouverte peut retarder le rechargement du navigateur.
 
-Avec `kiros update --auto`, le serveur web installé vérifie la branche officielle `main` environ toutes les cinq minutes, même sans autre commande. Plusieurs serveurs d’une même installation partagent cette vérification. La mise à jour comprend l’interface, la CLI et les skills. Tant qu’un terminal interactif reste connecté, le serveur continue de répondre avec sa version actuelle. Après déconnexion, l’onglet attend la fermeture des dialogues avant de recharger la page à la même adresse. Il retrouve les filtres, les groupes repliés et la position de défilement. Les agents Herdr continuent de travailler.
+Les vérifications automatiques sont désactivées au départ. Active-les avec `kiros update --auto` ou coupe-les avec `kiros update --no-auto`. Le serveur web installé vérifie environ toutes les cinq minutes. Sans serveur actif, l’usage de la CLI déclenche au plus une vérification par jour.
 
-Sans serveur web, l’utilisation de la CLI déclenche une vérification au plus une fois par 24 heures. Les mises à jour automatiques sont désactivées par défaut. Utilise `kiros update --no-auto` pour les désactiver.
-
-Si ta version ne connaît pas encore `update`, refais une fois l’installation ci-dessus. Pour le binaire autonome, lance `git pull --ff-only && ./install.sh` dans le clone de Kiros sur `main`.
+Si ta version ne connaît pas `update`, relance l’installation d’origine. Pour un binaire autonome, lance `git pull --ff-only && ./install.sh` sur `main` dans ton clone de Kiros.
 
 ## Configurer ton projet
 
-Ouvre ton agent dans **le dépôt du projet sur lequel tu veux travailler**.
+Dans le dépôt qui t’intéresse, lance `kiros setup`. Renseigne les checks que tu fais avant de fusionner, y compris l’installation des dépendances si le worktree part de zéro. Dans `.kiros/README.md`, mets les liens vers tes guides de tests et de préparation des données.
 
-> Configure Kiros ici et guide-moi dans les choix.
+- **Git** est le mode par défaut. Committe `.kiros/` pour partager les règles et les guides.
+- **Local** garde le dossier dans ce clone. Passe par `kiros setup --local` pour l’ignorer dans Git et en copier le contenu dans les prochains worktrees Kiros.
 
-Choisis les vérifications habituelles et les décisions de routine à déléguer. Le setup crée aussi `.kiros/README.md`. Demande à l’agent « Depuis une copie neuve, comment est-ce que je teste une feature ici ? Essaie le parcours local et ajoute les liens utiles à l’index. » Tu peux aussi configurer le projet dans le terminal avec `kiros setup`.
-
-Choisis où conserver `.kiros/`.
-
-- **Dans Git (par défaut).** Committe le dossier pour partager les pratiques et les guides avec toute personne qui clone le dépôt.
-- **En local.** Lance `kiros setup --local` dans le projet. Git ignore le dossier. Chaque nouvel objectif Kiros en reçoit une copie à son démarrage, y compris les guides jamais committés.
-
-Si Git suit déjà le dossier, lance `git rm -r --cached -- .kiros` et committe le retrait avant d’activer le mode local. Les fichiers restent sur disque. Leurs anciennes versions restent dans l’historique Git. Pour partager à nouveau le dossier, lance `kiros setup --versioned`, relis les fichiers et committe ceux que tu souhaites partager.
-
-La commande `kiros --help` liste les commandes disponibles. [Commandes de revue, de clôture et de suivi](cli.md)
+Si Git suit déjà `.kiros/`, `git rm -r --cached -- .kiros` retire le dossier de l’index et garde les fichiers sur disque. Committe la suppression avant de passer en mode local. Les anciennes versions restent dans l’historique. Pour repartager le dossier, lance `kiros setup --versioned`, puis vérifie ce que tu ajoutes au commit. [Mémoire du projet et pratiques privées](how-it-works.md)
 
 ## Ouvrir la factory
 
-Depuis le dépôt, lance `kiros web` et ouvre l’adresse affichée sur la même machine. Pour conserver un favori, choisis un port avec `kiros web --port 8080`. Garde le terminal ouvert. Ctrl+C arrête le serveur web. Les objectifs et leurs revues restent enregistrés dans le projet.
+Lance `kiros web` et ouvre l’adresse locale affichée. Laisse le terminal ouvert pendant que tu utilises le client. Avec `kiros web --port 8080`, tu peux garder la même adresse dans tes favoris. Ctrl+C arrête le serveur web. Le projet garde ses objectifs et ses revues.
 
-Choisis **New request** dans la barre latérale, appuie sur `n` ou sélectionne cette action dans la palette de recherche. Décris la demande, choisis Codex ou Claude et sélectionne **Submit and start triage**. Tu peux aussi autoriser un responsable si la demande tient dans un seul objectif. Suis le résultat dans **Initiatives**.
+### Envoyer une demande
 
-Pour mettre directement un objectif en file, ouvre **Advanced options** dans **New request** et choisis **Direct objective**. L’objectif en file reprend le texte saisi ainsi que les références, exigences et décisions déjà renseignées. Ajoute un prérequis si nécessaire et sélectionne **Add to queue**. Ouvre l’objectif en file et choisis **Launch agent** quand tu veux démarrer le travail via Herdr.
+Appuie sur `n` ou choisis **New request**. Décris la demande, les critères et les décisions déjà prises, puis choisis Codex ou Claude. Colle une capture avec Ctrl+V ou Cmd+V, ou utilise **Attach files**. [Limites et règles de partage](orchestration.md#joindre-des-fichiers-prives)
 
-Pour arrêter le travail, ouvre la fiche et choisis **Stop objective**. Confirme pour fermer la session de l’agent principal lancée par Kiros. L’objectif passe dans **Stopped**, où son plan et ses revues restent consultables. L’arrêt est définitif. Pour retirer l’objectif et ses revues de la factory, choisis **Delete objective** et confirme. Tu peux aussi supprimer directement un objectif en file ou terminé. Dans les deux cas, tu conserves la copie de travail Git et les modifications non committées.
+Clique sur **Submit and start triage**, puis retrouve la demande dans **Initiatives**. Décoche **Start work automatically after triage** si tu veux lancer toi-même l’agent après le tri. Pour passer directement à la file, ouvre **Advanced options**, choisis **Direct objective**, puis **Add to queue**. Dans l’objectif en file, tu peux ajouter des prérequis ou choisir **Launch agent**.
 
-L’**Inbox** rassemble les décisions, notifications et propositions de pratique du projet. Pour répondre à une décision, utilise **Choose an option** pour choisir une proposition ou **Write an answer** pour écrire ta propre réponse. **Add context** ajoute une note à l’objectif et laisse la décision ouverte. Kiros enregistre la réponse avec sa révision et affiche le résultat de la transmission à l’agent. La fiche de l’objectif reflète le nouvel état de chaque étape. Une fois le travail livré, ouvre une version de la revue pour lire le résultat, consulter les contrôles, télécharger le patch ou demander une suite. Pour accepter la dernière revue dont les contrôles ont réussi, choisis **Mark as done** en haut de la fiche. Cette acceptation est indépendante de la fusion d’une pull request.
+### Lire les décisions et les revues
 
-Dans **All objectives**, clique sur le titre d’un groupe pour le replier ou le déplier. Au clavier, place le focus sur le titre et appuie sur Entrée ou Espace. Chaque groupe conserve son état pendant l’actualisation et le filtrage. Après acceptation, **Done** affiche les objectifs sans PR, **Open PRs** les PR ouvertes avec leur motif d’attente connu et **Merged** les fusions confirmées. **PR attention** affiche les PR à publier, fermées sans fusion, ou dont l’état est inconnu ou périmé. Chaque revue affiche son état à côté du lien PR. Lance le serveur avec un profil `gh` authentifié pour actualiser les états GitHub.
+L’**Inbox** rassemble décisions, propositions de pratique et notifications. Choisis une option ou écris ta réponse pour résoudre une décision. **Add context**, dans l’objectif, ajoute une précision sans résoudre la question. **Ask Question** ouvre une conversation privée avec l’agent et peut reprendre jusqu’à cinq échanges récents. [Répondre depuis l’Inbox](coordination.md#decider-dans-linbox)
 
-Pour entendre une alerte quand un agent demande une décision, ouvre **Settings** et coche **Play a sound for new escalations**. Clique sur **Test sound** pour écouter le son. Garde l’onglet ouvert. Si tu le rouvres, clique une fois dans la page pour autoriser la lecture audio. Ton navigateur garde ce réglage pour la même adresse et le même port.
+Dans une revue, tu peux lire le HTML ou le Markdown, examiner les résultats des checks et télécharger le patch. **Open full page** ouvre le HTML dans un onglet. **Download HTML** enregistre une copie lisible hors ligne. Sur la dernière revue éligible, **Mark as done** enregistre ton accord. La publication et la fusion de la PR se gèrent à part.
 
-Dans **Settings → Private practices**, sélectionne **Add private practice** pour écrire une règle qui s’appliquera aux prochains objectifs dans ce clone. Utilise **Edit** ou **Delete** à côté d’une règle existante. Les règles que tu adoptes dans l’**Inbox** avec **Adopt for me in this clone** apparaissent aussi ici. [Gérer les règles privées depuis la CLI](cli.md#gerer-les-regles-privees)
+### Retrouver ou arrêter un objectif
 
-Les objectifs les plus récents apparaissent en premier dans chaque groupe. **Merged** utilise la date de fusion GitHub quand elle est connue. Les autres groupes utilisent l’ordre d’acceptation, de revue ou de création. Le serveur vérifie les PR en arrière-plan avec `gh`.
+**⌘K** sur macOS ou **Ctrl+K** ouvre la recherche. **?** affiche les raccourcis. Le panneau **Workers** donne accès aux sessions déclarées et aux terminaux Herdr. Fermer la vue du terminal laisse l’agent tourner. Dans **Settings**, tu peux gérer les **Private practices** et activer un son pour les nouvelles demandes de décision.
 
-Avant le lancement, **Add prerequisite** permet de combiner plusieurs conditions. Une revue disponible, une revue acceptée, une PR fusionnée et un commit présent dans l’historique de départ correspondent à quatre conditions distinctes. Quand elles sont toutes remplies, **Launch agent** devient disponible. **Wait for my input** bloque la progression jusqu’à ta réponse. Sur un objectif en cours, l’agent voit ce blocage au prochain contrôle Kiros.
-
-**Ask Question** ouvre une discussion depuis l’objectif ou une décision en attente. Chaque envoi crée une copie temporaire de la session Claude ou Codex de l’agent principal avec les dix derniers messages du chat. La réponse ne tranche aucune décision. Fermer la fenêtre efface la conversation. Les sessions Claude antérieures à cette version n’ont pas d’identifiant enregistré. Codex s’enregistre au premier appel à Kiros depuis son terminal. Dans l’inbox, les notifications ordinaires sont regroupées sous **Notifications** et exclues du compteur.
-
-Dans **Workers**, tu retrouves l’agent principal, les workers rattachés et leurs terminaux enfants actifs dans Herdr. **View terminal** ouvre directement le terminal interactif Herdr. Les sessions terminées affichent leur dernière sortie. Fermer la fenêtre détache le navigateur et laisse le processus actif. **Open in Herdr** ouvre le même terminal pour interagir avec l’agent. Un worker rattaché avec le fournisseur `web` possède un lien **Open session**.
-
-Les icônes de la file et de la fiche utilisent les mêmes repères. L’ambre indique une décision ou un blocage, le bleu une activité en cours, le violet une revue à lire, le vert une étape terminée ou un contrôle réussi et le rouge un échec.
-
-Parcours la file avec `j` et `k`. Appuie sur `gg` pour atteindre le premier objectif ou sur `G` pour atteindre le dernier. Appuie sur Entrée pour ouvrir l’objectif sélectionné. Sur sa fiche, utilise `j` et `k` pour passer d’une commande à l’autre. Appuie sur `g` puis `i` pour ouvrir l’inbox, ou sur `g` puis `q` pour revenir à la file. Appuie sur `Ctrl+H` où que tu sois dans le client pour rejoindre la barre latérale. Si un formulaire est ouvert, il se ferme sans envoyer ton brouillon. Appuie sur `?` pour afficher les raccourcis.
-
-Appuie sur **⌘K** sur macOS ou **Ctrl+K** pour rechercher un objectif. Utilise les flèches et Entrée pour ouvrir un résultat ou choisir une option dans un menu. Dans **Recently opened**, un objectif déjà consulté garde sa place quand tu y retournes. Dans **Current activity**, l’indicateur bleu tourne dès la sélection du playbook et pendant l’exécution de l’objectif. Tu retrouves ce repère sur la fiche. Il respecte le réglage de réduction des animations de ton appareil.
+**Stop objective** arrête le travail de l’agent et garde l’objectif consultable. Cet arrêt est définitif. **Delete objective** retire l’objectif et ses revues de Kiros. Les deux actions conservent le worktree Git.
 
 ## Obtenir un premier résultat
 
-> Utilise Kiros pour trouver comment ce projet lance ses tests. Fais-moi un rapport avec la commande et le fichier où elle est définie.
+Ajoute un objectif direct avec cette demande.
 
-L’agent enquête dans une copie de travail et enregistre son rapport. Lance `kiros list` à la racine du projet. Copie l’identifiant de la première colonne, puis lance `kiros review ID` en remplaçant `ID` par cet identifiant. Tu retrouves le rapport, le commit concerné et les vérifications effectuées.
+> Trouve comment ce projet lance ses tests. Livre un rapport avec la commande et le fichier qui la définit.
+
+Choisis **Launch agent**, ou lance `kiros start ID` et reprends dans le worktree indiqué avec un agent déjà ouvert. Après livraison, ouvre la revue depuis la file. En terminal, retrouve l’identifiant avec `kiros list`, puis lance `kiros review ID` pour lire le rapport, le commit et les résultats des checks. [Faire le même exercice en terminal](examples.md#produire-un-rapport-en-terminal)
 
 ## Orienter les PR selon leur risque
 
-Lis la politique du clone avec `kiros risk-policy show`. Enregistre sa sortie JSON pour fournir l’état précédent à `kiros risk-policy set PREVIOUS.json POLICY.json`. Le seuil `"mergeBelow": 2` rend admissible le niveau 1 seul. Consulte le niveau et les motifs dans `kiros review ID` ou dans la revue Web.
+Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observation** consigne ce que Kiros ferait. **Automatic merge** autorise une tentative si la politique, les vérifications et l’état de la PR le permettent. [Commandes de politique et de fusion](cli.md#orienter-les-pr-selon-leur-risque)
 
-Pour une PR admissible, enregistre la revue HTML et la preuve de périmètre avec `kiros finish ID REVIEW.md --html REVIEW.html --merge-proof PROOF.json`. Une fois la CI suivie, l’agent peut appeler `kiros merge ID PR METHOD` avec le numéro de PR GitHub et la méthode `merge`, `squash` ou `rebase`. En observation, Kiros consigne la décision sans fusionner. La commande sort en échec avec un motif JSON si la fusion est bloquée ou si une revue humaine est requise.
+## Résoudre les problèmes au démarrage
 
-Consulte les tentatives avec `kiros merge-history ID`. Si une fusion automatique est annulée ou reprise, lie la preuve avec `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`. [Risque et fusion des PR](api.md#risque-et-fusion-des-pr)
-
-[Essayer un exemple en terminal](examples.md) · [Comprendre le fonctionnement](how-it-works.md)
-
-[Lancer Claude ou Codex, suivre les workers et répondre dans l’inbox](coordination.md).
+| Symptôme | À vérifier |
+| --- | --- |
+| Le terminal ne trouve pas Kiros | Compare le résultat de `bun pm bin -g` avec le PATH. Lance `kiros --version` depuis le terminal qui démarrera Web ou Herdr. |
+| L’objectif reste en file | Lis les prérequis avec `kiros show ID`. Vérifie Herdr et la connexion de l’agent choisi. Utilise `kiros start ID` si tu veux seulement préparer le worktree. |
+| Un check passe chez toi mais échoue à la livraison | Ouvre la sortie du check dans la revue. Ajoute le setup nécessaire dans une copie propre, puis relance la vérification du commit. |
+| L’état d’une PR semble périmé | Vérifie la version de revue ouverte et l’accès du serveur web à ton profil `gh` authentifié. |

@@ -1,6 +1,6 @@
 # Orchestration acceptance evidence
 
-This matrix distinguishes Core and browser observations from runtime and deployment evidence. The committed browser test starts with an empty work queue. It opens Web and uses the real local API, SQLite and Git. Scripted Herdr and Codex or Claude executables control model answers, terminal loss and turn delivery. A separate operator run used real Chromium and Herdr with scripted provider binaries. Neither exercise verifies live model judgment or provider quota enforcement.
+The Chromium test starts with an empty queue and uses the real web client, local API, SQLite and Git. Test executables stand in for Herdr and the agents to control replies, terminal loss and turn delivery. A separate operator run used Chromium and real Herdr with the same provider substitutes. Live model judgment and provider quota enforcement remain unverified.
 
 | Scenario | Trigger and user action | Implementation | Evidence and limits |
 | --- | --- | --- | --- |

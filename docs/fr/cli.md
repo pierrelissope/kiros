@@ -42,6 +42,22 @@ Pour des changements à intégrer au dépôt, l’agent livre par défaut une PR
 
 L’acceptation enregistre ta décision de revue. La publication d’une PR et sa fusion dans Git sont deux actions distinctes. Un résultat accepté satisfait un prérequis de résultat vérifié. Un prérequis d’intégration exige aussi que le commit vérifié figure dans l’historique Git de départ de l’objectif dépendant. [Piloter les objectifs](coordination.md)
 
+## Orienter les PR selon leur risque
+
+Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observation** consigne la décision de Kiros sans lancer la fusion. **Automatic merge** permet à Kiros de tenter la fusion quand la PR remplit les conditions.
+
+| Action | Commande |
+| --- | --- |
+| Lire la politique courante | `kiros risk-policy show` |
+| Remplacer la politique si elle correspond au fichier précédent | `kiros risk-policy set PREVIOUS.json POLICY.json` |
+| Enregistrer la revue HTML et la preuve du périmètre | `kiros finish ID REVIEW.md --html REVIEW.html --merge-proof PROOF.json` |
+| Évaluer ou tenter la fusion après la CI | `kiros merge ID PR METHOD` |
+| Consulter les tentatives enregistrées | `kiros merge-history ID` |
+
+Pour associer la preuve d’une annulation ou d’une reprise après une fusion automatique, lance `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`.
+
+Avec `"mergeBelow": 2`, seul le niveau 1 est éligible. Lis le niveau et ses raisons dans `kiros review ID` ou dans la section de vérification de la revue HTML. `PR` est le numéro GitHub et `METHOD` vaut `merge`, `squash` ou `rebase`. Si l’état vaut `blocked` ou `human-review`, la commande signale un échec et affiche le motif en JSON. [API de risque et de fusion](api.md#risque-et-fusion-des-pr)
+
 ## Gérer les règles privées
 
 Les règles privées s’appliquent aux prochains objectifs dans ce clone. Tu peux aussi les gérer dans **Settings → Private practices** dans le client web.

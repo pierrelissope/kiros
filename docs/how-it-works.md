@@ -1,8 +1,18 @@
 # How it works
 
-Think of an objective as an order for a piece of work. It describes the outcome and the delivery you want. Your agent does the work. Kiros keeps the queue, the checkout and the evidence that lets someone else review the result.
+An objective records the outcome, any prerequisites and the deliverables you want. Its owner plans the work in a separate Git worktree. Kiros keeps the queue, the plan and the evidence tied to each saved result.
 
 ## Follow one objective
+
+<figure class="doc-flow">
+<figcaption>An objective keeps its history across review rounds</figcaption>
+<ol>
+  <li><strong>Queue</strong><span>Record the outcome and requested deliverables.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Work</strong><span>Start from a recorded commit and practices in a separate worktree.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Verify</strong><span>Run checks on the committed candidate and save the review.</span><span class="flow-arrow" aria-hidden="true">→</span></li>
+  <li><strong>Accept or revise</strong><span>Accept the exact review, or send feedback to start another round.</span></li>
+</ol>
+</figure>
 
 | When | What happens |
 | --- | --- |
@@ -23,7 +33,7 @@ Edit the practices in `.kiros/factory.json`. For a Bun project with a lockfile a
 }
 ```
 
-Checks run in order with the local user's permissions. Include dependency setup when a clean checkout needs it. The agent infers regression risks from the requested change and project practices. New objectives capture those practices when they start.
+Checks run in order with the local user's permissions. Include dependency setup when a clean checkout needs it. The agent infers regression risks from the requested change and project practices. New objectives capture those practices when they start. Use private practices for rules you want applied in this clone. Manage those rules in Settings or with `kiros private-practice list`. [Choose where to keep a rule](playbooks.md#where-a-change-belongs)
 
 ## Repository memory
 
@@ -39,4 +49,4 @@ If the repository already has a skill for preparing test data, link directly to 
 
 ## Where the state lives
 
-The CLI, skill and optional socket server call the same core. The core stores the queue, result versions and notes in SQLite under the Git common directory's `kiros-core/` folder. This state is shared by worktrees on that machine. In Git mode, committing the practices makes them available to other clones. [Build on the API](build.md)
+The CLI, skill and optional socket server call the same core. The core stores the queue, result versions and notes in SQLite under the Git common directory's `kiros-core/` folder. Worktrees of the same clone share this state. A separate clone starts with its own queue. A worktree separates Git files, while the agent still has the operating-system permissions of the process that launched it. In Git mode, committing the practices makes them available to other clones. [Build on the API](build.md)
