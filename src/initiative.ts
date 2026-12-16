@@ -312,6 +312,12 @@ export class Initiatives {
 			.immediate();
 	}
 
+	hasAssignment(objective: string) {
+		return !!this.db
+			.query("SELECT 1 FROM initiative_assignments WHERE objective=?")
+			.get(objective);
+	}
+
 	isSuperseded(objective: string) {
 		return !!this.db
 			.query(`SELECT 1 FROM initiative_assignments a

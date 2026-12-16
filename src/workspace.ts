@@ -80,15 +80,37 @@ export function snapshot(
 		throw Error(
 			"The objective history contains a commit with local .kiros files.",
 		);
+	const results = verifyCommit(dir, head, checks, local ? config : undefined);
+	const bytes = execFileSync(
+		"git",
+		["diff", "--binary", "--full-index", base, head],
+		{ cwd: dir, maxBuffer: 64 * 1024 * 1024 },
+	);
+	const patchEncoding = isUtf8(bytes) ? ("utf8" as const) : ("base64" as const);
+	return {
+		base,
+		head,
+		checks: results,
+		patch: bytes.toString(patchEncoding),
+		patchEncoding,
+	};
+}
+
+export function verifyCommit(
+	dir: string,
+	head: string,
+	checks: string[],
+	config?: string,
+) {
 	const temp = mkdtempSync(join(tmpdir(), "kiros-check-"));
 	const path = join(temp, "checkout");
 	try {
 		git(dir, "worktree", "add", "--detach", path, head);
-		if (local) copyConfig(config, join(path, ".kiros"));
+		if (config) copyConfig(config, join(path, ".kiros"));
 		const home = join(temp, "home");
 		mkdirSync(home);
 		const env = { PATH: process.env.PATH, LANG: "C", HOME: home, TMPDIR: temp };
-		const results = checks.map((command) => {
+		return checks.map((command) => {
 			const proc = Bun.spawnSync(["sh", "-c", command], {
 				cwd: path,
 				env,
@@ -102,21 +124,6 @@ export function snapshot(
 				output: (proc.stdout.toString() + proc.stderr.toString()).slice(-16000),
 			};
 		});
-		const bytes = execFileSync(
-			"git",
-			["diff", "--binary", "--full-index", base, head],
-			{ cwd: dir, maxBuffer: 64 * 1024 * 1024 },
-		);
-		const patchEncoding = isUtf8(bytes)
-			? ("utf8" as const)
-			: ("base64" as const);
-		return {
-			base,
-			head,
-			checks: results,
-			patch: bytes.toString(patchEncoding),
-			patchEncoding,
-		};
 	} finally {
 		try {
 			if (

@@ -246,6 +246,7 @@ export function launch(
 	workspace: string,
 	runtime: unknown,
 	transfer?: { from: string; checkpoint: string },
+	verify?: () => void,
 ) {
 	if (!Bun.which("hc"))
 		throw Error(
@@ -261,6 +262,7 @@ export function launch(
 	const reserved = db
 		.transaction(() => {
 			if (isClosed()) throw Error(closed);
+			verify?.();
 			const current = owner(db, id);
 			const selected =
 				runtime ??
@@ -322,6 +324,7 @@ export function launch(
 					);
 				return null;
 			}
+			verify?.();
 			if (owner(db, id)?.token !== reserved.token)
 				throw Error("Owner changed before launch.");
 			const existing = lookup(reserved);

@@ -126,7 +126,7 @@ test("triage retains complete requests, distinguishes all routes, and only admit
 	}
 });
 
-test("an initiative approves one graph revision and replaces just the affected dependency chain", () => {
+test("an initiative approves one graph revision and replaces just the affected dependency chain", async () => {
 	const f = fixture();
 	try {
 		const api = f.connect();
@@ -206,6 +206,18 @@ test("an initiative approves one graph revision and replaces just the affected d
 		const first = api("initiative.approve", approval);
 		expect(f.connect()("initiative.approve", approval)).toEqual(first);
 		expect(api("objective.list")).toHaveLength(4);
+		expect(() =>
+			api("request.route", {
+				id,
+				revision: 1,
+				route: {
+					kind: "objective",
+					acceptance: "Duplicate launch.",
+					rationale: "Stale reroute.",
+					evidence: ["Same request."],
+				},
+			}),
+		).toThrow("initiative proposal");
 		type Initiative = {
 			members: {
 				id: string;
@@ -299,6 +311,39 @@ test("an initiative approves one graph revision and replaces just the affected d
 		expect(api("result.get", { id: design })).toMatchObject({
 			review: "Component review.",
 		});
+		const waiting = Bun.spawn(
+			[
+				process.execPath,
+				resolve(import.meta.dir, "../src/cli.ts"),
+				"initiative-wait",
+				id,
+				String(events.at(-1)?.number),
+			],
+			{ cwd: f.root, stdout: "pipe", stderr: "pipe" },
+		);
+		try {
+			expect(
+				await Promise.race([waiting.exited, Bun.sleep(200).then(() => null)]),
+			).toBeNull();
+			api("decision.ask", {
+				id: apiId,
+				text: "Confirm API scope?",
+				evidence: "API remains independent.",
+			});
+			expect(
+				api("initiative.events", { id, after: events.at(-1)?.number }),
+			).toMatchObject([{ kind: "decision", objective: apiId }]);
+			const code = await Promise.race([
+				waiting.exited,
+				Bun.sleep(2000).then(() => -1),
+			]);
+			expect(code).toBe(0);
+			expect(
+				JSON.parse(await new Response(waiting.stdout).text()),
+			).toMatchObject([{ kind: "decision", objective: apiId }]);
+		} finally {
+			if (waiting.exitCode === null) waiting.kill();
+		}
 	} finally {
 		f.close();
 	}
@@ -335,14 +380,19 @@ if (command === "run") {
 	return state;
 }
 
-async function cli(root: string, method: string, params = {}) {
+async function cli(
+	root: string,
+	method: string,
+	params = {},
+	path = `${root}:${process.env.PATH}`,
+) {
 	const proc = Bun.spawn(
 		[process.execPath, resolve(import.meta.dir, "../src/cli.ts"), "api"],
 		{
 			cwd: root,
 			env: {
 				...process.env,
-				PATH: `${root}:${process.env.PATH}`,
+				PATH: path,
 				KIROS_HOME: join(root, ".git", "catalog"),
 			},
 			stdin: new Blob([JSON.stringify({ method, params })]),
@@ -379,6 +429,27 @@ test("dispatch reserves review capacity, holds unattended launches, and recovers
 		api("dispatch.enqueue", { id: "a" });
 		api("dispatch.enqueue", { id: "b" });
 		api("dispatch.enqueue", { id: "c" });
+		const systemPath = "/usr/bin:/bin";
+		const noRuntime = Bun.spawnSync(
+			[
+				process.execPath,
+				"-e",
+				"if (Bun.which('hc') || Bun.which('codex')) process.exit(1)",
+			],
+			{
+				env: { ...process.env, PATH: systemPath },
+			},
+		);
+		expect(noRuntime.exitCode).toBe(0);
+		await expect(
+			cli(f.root, "dispatch.run", { id: "a" }, systemPath),
+		).rejects.toThrow("Install Herdr Core");
+		expect(api("dispatch.status")).toMatchObject({
+			authors: 0,
+			tickets: expect.arrayContaining([
+				expect.objectContaining({ objective: "a", state: "queued" }),
+			]),
+		});
 		expect(api("dispatch.status")).toMatchObject({
 			total: 3,
 			review: 1,
@@ -439,6 +510,25 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			practices: { instructions: "", checks: [] },
 			storage: "local",
 		});
+		api("review.configure", {
+			initiatives: true,
+			riskAtOrAbove: 1,
+			previous: api("review.policy"),
+		});
+		const standalone = { id: "report-only" };
+		api("objective.add", {
+			...standalone,
+			intent: "Describe the existing behavior.",
+		});
+		api("objective.start", standalone);
+		const manual = api("objective.finish", {
+			...standalone,
+			body: "Existing behavior.",
+			deliverables: ["report"],
+		}) as { number: number };
+		expect(
+			api("objective.complete", { ...standalone, review: manual.number }),
+		).toMatchObject({ status: "done" });
 		api("request.submit", { id, text: "Provide total." });
 		api("request.route", {
 			id,
@@ -499,8 +589,33 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			api("review.assign", { ...session, result, reviewer: "treviewer" }) as {
 				digest: string;
 			};
-		const round = assign(first.number);
-		const observed = readFileSync(file, "utf8").trim();
+		api("review.assign", {
+			...session,
+			result: first.number,
+			reviewer: "tmissing",
+		});
+		const round = api("review.assign", {
+			...session,
+			result: first.number,
+			reviewer: "treviewer",
+			previous: "tmissing",
+			evidence: "First reviewer unavailable.",
+		}) as { digest: string };
+		process.env.HC_TERMINAL_ID = "tmissing";
+		expect(() =>
+			api("review.checkout", { ...session, result: first.number }),
+		).toThrow("assigned terminal");
+		process.env.HC_TERMINAL_ID = "treviewer";
+		const checkout = api("review.checkout", {
+			...session,
+			result: first.number,
+		}) as { workspace: string };
+		expect(checkout.workspace).not.toBe(workspace);
+		const observed = readFileSync(
+			join(checkout.workspace, "total.txt"),
+			"utf8",
+		).trim();
+		process.env.HC_TERMINAL_ID = "toperator";
 		expect(observed).toBe("3");
 		const finding = {
 			...session,
@@ -580,6 +695,186 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 	} finally {
 		if (oldTerminal === undefined) delete process.env.HC_TERMINAL_ID;
 		else process.env.HC_TERMINAL_ID = oldTerminal;
+		f.close();
+	}
+});
+
+test("failed combined QA keeps the initiative open until a targeted correction passes on main", async () => {
+	const f = fixture();
+	try {
+		const api = f.connect();
+		const id = "target-qa";
+		const setup = { instructions: "", checks: [] };
+		api("project.configure", { practices: setup, storage: "local" });
+		api("review.configure", {
+			initiatives: false,
+			riskAtOrAbove: null,
+			previous: api("review.policy"),
+		});
+		api("request.submit", {
+			id,
+			text: "The two contributions should total 4.",
+		});
+		api("request.route", {
+			id,
+			revision: 0,
+			route: {
+				kind: "initiative",
+				proposal: "Two contributions.",
+				rationale: "Integrate independently and verify the sum.",
+				evidence: ["Both contributions can be developed on the same baseline."],
+			},
+		});
+		api("initiative.propose", {
+			id,
+			request: id,
+			requestRevision: 1,
+			revision: 0,
+			graph: {
+				title: "Share total",
+				coordinator: "Operator",
+				target: "main",
+				members: [
+					{
+						key: "left",
+						intent: "Provide left contribution.",
+						acceptance: "A positive contribution.",
+					},
+					{
+						key: "right",
+						intent: "Provide right contribution.",
+						acceptance: "A positive contribution.",
+					},
+				],
+			},
+		});
+		const approved = api("initiative.approve", {
+			id,
+			revision: 1,
+			evidence: "Approved independent work.",
+		}) as {
+			revisions: { assignments: { key: string; objective: string }[] }[];
+		};
+		const assignments = approved.revisions[0].assignments.map(
+			({ key, objective }) => {
+				const { workspace } = api("objective.start", { id: objective }) as {
+					workspace: string;
+				};
+				writeFileSync(join(workspace, key), "1\n");
+				git(workspace, "add", key);
+				git(workspace, "commit", "-qm", `Write ${key}`);
+				const result = api("objective.finish", {
+					id: objective,
+					body: `Wrote ${key}.`,
+					deliverables: ["report"],
+					checks: [`test "$(cat ${key})" -gt 0`],
+				}) as { head: string };
+				return { key, objective, workspace, head: result.head };
+			},
+		);
+		expect(() => api("initiative.qa", { id, revision: 1 })).toThrow(
+			"not integrated",
+		);
+		for (const assignment of assignments)
+			git(f.root, "merge", "--no-edit", assignment.head);
+		api("project.configure", {
+			practices: {
+				...setup,
+				checks: ['test "$(( $(cat left) + $(cat right) ))" -eq 4'],
+			},
+			previous: setup,
+			storage: "local",
+		});
+		const combined = git(f.root, "rev-parse", "HEAD").trim();
+		const failed = api("initiative.qa", { id, revision: 1 }) as {
+			closed: boolean;
+			history: { number: number }[];
+		};
+		expect(failed).toMatchObject({
+			closed: false,
+			history: [{ target: "main", commitHash: combined, passed: false }],
+		});
+		const left = assignments.find(({ key }) => key === "left");
+		const right = assignments.find(({ key }) => key === "right");
+		if (!left || !right) throw Error("Missing QA roles.");
+		api("initiative.correct", {
+			id,
+			member: "right",
+			attempt: failed.history[0].number,
+			correction: "Increase right to three so total is four.",
+		});
+		expect(api("objective.get", { id: left.objective })).toMatchObject({
+			status: "ready",
+			followUp: null,
+		});
+		const correction = api("objective.get", { id: right.objective }) as {
+			followUp: { review: number };
+		};
+		mockTerminals(f.root);
+		expect(
+			await cli(f.root, "review.resume", { id: right.objective }),
+		).toMatchObject({ dispatch: "sent" });
+		api("objective.plan", {
+			id: right.objective,
+			playbook: "bug-fix",
+			followUpOf: correction.followUp.review,
+			steps: [{ id: "fix", title: "Correct contribution" }],
+		});
+		api("step.start", { id: right.objective, step: "fix" });
+		writeFileSync(join(right.workspace, "right"), "3\n");
+		git(right.workspace, "commit", "-qam", "Correct right contribution");
+		api("step.done", {
+			id: right.objective,
+			step: "fix",
+			evidence: "Right contribution is three.",
+		});
+		const corrected = api("objective.finish", {
+			id: right.objective,
+			body: "Corrected right contribution.",
+			deliverables: ["report"],
+		}) as { head: string };
+		git(f.root, "merge", "--no-edit", corrected.head);
+		expect(api("initiative.qaStatus", { id })).toMatchObject({ closed: false });
+		const commit = git(f.root, "rev-parse", "HEAD").trim();
+		expect(api("initiative.qa", { id, revision: 1 })).toMatchObject({
+			closed: true,
+			history: [
+				{ target: "main", commitHash: commit, passed: true },
+				{ commitHash: combined, passed: false },
+			],
+		});
+		const hold = api("decision.ask", {
+			id: left.objective,
+			text: "Confirm the total?",
+			evidence: "A new approval is required.",
+		}) as { ref: string; revision: number };
+		expect(api("initiative.qaStatus", { id })).toMatchObject({
+			closed: false,
+			reason: expect.stringContaining("waiting for a human decision"),
+		});
+		expect(() => api("initiative.qa", { id, revision: 1 })).toThrow(
+			"waiting for a human decision",
+		);
+		api("inbox.resolve", { ...hold, answer: "Confirmed.", custom: true });
+		expect(api("initiative.qaStatus", { id })).toMatchObject({ closed: true });
+		const current = api("project.inspect") as {
+			practices: { checks: string[] };
+		};
+		api("project.configure", {
+			previous: current.practices,
+			practices: { ...setup, checks: ["false"] },
+			storage: "local",
+		});
+		expect(api("initiative.qaStatus", { id })).toMatchObject({ closed: false });
+		api("project.configure", {
+			previous: { ...setup, checks: ["false"] },
+			practices: current.practices,
+			storage: "local",
+		});
+		expect(api("initiative.qaStatus", { id })).toMatchObject({ closed: true });
+		git(f.root, "commit", "--allow-empty", "-qm", "Advance target");
+		expect(api("initiative.qaStatus", { id })).toMatchObject({ closed: false });
+	} finally {
 		f.close();
 	}
 });

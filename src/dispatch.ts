@@ -99,7 +99,11 @@ export class Dispatch {
 			.all()
 			.map((ticket) => ({
 				...ticket,
-				blocked: this.reason(ticket, check),
+				blocked:
+					this.reason(ticket, check) ??
+					(ticket.state === "queued" && authors >= policy.total - policy.review
+						? "Author capacity is full. Review capacity is reserved."
+						: null),
 			}));
 		return { ...policy, authors, availability: "unknown", tickets };
 	}
@@ -191,7 +195,9 @@ export class Dispatch {
 		} catch (error) {
 			this.db
 				.query(
-					"UPDATE orchestration_dispatch SET error=? WHERE objective=? AND state='claimed'",
+					`UPDATE orchestration_dispatch SET error=?,state=CASE
+						WHEN EXISTS(SELECT 1 FROM owners WHERE objective=orchestration_dispatch.objective AND retired=0 AND attempted=1)
+						THEN 'claimed' ELSE 'queued' END WHERE objective=? AND state='claimed'`,
 				)
 				.run(
 					error instanceof Error ? error.message : String(error),

@@ -356,6 +356,13 @@ function initiativeView(data) {
 			<p>Coordinator ${esc(proposal.graph.coordinator)} · Target <code>${esc(proposal.graph.target)}</code></p>
 			<p>${proposal.approval ? `Approved revision ${proposal.revision}` : `Revision ${proposal.revision} awaits approval`}</p>
 			${active ? `<h2>Work in revision ${active.revision}</h2><ul class="initiative-members">${current.members.map(memberView).join("")}</ul>` : ""}
+			${
+				current.qa?.history.length
+					? `<h2>Target QA</h2>
+				<p>${current.qa.closed ? "Verified on target" : "Initiative remains open"}</p>
+				<ul>${current.qa.history.map((run) => `<li>${esc(run.target)} · <code>${esc(run.commitHash.slice(0, 9))}</code> · ${run.passed ? "Passed" : "Unsuccessful"}</li>`).join("")}</ul>`
+					: ""
+			}
 			<h2>Graph revisions</h2>
 			${current.revisions
 				.map(

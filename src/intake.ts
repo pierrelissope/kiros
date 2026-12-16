@@ -169,8 +169,13 @@ export class Intake {
 				if (row.route === encoded) return view(row);
 				if (row.revision !== p.revision)
 					throw Error("Request route changed. Read the current revision.");
-				if (row.objective)
-					throw Error("The request has already entered execution.");
+				if (
+					row.objective ||
+					this.db.query("SELECT 1 FROM initiatives WHERE request=?").get(id)
+				)
+					throw Error(
+						"The request already has admitted work or an initiative proposal.",
+					);
 				if (route.kind === "existing") checkObjective(route.objective);
 				this.db
 					.query(

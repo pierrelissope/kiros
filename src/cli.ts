@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync, watch } from "node:fs";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Kiros, type Request } from "./core";
 import { claudeRouting } from "./follow-up";
@@ -62,6 +62,7 @@ const help = `Kiros · a local software factory
   kiros merge-history ID        Read the project's PR merge attempts for the objective
   kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE
   kiros api                     Read one JSON request from stdin
+  kiros initiative-wait ID [AFTER]  Wait for the next scoped initiative events
   kiros serve                   Serve the same API on a local Unix socket
   kiros web [--port PORT]       Open a local HTTP server for the factory web client
   kiros skill [NAME]             List bundled skills or print a skill file path
@@ -411,6 +412,35 @@ async function main() {
 					params: { id, step: args[1], evidence: args[2] },
 				};
 				break;
+			case "initiative-wait": {
+				const after = args[1] === undefined ? 0 : Number(args[1]);
+				await new Promise<void>((resolve, reject) => {
+					const stop = () => {
+						watcher.close();
+						clearInterval(reconcile);
+					};
+					const read = () => {
+						try {
+							const events = core.call({
+								method: "initiative.events",
+								params: { id, after },
+							}) as unknown[];
+							if (!events.length) return;
+							stop();
+							console.log(JSON.stringify(events));
+							resolve();
+						} catch (error) {
+							stop();
+							reject(error);
+						}
+					};
+					const watcher = watch(join(core.state, "core.sqlite3-wal"), read);
+					watcher.on("error", () => watcher.close());
+					const reconcile = setInterval(read, 1000);
+					read();
+				});
+				return;
+			}
 			case "wait": {
 				core.enablePullRequestRefresh(false);
 				for (;;) {

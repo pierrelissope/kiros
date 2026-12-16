@@ -33,6 +33,7 @@ import {
 } from "./inbox";
 import { IndependentReviews } from "./independent-review";
 import { Initiatives } from "./initiative";
+import { InitiativeQa } from "./initiative-qa";
 import { Intake } from "./intake";
 import { metrics, observeCause, suggestPractices } from "./learning";
 import { captureConfig, localConfig } from "./local-config";
@@ -100,6 +101,7 @@ export class Kiros {
 	private dispatch: Dispatch;
 	private reviews: IndependentReviews;
 	private feedback: ReviewFeedback;
+	private initiativeQa: InitiativeQa;
 
 	constructor(cwd: string) {
 		const { root, state } = project(cwd);
@@ -154,6 +156,21 @@ export class Kiros {
 		);
 		this.pullRequests = new PullRequests(this.db, this.root);
 		this.feedback = new ReviewFeedback(this.db);
+		this.initiativeQa = new InitiativeQa(
+			this.db,
+			this.root,
+			this.initiatives,
+			(id, number) => this.reviewBlocked(id, number),
+			(id, commit) =>
+				blockers(
+					this.db,
+					waitsFor(this.db, id),
+					this.root,
+					commit,
+					this.pullRequests,
+					(prerequisite, number) => this.reviewBlocked(prerequisite, number),
+				).blocked,
+		);
 		migratePrivatePractices(this.db);
 		const hasSamples = () =>
 			this.db
@@ -515,7 +532,11 @@ export class Kiros {
 		this.checkGate(this.objective(row.id));
 		if (!workspace || !existsSync(workspace))
 			throw Error("Objective checkout is missing.");
-		return launch(this.db, row.id, workspace, runtime, transfer);
+		return launch(this.db, row.id, workspace, runtime, transfer, () => {
+			if (this.initiatives.isSuperseded(row.id))
+				throw Error("This initiative assignment was superseded.");
+			this.checkGate(this.objective(row.id));
+		});
 	}
 
 	private finish(
@@ -711,7 +732,7 @@ export class Kiros {
 		const result = JSON.parse(saved.data) as Result;
 		const level = result.deliverables?.some((item) => item.kind === "pr")
 			? assessRisk(this.root, result.base, result.head, this.riskPolicy()).level
-			: null;
+			: undefined;
 		return (
 			this.reviews.needsReview(id, level) && !this.reviews.passed(id, number)
 		);
@@ -805,6 +826,23 @@ export class Kiros {
 					p,
 					process.env.HC_TERMINAL_ID,
 				);
+			case "review.checkout": {
+				const row = this.objective(p.id, "read");
+				const terminal = process.env.HC_TERMINAL_ID;
+				const review = this.reviews.checkout(row.id, p.result, terminal);
+				const workspace = checkout(
+					this.root,
+					join(this.state, "reviewers"),
+					`result-${review.number}-${terminal}`,
+					review.head,
+				);
+				return {
+					...review,
+					workspace,
+					intent: row.intent,
+					practices: row.practices ? JSON.parse(row.practices) : null,
+				};
+			}
 			case "review.submit": {
 				const id = this.objective(p.id).id;
 				const saved = this.call({
@@ -829,6 +867,12 @@ export class Kiros {
 				this.checkGate(row);
 				return dispatchFollowUp(this.db, follow, row.workspace);
 			}
+			case "initiative.qa":
+				return this.initiativeQa.run(p);
+			case "initiative.qaStatus":
+				return this.initiativeQa.status(required(p.id, "initiative id"));
+			case "initiative.correct":
+				return this.initiativeQa.correct(p);
 			case "initiative.events":
 				return this.initiatives.events(p);
 			case "initiative.list":
@@ -842,6 +886,7 @@ export class Kiros {
 				);
 				return {
 					...initiative,
+					qa: this.initiativeQa.status(initiative.id),
 					members:
 						active?.assignments.map(({ key, objective }) => ({
 							key,
@@ -1110,8 +1155,20 @@ export class Kiros {
 					(id) => this.dispatchBlock(id),
 					(id, runtime) => this.runOwner(id, runtime),
 				);
-			case "objective.run":
-				return this.runOwner(p.id, p.runtime);
+			case "objective.run": {
+				const row = this.openObjective(p.id);
+				if (!this.initiatives.hasAssignment(row.id) || owner(this.db, row.id))
+					return this.runOwner(row.id, p.runtime);
+				if (this.initiatives.isSuperseded(row.id))
+					throw Error("This initiative assignment was superseded.");
+				this.dispatch.enqueue({ ...p, mode: "manual" });
+				const result = this.dispatch.run(
+					{ id: row.id },
+					(id) => this.dispatchBlock(id),
+					(id, runtime) => this.runOwner(id, runtime),
+				);
+				return result.owner ?? result;
+			}
 			case "objective.handoff":
 				if (!p.runtime) throw Error("Choose the destination runtime.");
 				return this.runOwner(p.id, p.runtime, {

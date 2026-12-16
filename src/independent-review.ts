@@ -30,7 +30,20 @@ export class IndependentReviews {
 		CREATE TABLE IF NOT EXISTS independent_reviews(
 			result INTEGER PRIMARY KEY REFERENCES results(number), reviewer TEXT NOT NULL, digest TEXT NOT NULL,
 			verdict TEXT, evidence TEXT, findings TEXT, response TEXT, arbitration TEXT
-		);`);
+		);
+		CREATE TABLE IF NOT EXISTS independent_reviewer_changes(
+			number INTEGER PRIMARY KEY, result INTEGER NOT NULL REFERENCES results(number),
+			previous TEXT NOT NULL, reviewer TEXT NOT NULL, evidence TEXT NOT NULL
+		);
+		CREATE TRIGGER IF NOT EXISTS initiative_review_verdict AFTER UPDATE OF verdict ON independent_reviews
+		WHEN new.verdict IS NOT old.verdict BEGIN
+			INSERT INTO initiative_events(initiative,kind,objective,detail)
+			SELECT a.initiative,'independent_review',a.objective,new.verdict
+			FROM initiative_assignments a JOIN results r ON r.objective=a.objective AND r.number=new.result
+			WHERE a.revision=(
+				SELECT max(revision) FROM initiative_revisions WHERE initiative=a.initiative AND approval IS NOT NULL
+			);
+		END;`);
 	}
 
 	policy() {
@@ -140,6 +153,18 @@ export class IndependentReviews {
 		return round?.verdict === "pass" && round.digest === result.digest;
 	}
 
+	checkout(id: string, number: unknown, terminal: string | undefined) {
+		const result = this.result(id, number);
+		const round = this.round(result.number);
+		if (!terminal || terminal !== round?.reviewer)
+			throw Error("Open the verification checkout from the assigned terminal.");
+		return {
+			number: result.number,
+			head: result.content.head as string,
+			digest: result.digest,
+		};
+	}
+
 	assign(id: string, p: Record<string, unknown>, author: string | undefined) {
 		const reviewer = required(p.reviewer, "reviewer Herdr terminal");
 		if (!/^t[a-z0-9]+$/i.test(reviewer))
@@ -165,6 +190,29 @@ export class IndependentReviews {
 					);
 				const existing = this.round(result.number);
 				if (existing) {
+					if (p.previous !== undefined) {
+						if (
+							existing.verdict ||
+							existing.reviewer !== p.previous ||
+							existing.reviewer === reviewer
+						)
+							throw Error(
+								"Read the assigned reviewer before replacing a pending assignment.",
+							);
+						const evidence = required(
+							p.evidence,
+							"reason for replacing the reviewer",
+						);
+						this.db
+							.query(
+								"INSERT INTO independent_reviewer_changes(result,previous,reviewer,evidence) VALUES(?,?,?,?)",
+							)
+							.run(result.number, existing.reviewer, reviewer, evidence);
+						this.db
+							.query("UPDATE independent_reviews SET reviewer=? WHERE result=?")
+							.run(reviewer, result.number);
+						return this.round(result.number);
+					}
 					if (existing.reviewer !== reviewer)
 						throw Error("This result already has an assigned reviewer.");
 					return existing;
