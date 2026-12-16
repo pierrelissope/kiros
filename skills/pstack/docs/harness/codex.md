@@ -1,5 +1,7 @@
 # pstack in Codex
 
+For an assigned Kiros role, follow the role table in the bundled poteto-mode skill. Load the named playbook from the CLI even when the invocation arrives as plain text. Use the assigned terminal and recorded role on pickup. Only Core may dispatch other Kiros roles.
+
 Use the shared playbook and the runtime mappings below. The user’s request, workspace
 rules and session permissions take precedence over a playbook’s defaults.
 

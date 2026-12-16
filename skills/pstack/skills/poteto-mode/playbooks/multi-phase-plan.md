@@ -1,5 +1,7 @@
 ### Multi-phase or multi-PR plan
 
+For Kiros intake, return the proposed graph to Kiros through the triage playbook. The operator approves the exact revision there. The initiative coordinator takes over after approval. Keep the standalone planning contract below for ordinary planning requests.
+
 **You own the plan, not the code. The plan is a checklist an owner runs box by box and the operator audits from the evidence.** The plan is the deliverable. Do not implement.
 
 1. When the change is one or two files with an obvious approach, skip the plan. Say so and stop.

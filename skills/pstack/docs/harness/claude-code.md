@@ -1,5 +1,7 @@
 # pstack in Claude Code
 
+For an assigned Kiros role, follow the role table in the bundled poteto-mode skill. Load the named playbook from the CLI even when the invocation arrives as plain text. Use the assigned terminal and recorded role on pickup. Only Core may dispatch other Kiros roles.
+
 pstack skills use Cursor names. In Claude Code, read this file once per session, then map each Cursor name in a skill with the tables below. `<pstack>` means the folder that holds `skills/` and `docs/`. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects.
 
 ## Tools
