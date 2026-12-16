@@ -52,7 +52,7 @@ function scrollHalfPage(direction) {
 
 export function installKeyboard({
 	search,
-	newObjective,
+	newRequest,
 	openHelp,
 	focusSidebar,
 	toggleMenu,
@@ -91,7 +91,7 @@ export function installKeyboard({
 		gq: () => goTo("#all"),
 		gi: () => goTo("#inbox"),
 		"/": search,
-		n: newObjective,
+		n: newRequest,
 		"?": help,
 	};
 	let prefixUntil = 0;

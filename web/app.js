@@ -54,7 +54,7 @@ let overview = { project: "", objectives: [], items: [] };
 let objective = null;
 let projectRules = null;
 let orchestration = null;
-let requestDraft = null;
+let submittedRequest = null;
 let review = null;
 let workerList = { sessions: [], available: true };
 let reviewNumber = null;
@@ -323,7 +323,7 @@ function updateRows() {
 	});
 	const html =
 		sections.join("") ||
-		`<p class="empty">${overview.objectives.length ? "No objectives match this view." : "The queue is empty. Create an objective to get started."}</p>`;
+		`<p class="empty">${overview.objectives.length ? "No objectives match this view." : "The queue is empty. Choose New request to get started."}</p>`;
 	if (html !== lastRows || !$("#rows").childElementCount) {
 		$("#rows").innerHTML = html;
 		lastRows = html;
@@ -542,17 +542,6 @@ function initiativeView(data) {
 				: "<p>No initiatives yet.</p>"
 		}
 		<h2>Requests</h2>
-		<form id="new-request" class="initiative-form">
-			<label>New request<textarea name="text" rows="4" required placeholder="Describe an issue, idea, or complete spec"></textarea></label>
-			<details id="request-source"><summary>Requirements and prior decisions</summary>
-				<label>Attachments and references<textarea name="attachments" rows="2"></textarea></label>
-				<label>Explicit requirements<textarea name="requirements" rows="2"></textarea></label>
-				<label>Prior decisions<textarea name="decisions" rows="2"></textarea></label>
-			</details>
-			<label>Triage runtime <select name="runtime"><option value="codex">Codex</option><option value="claude">Claude</option></select></label>
-			<label><input name="authorizeWork" type="checkbox"> Also authorize one owner if the request can proceed as one objective</label>
-			<div><button class="btn primary" type="submit">Submit and start triage</button></div>
-		</form>
 		${
 			requests.length
 				? `<ul>${requests
@@ -578,7 +567,7 @@ function initiativeView(data) {
 			</details></li>`,
 						)
 						.join("")}</ul>`
-				: "<p>No requests yet.</p>"
+				: "<p>No requests yet. Choose New request to get started.</p>"
 		}</section>`;
 }
 function render() {
@@ -663,19 +652,20 @@ function render() {
 			) {
 				editor.replaceWith(draft);
 			} else bindProposal(editor);
-			const intake = view.querySelector("#new-request");
-			if (intake && requestDraft)
-				for (const [name, value] of Object.entries(requestDraft.values)) {
-					const field = intake.elements.namedItem(name);
-					if (field?.type === "checkbox") field.checked = value;
-					else if (field) field.value = value;
-				}
 			for (const details of view.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
 			bindObjectiveIntent(view);
 			for (const [selector, top] of viewScroll)
 				if (top) $(selector)?.scrollTo({ top });
 			lastContent = html;
+		}
+	}
+	if (screen === "initiatives" && submittedRequest) {
+		const details = document.getElementById(`request-${submittedRequest}`);
+		if (details) {
+			submittedRequest = null;
+			details.open = true;
+			details.scrollIntoView({ block: "nearest" });
 		}
 	}
 	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
@@ -882,32 +872,138 @@ function prerequisiteFields(id, optional) {
 		},
 	];
 }
-function newObjective() {
-	const id = crypto.randomUUID();
-	form(
-		{
-			title: "New objective",
-			fields: [
-				{
-					name: "intent",
-					label: "Desired outcome",
-					type: "textarea",
-					required: true,
-				},
-				...prerequisiteFields(id, true),
-			],
-			submit: "Add to queue",
-		},
-		async ({ intent, parent, condition }) => {
-			const row = await api("objective.add", {
-				id,
-				intent,
-				waitsFor: parent ? [{ id: parent, when: condition }] : [],
-			});
-			location.hash = href(row.id);
-			return "Objective queued.";
-		},
+async function launchRequest(id, { runtime, authorizeWork }) {
+	const { launch, triage } = await api("request.launch", {
+		id,
+		runtime,
+		authorizeWork,
+	});
+	return (
+		launch?.blocked ??
+		(launch?.owner || triage?.terminal
+			? "Triage started."
+			: "Request saved. Triage is queued.")
 	);
+}
+
+function newRequest() {
+	const id = crypto.randomUUID();
+	const draft = { request: {}, triage: { runtime: "codex" }, objective: {} };
+	const metadata = [
+		["attachments", "Attachments and references", "Attachment"],
+		["requirements", "Explicit requirements", "Requirement"],
+		["decisions", "Prior decisions", "Prior decision"],
+	];
+	const lines = (value) =>
+		String(value ?? "")
+			.split("\n")
+			.map((line) => line.trim())
+			.filter(Boolean);
+
+	function show(mode) {
+		const direct = mode === "objective";
+		const fields = direct
+			? prerequisiteFields(id, true).map((field) => ({
+					...field,
+					value: draft.objective[field.name],
+				}))
+			: [
+					{
+						name: "runtime",
+						label: "Triage runtime",
+						type: "select",
+						value: draft.triage.runtime,
+						options: Object.entries(names).map(([value, label]) => ({
+							value,
+							label,
+						})),
+					},
+				];
+		form(
+			{
+				title: "New request",
+				description: direct
+					? "Queue an objective to launch separately."
+					: "Kiros checks your request and proposes the next step.",
+				fields: [
+					{
+						name: "text",
+						label: "Request",
+						type: "textarea",
+						value: draft.request.text,
+						required: true,
+					},
+					...fields,
+				],
+				submit: direct ? "Add to queue" : "Submit and start triage",
+			},
+			async ({ parent, condition, runtime }, data) => {
+				const text = String(data.get("text") ?? "");
+				const context = Object.fromEntries(
+					metadata.map(([name]) => [name, lines(data.get(name))]),
+				);
+				if (direct) {
+					const row = await api("objective.add", {
+						id,
+						intent: [
+							text,
+							...metadata.flatMap(([name, , prefix]) =>
+								context[name].map((line) => `${prefix}: ${line}`),
+							),
+						].join("\n"),
+						waitsFor: parent ? [{ id: parent, when: condition }] : [],
+					});
+					location.hash = href(row.id);
+					return "Objective queued.";
+				}
+				await api("request.submit", {
+					id,
+					text,
+					...context,
+				});
+				submittedRequest = id;
+				location.hash = "#initiatives";
+				try {
+					return await launchRequest(id, {
+						runtime,
+						authorizeWork: data.has("authorizeWork"),
+					});
+				} catch (error) {
+					return `Request saved. ${error.message}`;
+				}
+			},
+		);
+		const switchButton = `<button class="btn" type="button" id="switch-request-mode">${direct ? "Back to triage" : "Direct objective"}</button>`;
+		const authorization = direct
+			? ""
+			: `<label class="request-authorization"><input name="authorizeWork" type="checkbox" ${draft.triage.authorizeWork ? "checked" : ""}> Also authorize one owner if the request can proceed as one objective</label>`;
+		const options = direct
+			? `<div>${switchButton}</div>`
+			: `<details class="request-options"><summary>Advanced options</summary>${switchButton}</details>`;
+		$("#fields").insertAdjacentHTML(
+			"beforeend",
+			`${authorization}
+			<details id="request-metadata" class="request-options" ${draft.request.metadataOpen ? "open" : ""}><summary>Requirements and prior decisions</summary>
+				<div class="request-details">${metadata.map(([name, label]) => fieldControl({ name, label, type: "textarea", value: draft.request[name] })).join("")}</div>
+			</details>${options}`,
+		);
+		$("#field-text").placeholder = "Describe an issue, idea, or complete spec";
+		$("#switch-request-mode").onclick = () => {
+			if (busy) return;
+			const { text, attachments, requirements, decisions, ...values } =
+				Object.fromEntries(new FormData($("#form")));
+			draft.request = {
+				text,
+				attachments,
+				requirements,
+				decisions,
+				metadataOpen: $("#request-metadata").open,
+			};
+			draft[mode] = values;
+			show(direct ? "triage" : "objective");
+		};
+	}
+	show("triage");
 }
 async function askWorker(id, entry) {
 	const { owner } = await api("objective.get", { id });
@@ -1157,9 +1253,9 @@ function search() {
 	$("#fields").hidden = false;
 	$("#fields").innerHTML =
 		`<div class="command"><header class="command-search">${icon("magnifying-glass")}
-		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title or ID">
+		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title, ID, or command">
 		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
-		<div id="search-results" class="searchHits" role="listbox" aria-label="Objectives">${hits.join("")}</div>
+		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives"><button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New request" data-keep-command-open>${icon("plus")}<span>New request</span><span class="return-key" aria-hidden="true">↵</span></button>${hits.join("")}</div>
 		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
 	openDialog("Search objectives", "search");
 	$(".command-close").onclick = () => modal.close();
@@ -1267,7 +1363,7 @@ document.addEventListener("keydown", (e) => {
 });
 installKeyboard({
 	search,
-	newObjective,
+	newRequest,
 	focusSidebar,
 	toggleMenu,
 	openHelp() {
@@ -1325,59 +1421,25 @@ async function initiativeAction(form) {
 		);
 }
 
-function captureRequest(form) {
-	const values = Object.fromEntries(new FormData(form));
-	return { ...values, authorizeWork: form.elements.authorizeWork.checked };
-}
-
 document.addEventListener("submit", async (event) => {
 	const form = event.target;
-	if (
-		!form.matches(
-			"#new-request, [data-launch-triage], [data-initiative-action]",
-		)
-	)
-		return;
+	if (!form.matches("[data-launch-triage], [data-initiative-action]")) return;
 	event.preventDefault();
 	if (busy) return;
 	busy = true;
 	const submitter = event.submitter;
 	submitter.disabled = true;
-	let id = form.dataset.launchTriage;
+	const id = form.dataset.launchTriage;
 	try {
 		if (form.dataset.initiativeAction) {
 			await initiativeAction(form);
 			return;
 		}
-		const values = captureRequest(form);
-		if (!id) {
-			requestDraft ??= { id: crypto.randomUUID(), values };
-			id = requestDraft.id;
-			const lines = (name) =>
-				String(values[name] ?? "")
-					.split("\n")
-					.map((line) => line.trim())
-					.filter(Boolean);
-			await api("request.submit", {
-				id,
-				text: values.text,
-				attachments: lines("attachments"),
-				requirements: lines("requirements"),
-				decisions: lines("decisions"),
-			});
-			requestDraft = null;
-			form.reset();
-		}
-		const { launch } = await api("request.launch", {
-			id,
-			runtime: values.runtime,
-			authorizeWork: values.authorizeWork,
-		});
 		tell(
-			launch?.blocked ??
-				(launch?.owner
-					? "Triage started."
-					: "Request saved. Triage is queued."),
+			await launchRequest(id, {
+				runtime: form.elements.runtime.value,
+				authorizeWork: form.elements.authorizeWork.checked,
+			}),
 		);
 	} catch (error) {
 		tell(error.message);
@@ -1390,12 +1452,6 @@ document.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("input", (e) => {
-	const intake = e.target.closest("#new-request");
-	if (intake)
-		requestDraft = {
-			id: requestDraft?.id ?? crypto.randomUUID(),
-			values: captureRequest(intake),
-		};
 	if (e.target.id === "query") {
 		query = e.target.value;
 		updateRows();
@@ -1423,7 +1479,7 @@ document.addEventListener("click", (event) => {
 		$("#view").focus();
 		return;
 	}
-	if (event.target.closest(".hit")) modal.close();
+	if (event.target.closest("a.hit")) modal.close();
 	if (event.target.closest("#rail a")) {
 		toggleMenu(false);
 		if (event.detail === 0) $("#view").focus();
@@ -1452,7 +1508,7 @@ document.addEventListener("click", (event) => {
 			rules: projectRules,
 			isCurrent: () => route().screen === "settings" && !modal.open,
 		}).catch((error) => tell(error.message));
-	} else if (action === "new") newObjective();
+	} else if (action === "new") newRequest();
 	else if (action === "queue") location.hash = "#all";
 	else if (action.startsWith("inbox-")) {
 		const entry =

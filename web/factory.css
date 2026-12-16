@@ -1757,3 +1757,28 @@ a {
 .initiative-members .assignment-blockers {
 	color: var(--amber);
 }
+
+.request-authorization {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.request-authorization input {
+	accent-color: var(--ink);
+	margin: 0;
+}
+
+details.request-options[open] > summary {
+	margin-block-end: 10px;
+}
+
+.request-details {
+	display: grid;
+	gap: 12px;
+}
+
+button.hit {
+	width: 100%;
+	text-align: start;
+}
