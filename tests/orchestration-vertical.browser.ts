@@ -48,6 +48,8 @@ core.call({
 	params: { practices: { instructions: "", checks: [] }, storage: "local" },
 });
 const browser = await chromium.launch();
+const graphRuntime =
+	process.env.KIROS_TEST_GRAPH_RUNTIME === "claude" ? "claude" : "codex";
 const evidence = process.argv[2] ? resolve(process.argv[2]) : null;
 if (evidence) mkdirSync(evidence, { recursive: true });
 let web = serveWeb(core);
@@ -201,6 +203,7 @@ try {
 		.first()
 		.waitFor();
 	assert.equal(initiative().members.length, 0);
+	await page.getByLabel("Coordinator runtime").selectOption(graphRuntime);
 	await page
 		.getByLabel("Approval evidence")
 		.fill("Approved the exact displayed workflow.");
@@ -304,6 +307,15 @@ try {
 			term.argv.at(-1).includes("kiros playbook kiros-review"),
 		).length >= 4,
 	);
+	for (const role of ["kiros-coordinator", "kiros-review"]) {
+		assert.ok(
+			checkedFiles().some(
+				(term) =>
+					term.argv[0] === join(bin, graphRuntime) &&
+					term.argv.at(-1).includes(`kiros playbook ${role}`),
+			),
+		);
+	}
 	console.log(
 		"Browser verified raw Claude/Codex triage, prototype and decision re-entry, exact graph and QA approval, owner launch, blocking verdict and automatic correction, independent re-review, coordinator restart, human acceptance and target QA. Herdr and provider boundaries were scripted.",
 	);
