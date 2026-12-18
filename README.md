@@ -24,7 +24,7 @@ Your agent picks up the objective and follows your project's practices. Kiros ru
 
 ## Make the factory yours
 
-- **Define the work.** Share checks and practices in Git, or keep `.kiros/` local with `kiros setup --local`. Your agent can delegate steps using its own tools.
+- **Set up a project.** Let the Kiros skill propose checks and practices for your repository. Choose whether to share them in Git or keep them in this clone. [Configure your project](docs/get-started.md#configure-your-project)
 - **Choose the interface.** The CLI, agent skill and your own clients share one local API. A dashboard can read the same queue your agent uses. [Build a queue viewer](docs/build.md)
 - **Improve a practice.** Record recurring problems on objectives, try a change to the playbook, then compare the results before adopting it [Examples](docs/examples.md)
 
