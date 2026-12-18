@@ -1,6 +1,6 @@
 # Démarrer
 
-Installe Kiros, configure les checks du projet et enregistre ton premier rapport. Il te faut Git, Bun et un dépôt avec au moins un commit, sur macOS ou Linux.
+Installe Kiros, configure ton projet avec un agent et enregistre ton premier rapport. Il te faut Git, Bun et un dépôt avec au moins un commit, sur macOS ou Linux.
 
 ## Installer Kiros
 
@@ -12,9 +12,9 @@ kiros --version
 
 Si le terminal ne trouve pas `kiros`, ajoute au PATH le dossier indiqué par `bun pm bin -g`. Pour compiler un binaire autonome, clone Kiros et lance `./install.sh` dans ce clone.
 
-`kiros install-skills` enregistre Kiros, le gabarit de revue et le routeur Pstack pour Claude Code et Codex. `kiros playbook` et `kiros skill` listent le catalogue installé. `kiros playbook feature` affiche le chemin du fichier à lire.
+`kiros install-skills` enregistre Kiros, le skill de revue et le routeur Pstack pour Claude Code et Codex. Ouvre une nouvelle session d’agent après l’installation pour qu’il charge les skills. `kiros playbook` et `kiros skill` listent le catalogue installé. `kiros playbook feature` affiche le chemin du fichier à lire.
 
-Installe [Herdr Core](https://herdr.dev/core/) et connecte-toi à Claude Code ou Codex si tu veux que Kiros lance l’agent. Vérifie que `hc --version` fonctionne dans le même environnement. Tu peux aussi partir d’un agent déjà ouvert. `kiros start ID` prépare son worktree, et la file, l’Inbox et les revues fonctionnent sans Herdr.
+Connecte-toi à Claude Code ou Codex pour configurer ton projet avec l’agent. Si tu veux aussi que Kiros lance des agents, installe [Herdr Core](https://herdr.dev/core/) et vérifie que `hc --version` fonctionne dans le même terminal. La configuration guidée, la file, l’Inbox et les revues fonctionnent sans Herdr.
 
 ## Mettre Kiros à jour
 
@@ -26,9 +26,22 @@ Si ta version ne connaît pas `update`, relance l’installation d’origine. Po
 
 ## Configurer ton projet
 
-Dans le dépôt qui t’intéresse, lance `kiros setup`. Renseigne les checks que tu fais avant de fusionner, y compris l’installation des dépendances si le worktree part de zéro. Dans `.kiros/README.md`, mets les liens vers tes guides de tests et de préparation des données.
+Ouvre une session d’agent dans le dépôt à configurer. Saisis la demande qui correspond à ton agent dans cette session.
 
-- **Git** est le mode par défaut. Committe `.kiros/` pour partager les règles et les guides.
+- Dans Claude Code, saisis `/kiros Configure Kiros pour ce projet.`
+- Dans Codex, saisis `$kiros Configure Kiros pour ce projet.`
+
+L’agent vérifie l’installation et lit les scripts, la CI, les règles de contribution et la mémoire Kiros du projet. Il propose les checks et les pratiques, te demande de trancher les choix encore ouverts et te montre ce qu’il compte enregistrer. Choisis **Git** pour partager `.kiros/` avec l’équipe ou **Local** pour le garder dans ce clone. Relis la proposition avant d’autoriser les modifications et les essais.
+
+L’agent lance les checks approuvés qui ciblent un environnement local connu, dans un worktree vierge. Son bilan distingue ce qu’il a vérifié, déduit, laissé de côté ou trouvé bloqué. Il peut aussi te proposer des améliorations à choisir.
+
+Pour revoir la configuration, relance la même demande. L’agent repart de tes réglages et de ta mémoire et te montre les différences avant de les appliquer.
+
+### Configurer à la main
+
+Lance `kiros setup` pour répondre aux questions de la CLI. Renseigne les checks que tu fais avant de fusionner, y compris l’installation des dépendances si le worktree part de zéro. Dans `.kiros/README.md`, mets les liens vers tes guides de tests et de préparation des données.
+
+- **Git** est le mode par défaut des nouveaux projets. Committe `.kiros/` pour partager les règles et les guides.
 - **Local** garde le dossier dans ce clone. Passe par `kiros setup --local` pour l’ignorer dans Git et en copier le contenu dans les prochains worktrees Kiros.
 
 Si Git suit déjà `.kiros/`, `git rm -r --cached -- .kiros` retire le dossier de l’index et garde les fichiers sur disque. Committe la suppression avant de passer en mode local. Les anciennes versions restent dans l’historique. Pour repartager le dossier, lance `kiros setup --versioned`, puis vérifie ce que tu ajoutes au commit. [Mémoire du projet et pratiques privées](how-it-works.md)
@@ -72,6 +85,8 @@ Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observatio
 | Symptôme | À vérifier |
 | --- | --- |
 | Le terminal ne trouve pas Kiros | Compare le résultat de `bun pm bin -g` avec le PATH. Lance `kiros --version` depuis le terminal qui démarrera Web ou Herdr. |
+| L’agent ne propose pas le skill Kiros | Lance `kiros install-skills`, puis ouvre une nouvelle session. Vérifie la présence de `~/.claude/skills/kiros/SKILL.md` pour Claude Code ou de `~/.agents/skills/kiros/SKILL.md` pour Codex. |
+| Le sandbox bloque `project.inspect` | Autorise Kiros à initialiser ses métadonnées dans le répertoire commun de Git depuis la demande de permission de l’agent, si elle est disponible. Sans cet accès, la configuration s’arrête à l’exploration. |
 | L’objectif reste en file | Lis les prérequis avec `kiros show ID`. Vérifie Herdr et la connexion de l’agent choisi. Utilise `kiros start ID` si tu veux seulement préparer le worktree. |
 | Un check passe chez toi mais échoue à la livraison | Ouvre la sortie du check dans la revue. Ajoute le setup nécessaire dans une copie propre, puis relance la vérification du commit. |
 | L’état d’une PR semble périmé | Vérifie la version de revue ouverte et l’accès du serveur web à ton profil `gh` authentifié. |
