@@ -1,6 +1,8 @@
+import { attachedFiles, attachedMessage } from "./attachments.js";
+import { blockingDecisions } from "./inbox.js";
 import { messageTitle } from "./message-editor.js";
 import { conditions } from "./objective.js";
-import { esc, icon, objectiveHref } from "./ui.js";
+import { esc, icon, objectiveGroup, objectiveHref, statusIcon } from "./ui.js";
 
 function requirement(keys, key, edge = {}) {
 	const signal = edge.when?.startsWith("signal:");
@@ -39,7 +41,7 @@ function memberFields(member, keys) {
 
 export function proposalEditor(graph) {
 	const keys = graph.members.map(({ key }) => key);
-	return `<label>Initiative title<input name="title" required value="${esc(graph.title)}"></label>
+	return `<label>Objective title<input name="title" required value="${esc(graph.title)}"></label>
 	<p>Each objective waits for all its prerequisites. If you save a proposal, the current plan stays in effect until you approve the new revision.</p>
 	${graph.members.map((member) => memberFields(member, keys)).join("")}
 	<fieldset class="proposal-member">
@@ -139,6 +141,7 @@ export function readProposal(form, graph) {
 
 const memberStates = {
 	active: "In progress",
+	deleted: "Unavailable",
 	done: "Accepted",
 	executing: "In progress",
 	framing: "Planning",
@@ -150,15 +153,51 @@ const memberStates = {
 	waiting: "Waiting",
 };
 
-function dependencyLabel(when) {
-	return conditions[when] ?? when.replace(/^signal:/, "Signal ");
+function memberHeading(member, title, needsDecision) {
+	if (!member) return `<h3>${esc(title)}</h3>`;
+	const label = needsDecision ? "Needs you" : memberStates[member.phase];
+	let tone = objectiveGroup(member, needsDecision);
+	if (member.status === "deleted") tone = "stopped";
+	if (!needsDecision && member.phase === "needs_attention") tone = "failed";
+	return `<h3>${statusIcon(tone, "activity-icon")}${member.status === "deleted" ? esc(title) : `<a href="${objectiveHref(member.id)}">${esc(title)}</a>`}</h3>
+		<span class="assignment-phase tone-${tone}">${esc(label)}</span>`;
+}
+
+function dependencies(proposed, member, titles, target) {
+	const gate = member?.gate;
+	return (gate?.waitsFor ?? proposed.waitsFor)
+		.map(({ id, when }) => {
+			const met = gate?.proofs.some(
+				(proof) => proof.id === id && proof.when === when,
+			);
+			const title = `<strong>${esc(titles.get(id) ?? id)}</strong>`;
+			const condition =
+				when === "integrated"
+					? `Integrated into ${target}`
+					: (conditions[when] ?? when.replace(/^signal:/, "Signal "));
+			if (met)
+				return `<p class="plan-dependencies">Satisfied · ${title} · ${esc(condition)}</p>`;
+			const until =
+				{
+					ready: "to have a review ready",
+					done: "to be accepted",
+					merged: "to be merged",
+					integrated: `to be integrated into ${target}`,
+				}[when] ?? `to send the signal ${when.slice(7)}`;
+			const reason = gate?.reasons.find((text) => text.startsWith(`${id}: `));
+			return `<p class="plan-dependencies">${gate ? "Waiting for" : "Will wait for"} ${title} ${esc(until)}${reason ? ` · ${esc(reason.slice(id.length + 2))}` : ""}</p>`;
+		})
+		.join("");
 }
 
 function planObjectives(graph, members, outcomes = []) {
 	const byKey = new Map(graph.members.map((member) => [member.key, member]));
 	const live = new Map(members.map((member) => [member.key, member]));
-	const keysById = new Map(members.map(({ id, key }) => [id, key]));
-	const title = (key) => messageTitle(byKey.get(key)?.intent ?? key);
+	const titles = new Map(
+		members.length
+			? members.map(({ id, title }) => [id, title])
+			: graph.members.map(({ key, intent }) => [key, messageTitle(intent)]),
+	);
 	const ordered = new Set();
 	function add(key) {
 		if (ordered.has(key)) return;
@@ -171,32 +210,34 @@ function planObjectives(graph, members, outcomes = []) {
 		.map((key) => {
 			const proposed = byKey.get(key);
 			const member = live.get(key);
-			const state = member && (memberStates[member.phase] ?? member.phase);
+			const title = member?.title ?? messageTitle(proposed.intent);
+			const decisions = member ? blockingDecisions(member.inbox) : [];
 			const number = member?.results.at(-1)?.number;
-			const dispatchBlock =
+			const active =
+				member?.plan?.steps.filter(
+					(step) => member.status === "active" && step.state === "running",
+				) ?? [];
+			const blocked =
 				member &&
 				outcomes.find(({ objective }) => objective === member.id)?.outcome
 					?.blocked;
-			const blockers = member?.gate.reasons.length
-				? member.gate.reasons
-				: dispatchBlock
-					? [dispatchBlock]
-					: [];
-			const describe = (message) =>
-				message.replace(/initiative-[a-f0-9]{64}/g, (id) => {
-					const key = keysById.get(id);
-					return key ? title(key) : id;
-				});
+			const scope = `${proposed.intent !== title ? `<p class="message-text">${esc(proposed.intent)}</p>` : ""}
+				<p><strong>Acceptance</strong> ${esc(proposed.acceptance)}</p>`;
 			return `<li>
-			<div class="assignment-title">
-				<h3>${member ? `<a href="${objectiveHref(member.id)}">${esc(member.title)}</a>` : esc(title(key))}</h3>
-				${state ? `<span class="assignment-phase">${esc(state)}</span>` : ""}
-			</div>
-			${proposed.intent !== (member?.title ?? title(key)) ? `<p class="message-text">${esc(proposed.intent)}</p>` : ""}
-			<p><strong>Acceptance</strong> ${esc(proposed.acceptance)}</p>
-			<p class="plan-dependencies">${proposed.waitsFor.length ? `Waits for ${proposed.waitsFor.map((edge) => `${esc(title(edge.id))}${edge.when === "integrated" ? ` to be integrated into ${esc(graph.target)}` : ` · ${esc(dependencyLabel(edge.when))}`}`).join(" + ")}` : "No prerequisites"}</p>
-			${blockers.length ? `<ul class="assignment-blockers">${blockers.map((reason) => `<li>${esc(describe(reason))}</li>`).join("")}</ul>` : ""}
-			${number ? `<a href="${objectiveHref(member.id, number)}">Read review ${number}</a>` : ""}
+			<div class="assignment-title">${memberHeading(member, title, decisions.length > 0)}</div>
+			${active.map(({ title }) => `<p>Working on ${esc(title)}</p>`).join("")}
+			${decisions.map(({ ref, text }) => `<p><a href="#inbox?decision=${encodeURIComponent(ref)}">${esc(text)}</a></p>`).join("")}
+			${dependencies(proposed, member, titles, graph.target)}
+			${blocked && member.gate.open ? `<p class="plan-blocker">${esc(blocked.replace(/initiative-[a-f0-9]{64}/g, (id) => titles.get(id) ?? id))}</p>` : ""}
+			${
+				member
+					? `<details id="scope-${esc(member.id)}"><summary class="scope-label">Scope and acceptance</summary>${scope}
+				${member.plan ? `<p>${member.plan.done} of ${member.plan.steps.length} steps complete</p>` : ""}
+				${member.owner ? `<p>Owner · ${esc(member.owner.runtime)}</p>` : ""}
+			</details>`
+					: scope
+			}
+			${number && member.status !== "deleted" ? `<a href="${objectiveHref(member.id, number)}">Read review ${number}</a>` : ""}
 		</li>`;
 		})
 		.join("")}</ol>`;
@@ -322,7 +363,36 @@ function planHistory(current) {
 	</details>`;
 }
 
-export function planView(current, request, requestLink) {
+export function originalRequest(request) {
+	if (!request) return "";
+	const { route, triage } = request;
+	const context = [
+		["Requirements", [...request.requirements, ...(route?.requirements ?? [])]],
+		["Decisions", [...request.decisions, ...(route?.decisions ?? [])]],
+		["Attachments", request.attachments],
+		["Evidence", route?.evidence ?? []],
+	].filter(([, values]) => values.length);
+	return `<section class="original-request">
+		<h2>Original request</h2>
+		<p class="message-text objective-intent" id="original-text">${attachedMessage(request.text, request.files)}</p>
+		<details class="objective-intent-disclosure" id="original-text-disclosure">
+			<summary class="scope-label" aria-controls="original-text"><span class="intent-more">Show more</span><span class="intent-less">Show less</span></summary>
+		</details>
+		${attachedFiles(request.files)}
+		${
+			route || triage || context.length
+				? `<details id="request-evidence">
+			<summary class="scope-label">Evidence and triage details</summary>
+			${route ? `<p>${esc(route.rationale)}</p>` : ""}
+			${context.map(([label, values]) => `<strong>${label}</strong><ul>${values.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>`).join("")}
+			${triage ? `<a href="${objectiveHref(triage.objective)}">Open triage session</a>` : ""}
+		</details>`
+				: ""
+		}
+	</section>`;
+}
+
+export function planView(current, request, summary) {
 	const [proposal] = current.revisions;
 	const active = current.revisions.find((revision) => revision.approval);
 	const { coordinator, members, qa } = current;
@@ -331,7 +401,7 @@ export function planView(current, request, requestLink) {
 	const ready =
 		approved && !qa.closed
 			? members.find(
-					(member) => member.status === "ready" && member.results.length,
+					(member) => member.phase === "ready" && member.results.length,
 				)
 			: null;
 	const needsCoordinator =
@@ -339,40 +409,23 @@ export function planView(current, request, requestLink) {
 		!qa.closed &&
 		!coordinator?.terminal &&
 		members.some(
-			(member) => member.status === "queued" && !member.owner?.address,
+			(member) => member.phase === "queued" && !member.owner?.address,
 		);
-	const blocked =
-		approved && !qa.closed
-			? members.find((member) => member.gate.reasons.length)
-			: null;
-	const prerequisite = blocked?.gate.waitsFor.find(
-		(edge) =>
-			!blocked.gate.proofs.some(
-				(proof) => proof.id === edge.id && proof.when === edge.when,
-			),
-	);
-	const dependency =
-		prerequisite && members.find((member) => member.id === prerequisite.id);
-
 	return `<section class="initiative-page request-page">
-		<a class="back" href="${requestLink ?? "#requests"}">${icon("arrow-left")}${requestLink ? "Back to request" : "All requests"}</a>
+		<a class="back" href="#all">${icon("arrow-left")}Objectives</a>
 		<header class="request-header">
 			<div><h1>${esc(proposal.graph.title)}</h1>
-				<p>${!approved ? "Awaiting approval" : qa.closed ? "Plan verified" : `${accepted} of ${members.length} objectives accepted`} · Revision ${proposal.revision} · Target <code>${esc(proposal.graph.target)}</code></p>
+				<p>${!approved ? "Awaiting approval" : qa.closed ? "Plan verified" : esc(summary?.signal ?? `${accepted} of ${members.length} objectives accepted`)} · Revision ${proposal.revision} · Target <code>${esc(proposal.graph.target)}</code></p>
 			</div>
 		</header>
-		${request?.route?.rationale ? `<p>${esc(request.route.rationale)}</p>` : ""}
+		${originalRequest(request)}
 		${!approved ? '<p class="plan-next">Review the objectives, dependencies and target checks before approving.</p>' : ""}
 		${ready && !needsCoordinator ? `<p class="plan-next"><a href="${objectiveHref(ready.id, ready.results.at(-1).number)}">Review ${esc(ready.title)}</a></p>` : ""}
-		${
-			needsCoordinator
-				? `<p class="plan-next"><button type="button" class="btn" data-action="show-plan-controls">Open Plan controls</button> Choose Start or resume coordinator to start queued objectives.</p>`
-				: !ready && blocked
-					? `<p class="plan-next"><a href="${objectiveHref(blocked.id)}">${esc(blocked.title)}</a> is blocked.${dependency ? ` It waits for <a href="${objectiveHref(dependency.id)}">${esc(dependency.title)}</a>${prerequisite.when === "integrated" ? " to be integrated" : ""}.` : " See what it needs below."}</p>`
-					: ""
-		}
-		<h2>Objectives</h2>
-		${planObjectives(proposal.graph, approved ? members : [], coordinator?.outcomes)}
+		${needsCoordinator ? `<p class="plan-next"><button type="button" class="btn" data-action="show-plan-controls">Open Plan controls</button> Resume the coordinator to start queued work.</p>` : ""}
+		<details id="sub-objectives" open>
+			<summary>${approved ? "Sub-objectives" : "Proposed sub-objectives"} · ${proposal.graph.members.length}</summary>
+			${planObjectives(proposal.graph, approved ? members : [], coordinator?.outcomes)}
+		</details>
 		${
 			!approved && active
 				? `<details id="active-plan"><summary>Approved work · Revision ${active.revision} · ${accepted} of ${members.length} accepted</summary>

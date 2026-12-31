@@ -29,6 +29,7 @@ function fixture() {
 	return {
 		root,
 		connect,
+		overview: () => clients[0].overview(),
 		close() {
 			for (const core of clients) core.close();
 			if (previousPath === undefined) delete process.env.PATH;
@@ -953,6 +954,7 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 				{ passed: false },
 			],
 		});
+		expect(f.overview().plans[0].verification).toBe("failed");
 		const left = assignments.find(({ key }) => key === "left");
 		const right = assignments.find(({ key }) => key === "right");
 		if (!left || !right) throw Error("Missing QA roles.");
@@ -1003,6 +1005,7 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 				{ commitHash: combined, passed: false },
 			],
 		});
+		expect(f.overview().plans[0].verification).toBe("verified");
 		expect(worktreePaths()).toEqual(worktrees);
 		const hold = api("decision.ask", {
 			id: left.objective,
@@ -1034,8 +1037,9 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 		});
 		expect(api("initiative.qaStatus", { id })).toMatchObject({ closed: true });
 		git(f.root, "commit", "--allow-empty", "-qm", "Advance target");
+		expect(f.overview().plans[0].verification).toBeNull();
 		expect(api("initiative.qaStatus", { id })).toMatchObject({ closed: false });
 	} finally {
 		f.close();
 	}
-});
+}, 15000);

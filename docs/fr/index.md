@@ -21,7 +21,7 @@ Kiros est une **software factory** open source qui tourne en local avec Claude C
 </ol>
 </figure>
 
-Dans Kiros Web, choisis **New request**. Le [triage](routing.md) peut retrouver une solution existante, lancer une enquête ou proposer un chantier. Pour un [objectif](objectives.md) unique, un agent prépare le plan et travaille dans une copie Git séparée.
+Dans Kiros Web, choisis **New objective**. Le [triage](routing.md) peut retrouver une solution existante, lancer une enquête ou proposer un chantier. Pour un [objectif](objectives.md) unique, un agent prépare le plan et travaille dans une copie Git séparée.
 
 Réponds aux questions dans l’[Inbox](web.md) ou demande des précisions avant de trancher. Pour faire reprendre une livraison, [envoie ton retour](artifacts.md) depuis la dernière revue. Tu gardes accès aux deux versions.
 

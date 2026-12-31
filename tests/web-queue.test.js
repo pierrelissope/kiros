@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { chatAttachments } from "../web/attachments.js";
 import { blockingDecisions, inboxView } from "../web/inbox.js";
-import { newestFirst } from "../web/ui.js";
+import { objectiveTree } from "../web/objective-tree.js";
+import { newestFirst, objectiveGroup } from "../web/ui.js";
 
 const sortedIds = (group, jobs) =>
 	jobs.sort((a, b) => newestFirst(a, b, group)).map((job) => job.id);
@@ -115,4 +116,104 @@ test("chat carries recent attachments within budget and reserves room for the cu
 	expect(context.fileIds).not.toContain(old.id);
 	expect(context.history[0]).toBe("Ref [Earlier attachment omitted]");
 	expect(context.history.at(-1)).toBe(text(recent.at(-1)));
+});
+
+test("one ask stays visible through planning, partial work and target verification", () => {
+	const data = {
+		items: [],
+		objectives: [],
+		requests: [
+			{ id: "ask", text: "Ship exports", route: { kind: "initiative" } },
+		],
+		plans: [
+			{
+				id: "delivery",
+				request: "ask",
+				title: "Export orders",
+				pending: true,
+				assignments: [],
+				superseded: [],
+				proposed: [
+					{ key: "api", intent: "Build API", waitsFor: [] },
+					{
+						key: "button",
+						intent: "Add button",
+						waitsFor: [{ id: "api", when: "done" }],
+					},
+				],
+			},
+		],
+	};
+	const tree = () => objectiveTree(data, (job) => objectiveGroup(job));
+	const [draft] = tree();
+	expect(draft.path).toBe("#request/ask");
+	expect(draft.category).toBe("decision");
+	expect(draft.children[1].signal).toContain("Build API");
+	const plan = data.plans[0];
+	plan.pending = false;
+	plan.proposed = [];
+	plan.assignments = [
+		{ key: "button", objective: "obj2" },
+		{ key: "api", objective: "obj1" },
+	];
+	const gate = { waitsFor: [{ id: "obj1", when: "done" }], proofs: [] };
+	const api = {
+		id: "obj1",
+		title: "Build API",
+		status: "active",
+		phase: "executing",
+	};
+	const button = {
+		id: "obj2",
+		title: "Add button",
+		status: "queued",
+		phase: "waiting",
+		gate,
+	};
+	data.objectives.push(api, button);
+	expect(tree()).toHaveLength(1);
+	const [active] = tree();
+	expect(active.signal).toBe("0 of 2 done · 1 running · 1 waiting");
+	expect(active.children.map((job) => job.id)).toEqual(["obj1", "obj2"]);
+	expect(active.children[1].waiting).toContain("Build API");
+	plan.pending = true;
+	expect(tree()[0].signal).toContain("1 running");
+	plan.pending = false;
+	api.status = "done";
+	gate.proofs.push({ id: "obj1", when: "done" });
+	button.status = "done";
+	expect(tree()[0].children[1].waiting).toBe("");
+	expect(tree()[0].category).toBe("waiting");
+	plan.verification = "failed";
+	expect(tree()[0].category).toBe("failed");
+	plan.verification = "verified";
+	expect(tree()[0].category).toBe("done");
+});
+
+test("admission preserves the original ask and leaves unrelated prerequisites separate", () => {
+	const prerequisite = {
+		id: "other",
+		title: "Publish data",
+		phase: "executing",
+	};
+	const work = {
+		id: "assigned",
+		title: "Download report",
+		phase: "waiting",
+		gate: { waitsFor: [{ id: "other", when: "merged" }], proofs: [] },
+	};
+	const [single, direct] = objectiveTree(
+		{
+			items: [],
+			plans: [],
+			objectives: [prerequisite, work],
+			requests: [{ id: "ask", text: "Export a report", objective: work.id }],
+		},
+		objectiveGroup,
+	);
+	expect(single.path).toBe("#request/ask");
+	expect(single.title).toBe(work.title);
+	expect(single.waiting).toContain(prerequisite.title);
+	expect(single.children).toBeUndefined();
+	expect(direct.path).toBe("#objective/other");
 });

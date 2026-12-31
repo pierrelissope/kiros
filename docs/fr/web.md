@@ -1,16 +1,16 @@
 # Kiros Web
 
-## Accueil
+## Retrouver un objectif
 
-**Home** affiche les décisions et les échecs de vérification qui demandent ton attention, les résultats à relire, le travail en cours et les objectifs terminés. Chaque section affiche jusqu’à trois éléments. Ouvre **Verification failures** pour voir tous les échecs. Ouvre **All objectives** pour retrouver la file complète et ses filtres.
+**Objectives** s’ouvre au démarrage. Recherche ta demande ou le titre d’un sous-objectif, puis filtre par agent ou par état. **Needs you** réunit les décisions, les plans à approuver et les échecs de vérification. **Waiting** indique les dépendances en attente. Un même objectif peut apparaître dans plusieurs vues si ses sous-objectifs avancent à des rythmes différents. Chaque compteur le compte une seule fois.
 
-Dans **New request**, décris le résultat attendu et joins le contexte. Kiros lance le tri dès l’envoi. Laisse **Start work automatically after triage** coché pour autoriser le démarrage d’un objectif unique dès que ses prérequis sont satisfaits. Les initiatives exigent toujours une validation du plan. Ouvre **Advanced options** pour choisir le runtime de tri ou ajouter un objectif directement à la file.
+## Suivre un objectif
 
-## Demandes et plans
+Dans **New objective**, décris le résultat attendu et joins le contexte. **Create objective** ouvre une page qui garde ta demande initiale. Tu y retrouves la réponse, le travail en cours ou le plan proposé. Laisse **Start work automatically after triage** coché pour autoriser le démarrage d’un objectif unique. Dans **Advanced options**, tu peux choisir le runtime de tri ou ajouter un objectif directement à la file.
 
-L’envoi ouvre la demande correspondante dans **Requests**. Reviens à cette demande pour lire une réponse, trancher une question, ouvrir un objectif ou consulter un plan. Avec **Review plan**, relis les objectifs, leurs dépendances et leurs critères avant d’approuver la révision. **Back to request** ramène à la demande d’origine.
+Dans **Objectives**, chaque demande occupe une ligne. Pour un objectif en plusieurs parties, déplie la flèche à gauche du titre pour voir les sous-objectifs et leurs dépendances. Les touches → et ← ouvrent et replient la ligne sélectionnée. Le filtre retrouve aussi un sous-objectif par son nom. Depuis sa page, le lien en haut ramène à l’objectif parent.
 
-**Home** donne accès aux plans à approuver. Après accord, le plan affiche la progression et les blocages. Ouvre **Plan controls** pour démarrer le coordinateur d’un plan approuvé ou gérer les autorisations de lancement et de QA.
+Avant le démarrage, ouvre l’objectif parent pour vérifier les dépendances, les critères et les commandes de test. Chaque révision du plan demande ton accord. **Plan controls** permet de relancer le coordinateur ou de gérer ses autorisations. Une fois les sous-objectifs terminés, Kiros doit encore vérifier le résultat sur la branche cible.
 
 ## Décisions et mises à jour
 
@@ -18,7 +18,7 @@ L’**Inbox** compte les décisions bloquantes. Ouvre une décision pour voir qu
 
 ## Relire un résultat
 
-Ouvre un résultat depuis **Ready for review** pour lire cette version. Change de version depuis la page de l’objectif ou le lecteur pour retrouver un résultat antérieur. L’adresse conserve la version sélectionnée après un rechargement. Quand la dernière revue a passé les vérifications, utilise **Mark as done** pour terminer l’objectif. Le statut de la pull request s’affiche séparément.
+Ouvre un résultat depuis **In review** pour lire cette version. Change de version depuis la page de l’objectif ou le lecteur pour retrouver un résultat antérieur. L’adresse conserve la version sélectionnée après un rechargement. Quand la dernière revue a passé les vérifications, utilise **Mark as done** pour terminer l’objectif. Le statut de la pull request s’affiche séparément.
 
 ## Quelle action choisir ?
 

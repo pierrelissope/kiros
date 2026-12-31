@@ -1,6 +1,6 @@
 # Initiatives et révisions du plan
 
-Une initiative regroupe des résultats à valider séparément avec une QA commune. Dans **Requests**, ouvre la demande, puis **Review plan**. Le plan affiche la branche cible, les objectifs et leurs dépendances. **Back to request** ramène à la demande d’origine.
+Dans Kiros Web, une initiative apparaît comme un objectif qui regroupe plusieurs sous-objectifs. Dans **Objectives**, déplie la ligne pour suivre chaque partie. Ouvre le parent pour retrouver ta demande, examiner la branche cible et les dépendances, puis valider le plan.
 
 <figure class="doc-flow">
 <figcaption>Une initiative relie des objectifs autonomes</figcaption>

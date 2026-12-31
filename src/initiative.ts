@@ -208,6 +208,57 @@ export class Initiatives {
 			.all(id, revision);
 	}
 
+	summaries() {
+		const rows = this.db
+			.query<
+				{
+					id: string;
+					request: string;
+					graph: string;
+					approval: string | null;
+					active: number | null;
+				},
+				[]
+			>(`SELECT i.id, i.request, r.graph, r.approval,
+			(SELECT max(revision) FROM initiative_revisions WHERE initiative=i.id AND approval IS NOT NULL) AS active
+			FROM initiatives i JOIN initiative_revisions r ON r.initiative=i.id
+			WHERE r.revision=(SELECT max(revision) FROM initiative_revisions WHERE initiative=i.id)
+			ORDER BY i.rowid DESC`)
+			.all();
+		// Unchanged members can belong to several revisions. Only their latest assignment matters.
+		const latest = this.db
+			.query<Assignment & { initiative: string; revision: number }, []>(
+				`SELECT initiative, key, objective, max(revision) AS revision FROM initiative_assignments
+				GROUP BY initiative,key,objective ORDER BY initiative,key`,
+			)
+			.all();
+		const byPlan = Map.groupBy(latest, (row) => row.initiative);
+		return rows.map(({ id, request, graph, approval, active }) => {
+			const { title, members } = JSON.parse(graph) as Graph;
+			const assignments: Assignment[] = [];
+			const superseded: string[] = [];
+			for (const { key, objective, revision } of byPlan.get(id) ?? []) {
+				if (revision === active) assignments.push({ key, objective });
+				else superseded.push(objective);
+			}
+			return {
+				id,
+				request,
+				title,
+				pending: !approval,
+				assignments,
+				superseded,
+				proposed: approval
+					? []
+					: members.map(({ key, intent, waitsFor }) => ({
+							key,
+							intent,
+							waitsFor,
+						})),
+			};
+		});
+	}
+
 	list() {
 		return this.db
 			.query<{ id: string }, []>(

@@ -1,19 +1,20 @@
-import {
-	attachedFiles,
-	attachedMessage,
-	attachmentPicker,
-} from "./attachments.js";
+import { attachedMessage, attachmentPicker } from "./attachments.js";
 import { blockingDecisions, inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
-import { messageTitle } from "./message-editor.js";
 import {
 	bindObjectiveIntent,
 	conditions,
 	downloadPatch,
 	objectiveView,
 } from "./objective.js";
+import { objectiveTree, requestHref } from "./objective-tree.js";
 import { projectRulesAction, projectRulesView } from "./project-rules.js";
-import { bindProposal, planView, readProposal } from "./proposal.js";
+import {
+	bindProposal,
+	originalRequest,
+	planView,
+	readProposal,
+} from "./proposal.js";
 import {
 	loadSoundPreference,
 	observeEscalations,
@@ -53,16 +54,19 @@ const groups = {
 	stopped: "Stopped",
 };
 const pages = {
-	home: "Home",
 	inbox: "Inbox",
 	settings: "Settings",
-	requests: "Requests",
+	requests: "Objectives",
+	all: "Objectives",
 };
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
 let objective = null;
 let projectRules = null;
 let orchestration = null;
+let roots = [];
+const openParents = new Set();
+const foldedMatches = new Set();
 let review = null;
 let workerList = { sessions: [], available: true };
 let focusedDecision = null;
@@ -103,6 +107,7 @@ if (updateView) {
 	agent = updateView.agent;
 	selectedStep = updateView.selectedStep;
 	stepFilter = updateView.stepFilter;
+	for (const path of updateView.openParents ?? []) openParents.add(path);
 	for (const key of updateView.collapsed) collapsedGroups.add(key);
 	for (const id of updateView.recent) rememberObjective(id);
 }
@@ -122,6 +127,7 @@ function reloadForUpdate() {
 				selectedStep,
 				stepFilter,
 				collapsed: [...collapsedGroups],
+				openParents: [...openParents],
 				recent: [...recent.keys()],
 				scroll,
 				expanded: Array.from(
@@ -173,26 +179,19 @@ function route() {
 		return { screen: "requests", planId: decodeURIComponent(hash.slice(11)) };
 	if (hash.startsWith("request/"))
 		return { screen: "requests", requestId: decodeURIComponent(hash.slice(8)) };
-	if (hash === "requests" || hash === "initiatives")
-		return {
-			screen: "requests",
-			pendingPlans: params.get("filter") === "plans",
-		};
+	if (["requests", "initiatives", "all"].includes(hash))
+		return { screen: "all", pendingPlans: params.get("filter") === "plans" };
 	if (hash.startsWith("objective/"))
 		return {
 			screen: "objective",
-			id: hash.slice(10),
+			id: decodeURIComponent(hash.slice(10)),
 			review: Number(params.get("review")),
 		};
 	if (hash === "inbox")
 		return { screen: "inbox", decision: params.get("decision") };
 	return {
 		screen:
-			hash === "all" ||
-			Object.hasOwn(groups, hash) ||
-			Object.hasOwn(pages, hash)
-				? hash
-				: "home",
+			Object.hasOwn(groups, hash) || Object.hasOwn(pages, hash) ? hash : "all",
 	};
 }
 function question(job) {
@@ -201,6 +200,7 @@ function question(job) {
 	);
 }
 function group(job) {
+	if (job.category) return job.category;
 	const category = objectiveGroup(job, question(job));
 	if (category === "review" && job.phase === "needs_attention") return "failed";
 	if (category !== "done" || !job.pullRequest) return category;
@@ -209,6 +209,7 @@ function group(job) {
 	return job.pullRequest.state === "open" ? "pr-open" : "pr-attention";
 }
 function signal(job) {
+	if (job.signal) return job.signal;
 	if (job.status === "done")
 		return ["Review accepted", pullRequestLabel(job.pullRequest)]
 			.filter(Boolean)
@@ -217,7 +218,9 @@ function signal(job) {
 	const decision = question(job);
 	if (decision) return decision.text;
 	if (job.phase === "waiting")
-		return job.blockedBy.join(" · ") || "Waiting for prerequisites";
+		return job.waiting
+			? `Waiting for ${job.waiting}`
+			: job.blockedBy.join(" · ") || "Waiting for prerequisites";
 	if (job.phase === "ready")
 		return [pullRequestLabel(job.pullRequest), "Review available"]
 			.filter(Boolean)
@@ -230,29 +233,31 @@ function signal(job) {
 	if (job.phase === "queued") return "Waiting to start";
 	if (job.progress?.total && job.progress.done === job.progress.total)
 		return "All steps complete";
-	return job.steps.find((s) => s.state === "ready")?.title || "Planning";
+	return job.steps?.find((s) => s.state === "ready")?.title || "Planning";
 }
 function navLink(key, label, glyph, count) {
-	const active = route().screen === key;
+	const { screen } = route();
+	const active =
+		screen === key || (key === "all" && Object.hasOwn(groups, screen));
 	return `<a class="nav ${active ? "active" : ""}" ${count === 0 ? 'data-empty="true"' : ""} ${active ? 'aria-current="page"' : ""} href="#${key}">
    ${glyph}<span>${label}</span>${count === undefined ? "" : `<small>${count}</small>`}</a>`;
 }
 function updateNav() {
-	const recentJobs = [...recent.keys()]
+	const recentLinks = [...recent.keys()]
 		.reverse()
-		.map((id) => overview.objectives.find((j) => j.id === id))
-		.filter(Boolean);
-	const recentLinks = recentJobs.map(
-		(
-			j,
-		) => `<a class="nav${route().id === j.id ? " active" : ""}" ${route().id === j.id ? 'aria-current="page"' : ""} href="${href(j.id)}" title="${esc(j.title)}">
-   ${icon("clock-counter-clockwise")}<span>${esc(j.title)}</span></a>`,
-	);
+		.map((path) => roots.find((root) => root.path === path))
+		.filter(Boolean)
+		.map((job) => {
+			const active =
+				job.path === location.hash.split("?")[0] ||
+				job.children?.some((child) => child.id && child.id === objective?.id) ||
+				(objective && objective.id === job.id) ||
+				(job.plan?.id && job.plan.id === route().planId);
+			return `<a class="nav${active ? " active" : ""}" ${active ? 'aria-current="page"' : ""} href="${esc(job.path)}" title="${esc(job.title)}">${icon("clock-counter-clockwise")}<span>${esc(job.title)}</span></a>`;
+		});
 	const html = `
-   ${navLink("home", pages.home, icon("stack"))}
-   ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
+   ${navLink("all", pages.all, icon("list"), roots.length)}
    ${navLink("inbox", pages.inbox, icon("tray"), blockingDecisions(overview.items).length)}
-   ${navLink("requests", pages.requests, icon("file-text"))}
    ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}
    <details id="workspace-tools" class="nav-tools"><summary>Workspace tools</summary>
     ${navLink("settings", pages.settings, icon("sliders"))}
@@ -276,121 +281,9 @@ function updateNav() {
 	}
 	$("#projectName").textContent = overview.project || "Local factory";
 }
-function homeSection(key, title, items, empty, links) {
-	return `<section class="home-section home-${key}" aria-labelledby="home-${key}">
-		<header>${statusIcon(key)}<h2 id="home-${key}">${title}</h2><span>${items.length}</span></header>
-		${
-			items.length
-				? `<ul class="home-items">${items
-						.slice(0, 3)
-						.map(
-							({ path, title, subtitle }) =>
-								`<li><a class="home-result" href="${esc(path)}"><span><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span>${icon("arrow-right")}</a></li>`,
-						)
-						.join("")}</ul>`
-				: `<p>${empty}</p>`
-		}
-		${links.length ? `<footer>${links.map(([to, label]) => `<a class="home-more" href="#${to}">${label} ${icon("arrow-right")}</a>`).join("")}</footer>` : ""}
-	</section>`;
-}
-
-function homeView() {
-	const jobs = overview.objectives;
-	const byId = new Map(jobs.map((job) => [job.id, job]));
-	const recentJobs = (key, matches) =>
-		jobs.filter(matches).sort((a, b) => newestFirst(a, b, key));
-	const decisions = blockingDecisions(overview.items).map((entry) => ({
-		path: `#inbox?decision=${encodeURIComponent(entry.ref)}`,
-		title: entry.text,
-		subtitle: byId.get(entry.objective)?.title ?? entry.objective,
-	}));
-	const failed = recentJobs(
-		"review",
-		(job) => job.phase === "needs_attention",
-	).map((job) => ({
-		path: href(job.id),
-		title: job.title,
-		subtitle: "Verification failed",
-	}));
-	const reviews = recentJobs("review", (job) => job.phase === "ready").map(
-		(job) => ({
-			path: href(job.id, job.reviewOrder),
-			title: job.title,
-			subtitle:
-				[
-					job.reviewOrder && `Review ${job.reviewOrder}`,
-					pullRequestLabel(job.pullRequest),
-				]
-					.filter(Boolean)
-					.join(" · ") || "Ready for review",
-		}),
-	);
-	const running = recentJobs("running", isInProgress).map((job) => ({
-		path: href(job.id),
-		title: job.title,
-		subtitle: runningActivity(job) || signal(job),
-	}));
-	const completed = recentJobs("done", (job) => job.status === "done").map(
-		(job) => ({
-			path: href(job.id, job.reviewOrder),
-			title: job.title,
-			subtitle: signal(job),
-		}),
-	);
-	const count = (amount, label) =>
-		`${amount} ${label}${amount === 1 ? "" : "s"}`;
-	const pendingPlans = (orchestration?.plans ?? [])
-		.filter(needsPlanReview)
-		.map((plan) => ({
-			path: planHref(plan.id),
-			title: plan.revisions[0].graph.title,
-			subtitle: "Plan awaiting approval",
-		}));
-	const attentionLinks = [];
-	if (decisions.length) attentionLinks.push(["inbox", "Open inbox"]);
-	if (failed.length)
-		attentionLinks.push(["failed", `Verification failures (${failed.length})`]);
-	if (pendingPlans.length === 1)
-		attentionLinks.push([pendingPlans[0].path.slice(1), "Review plan"]);
-	if (pendingPlans.length > 1)
-		attentionLinks.push([
-			"requests?filter=plans",
-			`Plans awaiting approval (${pendingPlans.length})`,
-		]);
-	const newButton = `<button type="button" class="btn primary" data-action="new">${icon("plus")}New request</button>`;
-	const summary = [
-		count(decisions.length, "blocking decision"),
-		`${count(reviews.length, "result")} awaiting review`,
-	];
-	if (failed.length) summary.push(count(failed.length, "verification failure"));
-	if (pendingPlans.length)
-		summary.push(`${count(pendingPlans.length, "plan")} awaiting approval`);
-	return `<div class="home">
-		${
-			jobs.length || pendingPlans.length
-				? `<div class="home-overview">
-			<div><h1>Overview</h1><p>${summary.join(" · ")}</p></div>
-			${newButton}
-		</div>`
-				: `<div class="home-intro">
-			<h1>From objectives to verified software.</h1>
-			<p>Submit work, make decisions, review results. Kiros handles the execution.</p>
-			${newButton}
-		</div>`
-		}
-		<div class="home-grid">
-			${homeSection("decision", "Needs you", [...decisions, ...failed, ...pendingPlans], "No decisions or verification failures.", attentionLinks)}
-			${homeSection("review", "Ready for review", reviews, "No results awaiting review.", reviews.length ? [["review", "Browse reviews"]] : [])}
-			${homeSection("running", "In progress", running, "No work in progress.", running.length ? [["running", "Browse work in progress"]] : [])}
-			${homeSection("done", "Completed", completed, "No accepted results yet.", completed.length ? [["done", "Browse completed objectives"]] : [])}
-		</div>
-		<a class="home-more" href="#all">All objectives ${icon("arrow-right")}</a>
-	</div>`;
-}
-
 function runningActivity(job) {
 	return job.steps
-		.filter((step) => step.state === "running")
+		?.filter((step) => step.state === "running")
 		.map((step) => step.title)
 		.join(" · ");
 }
@@ -403,10 +296,28 @@ function isInProgress(job) {
 	);
 }
 function miniProgress(job) {
-	if (!job.steps.length)
-		return '<span class="noData" aria-label="No plan yet">—</span>';
+	if (!job.steps?.length) return "";
 	const bars = job.steps.map((s) => `<i class="${esc(s.state)}"></i>`).join("");
 	return `<span class="bars" aria-hidden="true">${bars}</span><span>${job.progress.done}/${job.progress.total}</span>`;
+}
+const views = [
+	"all",
+	"decision",
+	"running",
+	"review",
+	"waiting",
+	"queued",
+	"done",
+	"stopped",
+];
+function matchesView(job, key) {
+	if (key === "all") return true;
+	if (key === "decision" && group(job) === "failed") return true;
+	if (key === "done") return job.status === "done" || group(job) === "done";
+	if (key === "running") return isInProgress(job);
+	if (key === "failed")
+		return group(job) === "failed" || job.phase === "needs_attention";
+	return group(job) === key;
 }
 function toolbar(screen) {
 	const runtimes = [
@@ -422,61 +333,114 @@ function toolbar(screen) {
 			...runtimes.map((value) => ({ value, label: names[value] || value })),
 		],
 	});
-	return `<div class="head"><h1>${groups[screen] || "All objectives"}</h1><span class="total" id="count"></span></div>
+	const tabs = views.map(
+		(key) =>
+			`<a href="#${key}" ${screen === key ? 'aria-current="page"' : ""}>${key === "all" ? "All" : groups[key]}<span id="count-${key}"></span></a>`,
+	);
+	return `<div class="head"><h1>Objectives</h1>
+ <button class="btn primary mobile-new" type="button" data-action="new">${icon("plus")}New objective</button>
  <div class="toolbar"><label class="lookup">${icon("magnifying-glass")}
- <input type="search" id="query" aria-label="Filter objectives" placeholder="Filter by title or ID" value="${esc(query)}"></label>
- ${ownerSelect}</div>
- <div class="columns"><span>Objective</span><span>Current activity</span><span>Agent</span><span>Steps</span></div><div id="rows"></div>`;
+ <input type="search" id="query" aria-label="Filter objectives" placeholder="Search objectives" value="${esc(query)}"></label>
+ ${ownerSelect}</div></div>
+ <nav id="status-views" aria-label="Objective status">${tabs.join("")}</nav>
+ <div class="columns"><span>Objective</span><span>Current activity</span><span>Agent</span><span>Progress</span></div><div id="rows"></div>`;
 }
 
 function queueSignal(job, screen) {
-	if (screen === "running") return runningActivity(job) || signal(job);
-	return screen === "failed" ? "Verification failed" : signal(job);
+	if (screen === "running" && !job.children)
+		return runningActivity(job) || signal(job);
+	return signal(job);
 }
-function queueRow(job, screen) {
+function queueRow(job, screen, child = false) {
 	const text = esc(queueSignal(job, screen));
 	const state =
-		screen === "running" || screen === "failed" ? screen : group(job);
+		!job.children && (screen === "running" || screen === "failed")
+			? screen
+			: group(job);
 	const runtime = job.ownerRuntime
 		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
-		: "—";
-	return `<a class="queueRow" href="${href(job.id)}"><span class="queueTitle"><span class="id">${esc(job.id)}</span>
- <b>${esc(job.title)}</b></span><span class="signal tone-${state}" title="${text}">${statusIcon(state, "activity-icon")}${text}</span>
- <span class="agent">${runtime}</span><span class="mini">${miniProgress(job)}</span></a>`;
+		: "";
+	const content = `<span class="queueTitle">${statusIcon(state, "activity-icon")}<b>${esc(job.title)}</b></span>
+ <span class="signal" title="${text}">${text}</span><span class="agent">${runtime}</span><span class="mini">${job.children ? icon("git-branch") + (job.plan.assignments.length || job.plan.proposed.length) : miniProgress(job)}</span>`;
+	const css = `queueRow${child ? " child-row" : ""}`;
+	if (!job.path) return `<div class="${css}">${content}</div>`;
+	const link = `<a class="${css}" href="${esc(job.path)}">${content}</a>`;
+	if (!job.children?.length) return link;
+	const expanded =
+		openParents.has(job.path) ||
+		(Boolean(screen !== "all" || query.trim() || agent) &&
+			!foldedMatches.has(job.path));
+	const id = `children-${encodeURIComponent(job.request.id)}`;
+	return `<div class="objective-branch"><button type="button" class="branch-toggle" data-action="branch" data-id="${esc(job.path)}" aria-label="Sub-objectives of ${esc(job.title)}" aria-expanded="${expanded}" aria-controls="${id}">${icon("caret-right")}</button>${link}</div>
+ <div role="group" aria-label="${esc(job.title)}" class="child-rows" id="${id}" ${expanded ? "" : "hidden"}>${job.children.map((part) => queueRow(part, screen === "running" && isInProgress(part) ? "running" : "all", true)).join("")}</div>`;
 }
+
+function searchable(job) {
+	return [
+		job.request?.text,
+		job.request?.id,
+		job.id,
+		job.title,
+		signal(job),
+		job.intent,
+		job.steps?.map((step) => step.title).join(" "),
+		job.plan?.id,
+	]
+		.filter(Boolean)
+		.join(" ");
+}
+
 function updateRows() {
-	const { screen } = route();
+	const { screen, pendingPlans } = route();
 	const needle = query.trim().toLocaleLowerCase();
-	const focusedGroup = ["running", "failed"].includes(screen);
-	const visible = overview.objectives.filter(
-		(j) =>
-			(screen === "all" ||
-				group(j) === screen ||
-				(screen === "done" && j.status === "done") ||
-				(screen === "running" && isInProgress(j)) ||
-				(screen === "failed" && j.phase === "needs_attention")) &&
-			(!agent || j.ownerRuntime === agent) &&
-			`${j.id} ${j.title} ${queueSignal(j, screen)}`
-				.toLocaleLowerCase()
-				.includes(needle),
-	);
-	$("#count").textContent = visible.length;
+	const byStatus = new Map(views.map((key) => [key, 0]));
+	const visible = [];
+	for (const job of roots) {
+		const rootMatch =
+			!needle || searchable(job).toLocaleLowerCase().includes(needle);
+		const matches = (part) =>
+			(!agent || agent === part.ownerRuntime) &&
+			(rootMatch || searchable(part).toLocaleLowerCase().includes(needle));
+		const children = job.children?.filter(matches);
+		const includeRoot = matches(job);
+		if (!includeRoot && !children?.length) continue;
+		function inView(key) {
+			if (key === "all") return true;
+			if (includeRoot && matchesView(job, key)) return true;
+			return key !== "done" && children?.some((part) => matchesView(part, key));
+		}
+		for (const [key, n] of byStatus) if (inView(key)) byStatus.set(key, n + 1);
+		if (!inView(screen) || (pendingPlans && !job.plan?.pending)) continue;
+		const parts = children?.filter(
+			(part) => screen === "all" || matchesView(part, screen),
+		);
+		visible.push(parts?.length ? { ...job, children: parts } : job);
+	}
+	for (const [key, n] of byStatus) {
+		const count = document.getElementById(`count-${key}`);
+		count.textContent = n;
+		count.parentElement.hidden = key === "stopped" && !n && screen !== key;
+	}
+
+	const focusedGroup = screen !== "all";
 	const sections = Object.entries(groups).map(([key, label]) => {
 		const jobs = visible
 			.filter((j) => (focusedGroup ? key === screen : group(j) === key))
 			.sort((a, b) => newestFirst(a, b, key));
 		if (!jobs.length) return "";
-		const heading = `${statusIcon(key)}${label}<small>${jobs.length}</small>`;
+		const heading = `${statusIcon(key)}${key === "decision" ? "Decisions and approvals" : label}<small>${jobs.length}</small>`;
 		const rows = jobs.map((job) => queueRow(job, screen)).join("");
 		if (screen !== "all")
-			return `<div class="group ${key}">${heading}</div>${rows}`;
+			return views.includes(screen)
+				? rows
+				: `<div class="group ${key}">${heading}</div>${rows}`;
 		return `<details data-objective-group="${key}"${collapsedGroups.has(key) ? "" : " open"}>
 			<summary class="group ${key}" id="group-${key}">${heading}${icon("caret-down", "group-toggle")}</summary>${rows}
 		</details>`;
 	});
 	const html =
 		sections.join("") ||
-		`<p class="empty">${overview.objectives.length ? "No objectives match this view." : "The queue is empty. Choose New request to get started."}</p>`;
+		`<p class="empty">${roots.length ? "No objectives match this view." : "Choose New objective to get started."}</p>`;
 	if (html !== lastRows || !$("#rows").childElementCount) {
 		$("#rows").innerHTML = html;
 		lastRows = html;
@@ -491,8 +455,8 @@ function focusSelector(element) {
 		.join("");
 	return `#${CSS.escape(scope.id)} ${element.localName}${attributes}`;
 }
-function triageOutcome(request, plans) {
-	const { route, triage, objective } = request;
+function triageOutcome(request) {
+	const { route, triage } = request;
 	if (!route)
 		return triage?.terminal ? "<p>Kiros is reviewing your request.</p>" : "";
 	const detail = (label, value) => `<p><b>${label}</b> ${esc(value)}</p>`;
@@ -507,10 +471,7 @@ function triageOutcome(request, plans) {
 		case "reproduced":
 			return (
 				detail("Observed failure", route.scenario) +
-				detail("Regression check", route.regressionCheck) +
-				(objective
-					? `<p><a href="${href(objective)}">Open the queued fix</a></p>`
-					: "")
+				detail("Regression check", route.regressionCheck)
 			);
 		case "unreproduced":
 			return (
@@ -521,6 +482,7 @@ function triageOutcome(request, plans) {
 			const pending = blockingDecisions(overview.items).find(
 				(entry) => entry.objective === triage?.objective,
 			);
+			if (!pending && triage) return detail("Answered", route.question);
 			const destination = pending
 				? `#inbox?decision=${encodeURIComponent(pending.ref)}`
 				: "#inbox";
@@ -535,77 +497,29 @@ function triageOutcome(request, plans) {
 				"<p>The triage agent can try a change, undo it and update its recommendation.</p>"
 			);
 		case "objective":
-			return (
-				detail("Acceptance criteria", route.acceptance) +
-				(objective
-					? `<p><a href="${href(objective)}">Open objective</a></p>`
-					: "")
-			);
+			return detail("Acceptance criteria", route.acceptance);
 		case "initiative":
-			return plans.some(
-				(plan) =>
-					plan.revisions[0].graph.title.trim() === route.proposal.trim(),
-			)
-				? ""
-				: detail("Suggested plan", route.proposal);
+			return detail("Suggested plan", route.proposal);
 		default:
 			return "";
 	}
 }
 
-const requestHref = (id) => `#request/${encodeURIComponent(id)}`;
-const planHref = (id) => `#initiative/${encodeURIComponent(id)}`;
-
-const outcomeLabels = {
-	available: "Answer available",
-	existing: "Related work",
-	reproduced: "Fix identified",
-	unreproduced: "Investigation report",
-	decision: "Needs your answer",
-	prototype: "Experiment proposed",
-	objective: "Objective created",
-	initiative: "Plan proposed",
-};
-
-function needsPlanReview(plan) {
-	return !plan.revisions[0].approval;
-}
-
-function requestStatus(request, plans) {
-	if (plans.length)
-		return plans.some(needsPlanReview)
-			? "Plan awaiting approval"
-			: "Plan approved";
-	return (
-		outcomeLabels[request.route?.kind] ??
-		(request.triage?.terminal ? "Reviewing request" : "Awaiting triage")
-	);
-}
-
-function requestDetail(request, plans, dispatch) {
+function requestDetail(request, summary, dispatch) {
 	const { triage, route } = request;
 	const blocked = dispatch.tickets.find(
 		(ticket) => ticket.objective === triage?.objective,
 	)?.blocked;
 	return `<section class="initiative-page request-page">
-		<a class="back" href="#requests">${icon("arrow-left")}All requests</a>
+		<a class="back" href="#all">${icon("arrow-left")}Objectives</a>
 		<header class="request-header">
-			<h1>${esc(messageTitle(request.text))}</h1>
-			<p>${requestStatus(request, plans)}</p>
+			<h1>${esc(summary.title)}</h1>
+			<p>${esc(summary.signal)}</p>
 		</header>
 		<section class="request-result" aria-labelledby="request-result">
 			<h2 id="request-result">Outcome</h2>
-			${triageOutcome(request, plans)}
-			${plans
-				.map(
-					(plan) => `<article class="request-plan">
-				<h3>${esc(plan.revisions[0].graph.title)}</h3>
-				<p>${plan.revisions[0].graph.members.length} objectives · ${needsPlanReview(plan) ? "Awaiting approval" : "Approved plan"}</p>
-				<a class="btn" href="${planHref(plan.id)}">${needsPlanReview(plan) ? "Review plan" : "Open plan"}</a>
-			</article>`,
-				)
-				.join("")}
-			${blocked ? `<p class="plan-blocker">${esc(blocked)}</p>` : ""}
+			${triageOutcome(request)}
+ ${blocked ? `<p class="plan-blocker">${esc(blocked)}</p>` : ""}
 			${
 				!route && !triage?.terminal
 					? `<form class="initiative-form" data-launch-triage="${esc(request.id)}">
@@ -615,87 +529,25 @@ function requestDetail(request, plans, dispatch) {
 					: ""
 			}
 		</section>
-		<h2>Original request</h2>
-		<p class="message-text">${attachedMessage(request.text, request.files)}</p>
-		${attachedFiles(request.files)}
-		${
-			route || triage
-				? `<details id="request-evidence">
-			<summary>Evidence and triage details</summary>
-			${route ? `<p>${esc(route.rationale)}</p><ul>${route.evidence.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}
-			${triage ? `<a href="${href(triage.objective)}">Open triage session</a>` : ""}
-		</details>`
-				: ""
-		}
-	</section>`;
+		${originalRequest(request)}
+ </section>`;
 }
 
-function requestsView(data, { requestId, planId, pendingPlans }) {
-	if (!data) return '<p class="empty" role="status">Loading requests…</p>';
-	const { plans, requests, current, dispatch } = data;
-	if (planId) {
-		const request = requests.find(({ id }) => id === current.request);
-		return planView(current, request, request && requestHref(request.id));
-	}
-	if (requestId) {
-		const request = requests.find(({ id }) => id === requestId);
-		return request
-			? requestDetail(
-					request,
-					plans.filter((plan) => plan.request === requestId),
-					dispatch,
-				)
-			: '<p class="empty">This request is unavailable. <a href="#requests">Back to Requests</a></p>';
-	}
-	const requestIds = new Set(requests.map(({ id }) => id));
-	const byRequest = new Map();
-	const standalone = [];
-	for (const plan of plans) {
-		if (!requestIds.has(plan.request)) {
-			standalone.push(plan);
-			continue;
-		}
-		const linked = byRequest.get(plan.request) ?? [];
-		linked.push(plan);
-		byRequest.set(plan.request, linked);
-	}
-	const rows = [
-		...requests.map((request) => {
-			const linked = byRequest.get(request.id) ?? [];
-			return {
-				path: requestHref(request.id),
-				title: messageTitle(request.text),
-				status: requestStatus(request, linked),
-				pending: linked.some(needsPlanReview),
-			};
-		}),
-		...standalone.map((plan) => ({
-			path: planHref(plan.id),
-			title: plan.revisions[0].graph.title,
-			status: needsPlanReview(plan)
-				? "Plan awaiting approval"
-				: "Plan approved",
-			pending: needsPlanReview(plan),
-		})),
-	].filter((row) => !pendingPlans || row.pending);
-	return `<section class="initiative-page request-page">
-		<header class="request-header">
-			<div><h1>${pendingPlans ? "Plans awaiting approval" : "Requests"}</h1>
-				${pendingPlans ? '<a href="#requests">All requests</a>' : ""}
-			</div>
-			<button class="btn primary" data-action="new">${icon("plus")}New request</button>
-		</header>
-		${
-			rows.length
-				? `<ul class="request-list">${rows.map((row) => `<li><a href="${row.path}"><strong>${esc(row.title)}</strong><small>${row.status}</small>${icon("arrow-right")}</a></li>`).join("")}</ul>`
-				: `<p>${pendingPlans ? "No plans are waiting for approval." : "No requests yet. Choose New request to get started."}</p>`
-		}
-	</section>`;
+function requestView() {
+	if (!orchestration)
+		return '<p class="empty" role="status">Loading objective…</p>';
+	const { request, current, dispatch } = orchestration;
+	const summary = orchestration.root;
+	if (!summary || !request)
+		return '<p class="empty">This objective is unavailable. <a href="#all">Back to Objectives</a></p>';
+	return current
+		? planView(current, request, summary)
+		: requestDetail(request, summary, dispatch);
 }
 
 function render() {
 	const page = route();
-	const { screen, id, decision } = page;
+	const { screen, decision } = page;
 	const view = $("#view");
 	const rowsBefore = $("#rows");
 	const queueOffset = lastContent && rowsBefore?.scrollTop;
@@ -713,33 +565,33 @@ function render() {
 		}
 	}
 	updateNav();
-	$("#path").textContent =
-		(overview.project || "Factory") +
-		" / " +
-		(screen === "objective" ? id : pages[screen] || "Work queue");
-	document.title = `${
-		screen === "objective"
-			? objective?.title || id
-			: pages[screen] || groups[screen] || "Factory"
-	} · Kiros`;
+	const label =
+		objective?.title ||
+		orchestration?.current?.revisions[0].graph.title ||
+		pages[screen] ||
+		groups[screen] ||
+		"Objectives";
+	$("#path").textContent = `${overview.project || "Factory"} / ${label}`;
+	document.title = `${label} · Kiros`;
 	let html;
-	if (screen === "objective") {
-		html =
-			objective?.id === id
-				? objectiveView(objective, {
-						objectives: overview.objectives,
-						workerList,
-						filter: stepFilter,
-						step: selectedStep,
-						review,
-					})
-				: `<p class="empty" role="status">${icon("circle-notch", "spin inline-spinner")}Loading objective…</p>`;
+	if (screen === "objective" || (screen === "requests" && objective)) {
+		const parent = orchestration?.root?.children ? orchestration.root : null;
+		html = objective
+			? objectiveView(objective, {
+					objectives: overview.objectives,
+					workerList,
+					filter: stepFilter,
+					step: selectedStep,
+					review,
+					parent,
+					request: orchestration?.request,
+					activity: orchestration?.activity,
+				})
+			: '<p class="empty" role="status">Loading objective…</p>';
 	} else if (screen === "requests") {
-		html = requestsView(orchestration, page);
+		html = requestView();
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
-	} else if (screen === "home") {
-		html = homeView();
 	} else if (screen === "settings") {
 		html = settingsView() + projectRulesView(projectRules);
 	} else {
@@ -750,7 +602,7 @@ function render() {
 		if (
 			!lastContent ||
 			screen === "objective" ||
-			Object.hasOwn(pages, screen) ||
+			(screen !== "all" && Object.hasOwn(pages, screen)) ||
 			!$("#query") ||
 			(document.activeElement !== $("#query") &&
 				!document.querySelector('.toolbar [aria-expanded="true"]'))
@@ -762,6 +614,8 @@ function render() {
 							$(selector)?.scrollTop,
 						])
 					: [];
+			const folded =
+				lastContent && view.querySelector("#sub-objectives:not([open])");
 			const expanded = new Set(
 				lastContent
 					? Array.from(view.querySelectorAll("details[open]"), (el) => el.id)
@@ -840,6 +694,8 @@ function render() {
 			} else bindProposal(editor);
 			for (const details of view.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
+			if (folded)
+				view.querySelector("#sub-objectives")?.removeAttribute("open");
 			bindObjectiveIntent(view);
 			for (const [selector, top] of viewScroll)
 				if (top) $(selector)?.scrollTo({ top });
@@ -861,6 +717,11 @@ function render() {
 	const rows = $("#rows");
 	if (rows) {
 		updateRows();
+		if (rows !== rowsBefore)
+			$("#status-views [aria-current]")?.scrollIntoView({
+				block: "nearest",
+				inline: "nearest",
+			});
 		if (rows !== rowsBefore && queueOffset) rows.scrollTop = queueOffset;
 	}
 	if (focus && !active.isConnected) {
@@ -883,42 +744,42 @@ function render() {
 // A navigation or a more recent read supersedes every older response.
 async function refresh(soundsOnly = false) {
 	const version = ++requestVersion;
-	const { screen, id, planId, review: pinnedReview } = route();
+	const page = route();
+	const { screen, planId, review: pinnedReview } = page;
 	reading = true;
 	try {
-		const overviewRead = api("web.overview").then((factory) => {
-			if (version === requestVersion) observeEscalations(factory.items);
-			return factory;
-		});
-		if (soundsOnly) {
-			await overviewRead;
-			return;
-		}
-		const [factory, detail, sessions, rules, initiativeData] =
+		const factory = await api("web.overview");
+		if (version !== requestVersion) return;
+		observeEscalations(factory.items);
+		if (soundsOnly) return;
+		const plan =
+			screen === "requests" &&
+			factory.plans.find((item) =>
+				planId ? item.id === planId : item.request === page.requestId,
+			);
+		const source =
+			(screen === "objective" || screen === "requests") &&
+			factory.requests.find((item) =>
+				screen === "requests"
+					? item.id === (plan?.request ?? page.requestId)
+					: item.objective === page.id,
+			);
+		const id =
+			page.id ??
+			(source?.objective &&
+			factory.objectives.some((item) => item.id === source.objective)
+				? source.objective
+				: null);
+		const [detail, sessions, rules, request, current, dispatch] =
 			await Promise.all([
-				overviewRead,
-				screen === "objective" ? api("objective.get", { id }) : null,
-				screen === "objective" ? api("web.workers", { id }) : null,
+				id ? api("objective.get", { id }) : null,
+				id ? api("web.workers", { id }) : null,
 				screen === "settings"
 					? api("web.projectRules").catch((error) => ({ error: error.message }))
 					: null,
-				screen === "requests"
-					? Promise.all([
-							api("initiative.list"),
-							api("request.list"),
-							planId ? api("initiative.get", { id: planId }) : null,
-							api("dispatch.status"),
-						]).then(([plans, requests, current, dispatch]) => ({
-							plans,
-							requests,
-							current,
-							dispatch,
-						}))
-					: screen === "home"
-						? api("initiative.list")
-								.then((plans) => ({ plans }))
-								.catch(() => null)
-						: null,
+				source ? api("request.get", { id: source.id }) : null,
+				plan ? api("initiative.get", { id: plan.id }) : null,
+				source && !id && !plan ? api("dispatch.status") : null,
 			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
@@ -943,8 +804,27 @@ async function refresh(soundsOnly = false) {
 		if (version !== requestVersion) return;
 		overview = factory;
 		projectRules = rules;
-		orchestration = initiativeData;
-		if (detail && objective?.id !== id) rememberObjective(id);
+		roots = objectiveTree(factory, group);
+
+		const root = roots.find(
+			(item) =>
+				(source && item.request?.id === source.id) ||
+				(id &&
+					(item.id === id || item.children?.some((child) => child.id === id))),
+		);
+		const item = root?.children?.find((child) => child.id === id) ?? root;
+		const activity =
+			item?.phase === "waiting" && item.waiting
+				? `Waiting for ${item.waiting}`
+				: item?.phase === "executing"
+					? runningActivity(item)
+					: "";
+		orchestration = { request, current, dispatch, root, activity };
+		if (
+			root &&
+			(!lastContent || objective?.id !== id || !recent.has(root.path))
+		)
+			rememberObjective(root.path);
 		objective = detail;
 		workerList = sessions;
 		review = saved;
@@ -954,7 +834,7 @@ async function refresh(soundsOnly = false) {
 	} catch (error) {
 		if (soundsOnly || version !== requestVersion) return;
 		if (screen === "objective" && error.message === "Unknown objective.") {
-			recent.delete(id);
+			recent.delete(href(page.id));
 			location.hash = "#all";
 			tell("This objective is no longer available.");
 			return;
@@ -1123,10 +1003,10 @@ function newRequest() {
 				];
 		form(
 			{
-				title: "New request",
+				title: "New objective",
 				description: direct
 					? "Add an objective to the queue. You can start it later."
-					: "Kiros checks your request and proposes the next step.",
+					: "Describe the outcome you want. Kiros works out the steps.",
 				attach: true,
 				attachmentEntries: draft.files,
 				fields: [
@@ -1139,7 +1019,7 @@ function newRequest() {
 					},
 					...fields,
 				],
-				submit: direct ? "Add to queue" : "Submit request",
+				submit: direct ? "Add to queue" : "Create objective",
 			},
 			async ({ parent, condition, runtime, fileIds }, data) => {
 				const text = String(data.get("text") ?? "");
@@ -1174,7 +1054,7 @@ function newRequest() {
 			: `<details class="request-options"><summary>Advanced options</summary>${switchButton}</details>`;
 		$("#fields").insertAdjacentHTML(
 			"beforeend",
-			`${authorization}${direct ? "" : '<p class="fine">Kiros can start one objective. You still need to approve plans for initiatives.</p>'}${options}`,
+			`${authorization}${direct ? "" : '<p class="fine">If Kiros splits the work, you approve the plan first.</p>'}${options}`,
 		);
 		if (!direct)
 			$(".request-options summary").after(
@@ -1314,7 +1194,7 @@ function objectiveAction(action, retry, index) {
 			async () => {
 				await api(deleting ? "objective.delete" : "objective.stop", { id });
 				if (deleting) {
-					recent.delete(id);
+					recent.delete(href(page.id));
 					location.hash = "#all";
 					return "Objective deleted.";
 				}
@@ -1445,17 +1325,17 @@ function search() {
 	dialogAttachments?.dispose();
 	dialogAttachments = null;
 	submitForm = null;
-	const hits = overview.objectives.map((job) => {
+	const hits = roots.map((job) => {
 		const state = group(job);
 		const label = state === "failed" ? "Verification failed" : groups[state];
-		return `<a class="hit" role="option" aria-selected="false" href="${href(job.id)}" data-filter="${esc(`${job.title} ${job.id}`)}">${statusIcon(state)}<span>${esc(job.title)}<small>${esc(job.id)} · ${label}</small></span><span class="return-key" aria-hidden="true">↵</span></a>`;
+		return `<a class="hit" role="option" aria-selected="false" href="${esc(job.path)}" data-filter="${esc([job, ...(job.children ?? [])].map(searchable).join(" "))}">${statusIcon(state)}<span>${esc(job.title)}<small>${label}</small></span><span class="return-key" aria-hidden="true">↵</span></a>`;
 	});
 	$("#fields").hidden = false;
 	$("#fields").innerHTML =
 		`<div class="command"><header class="command-search">${icon("magnifying-glass")}
 		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title, ID, or command">
 		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
-		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives"><button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New request" data-keep-command-open>${icon("plus")}<span>New request</span><span class="return-key" aria-hidden="true">↵</span></button>${hits.join("")}</div>
+		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives"><button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New objective" data-keep-command-open>${icon("plus")}<span>New objective</span><span class="return-key" aria-hidden="true">↵</span></button>${hits.join("")}</div>
 		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
 	openDialog("Search objectives", "search");
 	$(".command-close").onclick = () => modal.close();
@@ -1637,7 +1517,7 @@ async function initiativeAction(form) {
 		tell(
 			result.closed
 				? "Verified on target."
-				: "Target QA did not close the initiative.",
+				: "The objective still needs verification.",
 		);
 	else
 		tell(
@@ -1679,6 +1559,7 @@ document.addEventListener("submit", async (event) => {
 
 document.addEventListener("input", (e) => {
 	if (e.target.id === "query") {
+		foldedMatches.clear();
 		query = e.target.value;
 		updateRows();
 	}
@@ -1694,6 +1575,7 @@ document.addEventListener("change", (e) => {
 			});
 	}
 	if (e.target.matches('.select[data-name="owner"]')) {
+		foldedMatches.clear();
 		agent = e.detail.value;
 		updateRows();
 	}
@@ -1722,7 +1604,20 @@ document.addEventListener("click", (event) => {
 	const button = event.target.closest("[data-action]");
 	if (!button) return;
 	const { action, id } = button.dataset;
-	if (action === "test-sound") {
+	if (action === "branch") {
+		lastRows = "";
+		const next = button.getAttribute("aria-expanded") !== "true";
+		if (next) {
+			openParents.add(id);
+			foldedMatches.delete(id);
+		} else {
+			openParents.delete(id);
+			foldedMatches.add(id);
+		}
+		button.setAttribute("aria-expanded", String(next));
+		document.getElementById(button.getAttribute("aria-controls")).hidden =
+			!next;
+	} else if (action === "test-sound") {
 		testSound().then((played) => {
 			if (!played)
 				tell("Sound is unavailable. Check your browser’s audio settings.");
@@ -1791,8 +1686,14 @@ window.addEventListener("hashchange", () => {
 	review = null;
 	orchestration = null;
 	lastContent = "";
-	query = "";
-	agent = "";
+	if (
+		!$("#rows") ||
+		!(route().screen === "all" || Object.hasOwn(groups, route().screen))
+	) {
+		query = "";
+		agent = "";
+	}
+	foldedMatches.clear();
 	toggleMenu(false);
 	render();
 	if (!route().decision) $("#view").scrollTo(0, 0);

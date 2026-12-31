@@ -1,16 +1,16 @@
 # Kiros Web
 
-## Home
+## Find an objective
 
-**Home** shows decisions and verification failures that need attention, results ready for review, work in progress, and completed objectives. Each section shows up to three items. Open **Verification failures** to see all failed checks. Open **All objectives** for the full queue and its filters.
+Kiros opens on **Objectives**. Search by original wording, title or ID. Combine search with the agent and status filters. **Needs you** includes decisions, plan approvals and failed checks. **Waiting** shows what blocks each matching child. An objective with one active part and one waiting part appears once in each view.
 
-Use **New request** to describe the outcome and attach any context. Kiros starts triage when you submit. Keep **Start work automatically after triage** selected to authorize a single objective to start when it is eligible. Initiatives still require plan approval. Open **Advanced options** to choose a triage runtime or queue an objective directly.
+## Follow an objective
 
-## Requests and plans
+Choose **New objective**, describe the outcome and attach any context. **Create objective** opens a page that keeps your original request alongside the answer, work or proposed plan. Leave **Start work automatically after triage** checked to authorize work on a single objective. **Advanced options** lets you choose the triage runtime or queue an objective directly.
 
-Submitting a request opens that request in **Requests**. Return to it for an answer, a question, a linked objective, or a proposed plan. Use **Review plan** to read the objectives, dependencies, and acceptance criteria before approving a revision. Use **Back to request** to return to the original conversation.
+**Objectives** shows one row per ask. If Kiros splits the work, use the arrow beside the title to see the sub-objectives and what each one needs. Use the right and left arrow keys to expand or collapse a focused row. Filtering by a child’s title opens its parent. The link at the top of a child’s page takes you back to the parent.
 
-**Home** links to plans that need approval. After approval, the plan shows progress and the obstacles to the next action. Use **Plan controls** to start a coordinator for an approved plan or manage its launch and QA grants.
+Open the parent to check dependencies, acceptance criteria and test commands before approving each revision. Use **Plan controls** to restart coordination or change launch and verification permissions. Finishing the parts still leaves a final check on the target branch.
 
 ## Decisions and updates
 
@@ -18,7 +18,7 @@ Submitting a request opens that request in **Requests**. Return to it for an ans
 
 ## Review a result
 
-Open a result from **Ready for review** to read that version. Use the review versions on the objective or in the reader to revisit earlier results. The address bar keeps the selected version across reloads. When the latest passing review is ready, use **Mark as done** to mark the objective complete. The pull request status appears separately from the acceptance status.
+Open a result from **In review** to read that version. Use the review versions on the objective or in the reader to revisit earlier results. The address bar keeps the selected version across reloads. When the latest passing review is ready, use **Mark as done** to mark the objective complete. The pull request status appears separately from the acceptance status.
 
 ## Which action should I use?
 

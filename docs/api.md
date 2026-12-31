@@ -157,6 +157,7 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | --- | --- |
 | `request.submit` | id, text, [attachments], [requirements], [decisions], [fileIds] |
 | `request.list` | — |
+| `request.get` | id |
 | `request.launch` | id, [runtime], [authorizeWork] |
 | `initiative.propose` | id, request, [requestRevision], revision, graph |
 | `initiative.begin` | id, revision, [evidence], [runtime], [authorizeMembers], [authorizeReviews], [authorizeQa], [qaCommands] |
@@ -202,7 +203,7 @@ Read the `followUp` object returned by `objective.get` to track progress.
 | `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`], [fileIds] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
-`web.overview` is specific to the browser server. It returns `project` (the repository directory name), `objectives` (the rows from `objective.list` with `includeSteps: true`) and `items` (unanswered inbox entries in this repository). An empty project returns empty arrays for both lists.
+`web.overview` returns the project name and four arrays. `objectives` includes steps and prerequisite edges with their matching proofs. `items` contains unanswered inbox entries. `requests` links the original text to admitted work. `plans` supplies proposed and active assignments, superseded IDs and current target verification (`verified`, `failed` or `null`). The browser joins these by ID. Load a full request with `request.get` and a plan with `initiative.get`.
 
 `web.waitForInput` opens a blocking decision. `web.clarify` returns `{answer}` from a temporary fork of the owner session. Pass `owner.token` as `owner` and an empty array followed by up to ten alternating messages as `history`. Include the reference and revision for a pending decision. Reopen the chat if the owner or decision changes. Prerequisite changes reject mismatched `previous` lists. Use `done` for human acceptance and `merged` for the latest verified review’s GitHub merge.
 
