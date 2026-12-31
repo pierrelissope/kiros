@@ -230,12 +230,32 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 			"frame-ancestors 'self'",
 		);
 		expect(await full.text()).toBe(html);
+		expect(full.headers.get("content-security-policy")).toContain(
+			"script-src 'none'",
+		);
+		url.searchParams.set("mode", "reader");
+		const interactive = await fetch(url);
+		const policy = interactive.headers.get("content-security-policy") ?? "";
+		const nonce = policy.match(/script-src 'nonce-([^']+)'/)?.[1];
+		expect(nonce).toBeTruthy();
+		expect(policy).toContain("connect-src 'none'");
+		expect(policy).not.toContain("allow-same-origin");
+		expect(await interactive.text()).toContain(`<script nonce="${nonce}">`);
+		const again = await fetch(url);
+		expect(again.headers.get("content-security-policy")).not.toContain(
+			String(nonce),
+		);
+		await again.body?.cancel();
 		url.searchParams.set("download", "1");
 		const download = await fetch(url);
 		expect(download.headers.get("content-disposition")).toBe(
 			`attachment; filename="kiros-review-${saved.number}.html"`,
 		);
 		expect(await download.text()).toBe(html);
+		expect(download.headers.get("content-security-policy")).toContain(
+			"script-src 'none'",
+		);
+		url.searchParams.delete("mode");
 		url.searchParams.set("number", String(review.number));
 		expect((await fetch(url)).status).toBe(404);
 		url.searchParams.set("number", String(saved.number));

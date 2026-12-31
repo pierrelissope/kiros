@@ -24,6 +24,7 @@ import proposalEditor from "../web/proposal.js" with { type: "text" };
 import readerCss from "../web/reader.css" with { type: "text" };
 import readerHtml from "../web/reader.html" with { type: "text" };
 import reader from "../web/reader.js" with { type: "text" };
+import report from "../web/report.js" with { type: "text" };
 import sounds from "../web/sounds.js" with { type: "text" };
 import ui from "../web/ui.js" with { type: "text" };
 import workers from "../web/workers.js" with { type: "text" };
@@ -58,6 +59,7 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/read", ["text/html; charset=utf-8", String(readerHtml)]],
 	["/reader.css", ["text/css", readerCss]],
 	["/reader.js", ["text/javascript", reader]],
+	["/report.js", ["text/javascript", report]],
 	["/proposal.js", ["text/javascript", proposalEditor]],
 	["/app.js", ["text/javascript", app]],
 	["/attachments.js", ["text/javascript", attachments]],

@@ -1,8 +1,14 @@
+import reportCss from "../web/report-frame.css" with { type: "text" };
+import reportScript from "../web/report-frame.js" with { type: "text" };
 import type { Kiros } from "./core";
 import { type Review, reviewPath } from "./review";
 
-const reviewPolicy =
-	"default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox";
+// Only the embedded reader gets this exact script. The artifact stays on
+// an opaque origin, with no network, API, or parent DOM access.
+function reviewPolicy(nonce: string | null) {
+	const scripts = nonce ? `'nonce-${nonce}'` : "'none'";
+	return `default-src 'none'; script-src ${scripts}; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox${nonce ? " allow-scripts" : ""}`;
+}
 
 export function serveReview(core: Kiros, url: URL, headers: HeadersInit) {
 	const id = url.searchParams.get("objective");
@@ -20,11 +26,16 @@ export function serveReview(core: Kiros, url: URL, headers: HeadersInit) {
 	}
 	if (!review.html) return null;
 
+	const download = url.searchParams.get("download") === "1";
+	const nonce =
+		!download && url.searchParams.get("mode") === "reader"
+			? crypto.randomUUID()
+			: null;
 	const responseHeaders = new Headers(headers);
 	responseHeaders.set("Content-Type", "text/html; charset=utf-8");
-	responseHeaders.set("Content-Security-Policy", reviewPolicy);
+	responseHeaders.set("Content-Security-Policy", reviewPolicy(nonce));
 	responseHeaders.set("X-DNS-Prefetch-Control", "off");
-	if (url.searchParams.get("download") === "1")
+	if (download)
 		responseHeaders.set(
 			"Content-Disposition",
 			`attachment; filename="kiros-review-${number}.html"`,
@@ -33,8 +44,17 @@ export function serveReview(core: Kiros, url: URL, headers: HeadersInit) {
 	const pr = review.url && URL.parse(review.url);
 	const risk = review.risk;
 	const linkedPr = pr && ["http:", "https:"].includes(pr.protocol) ? pr : null;
-	if (!risk && !linkedPr) return response;
+	if (!nonce && !risk && !linkedPr) return response;
 	const rewriter = new HTMLRewriter();
+	if (nonce)
+		rewriter.onDocument({
+			end(document) {
+				document.append(
+					`<style>${reportCss}</style><script nonce="${nonce}">${reportScript}</script>`,
+					{ html: true },
+				);
+			},
+		});
 	if (linkedPr)
 		rewriter
 			.on("[data-kiros-review-pr]", {
