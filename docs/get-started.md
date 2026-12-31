@@ -27,6 +27,10 @@ kiros --version
 
 Add the `export` line to your shell profile to keep this path in new terminals.
 
+### Browse playbooks
+
+Run `kiros playbook` to list the available workflows. To read the guide for a new feature, open the file that `kiros playbook feature` points to.
+
 ### Choose how to run agents
 
 Both installations register skills for Codex and Claude Code. Check that `kiros skill kiros` prints a path, then open a fresh session in **your project**.

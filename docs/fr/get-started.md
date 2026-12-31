@@ -27,6 +27,10 @@ kiros --version
 
 Pour garder ce chemin dans les prochains terminaux, ajoute la ligne `export` à la configuration de ton shell.
 
+### Consulter les playbooks
+
+Lance `kiros playbook` pour voir les méthodes de travail disponibles. Pour lire le guide de développement d’une fonctionnalité, ouvre le fichier indiqué par `kiros playbook feature`.
+
 ### Choisir comment lancer les agents
 
 Les deux installations enregistrent les skills pour Codex et Claude Code. Vérifie que `kiros skill kiros` affiche un chemin, puis ouvre une nouvelle session dans **ton projet**.
