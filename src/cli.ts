@@ -58,57 +58,82 @@ const workflowMethods = new Set([
 
 const help = `Kiros · a local software factory
 
+  From objectives to verified software.
+  Run kiros install-skills to get started, then configure the project
+  with Claude Code or Codex. Run kiros web to submit work and review results.
+
+Open the project
+  kiros web [--port PORT]       Submit work, answer questions and review results locally
+
+Submit and track work
+  kiros add "objective" [pr patch report artifact ...] [--id ID] [--source ID] [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...
+  kiros run ID [codex|claude]     Launch the main agent in its checkout
+  kiros list                    List objectives
+  kiros show ID                 Read state, notes and result versions
+  kiros depend ID [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...   Replace prerequisites before admission
+  kiros context ID "text" [--notify] [--priority P] [--key KEY]   Add information for its workers
+  kiros stop ID                 Stop work and keep the objective for inspection
+  kiros delete ID               Remove a queued, stopped or done objective from Kiros
+
+Make decisions
+  kiros inbox                   Show pending items across local repositories
+  kiros [-C REPO] answer REF "answer" [REVISION] [--custom]   Use --custom to answer in your own words
+  kiros reject REF "reason" [REVISION]
+  kiros renew REF REVISION [EXPIRY]
+
+Review and accept results
+  kiros review ID [REVIEW]               Read the result and check output
+  kiros follow-up ID REVIEW "request"   Request changes to a saved result
+  kiros complete ID REVIEW      Accept the verified review and mark the objective done
+  kiros patch ID                Write the verified patch to stdout
+  kiros publish ID              Open or update a verified GitHub draft PR
+
+Configure your software factory
   kiros update [--auto | --no-auto]  Update Kiros or toggle automatic updates for the CLI and web server (alias: upgrade)
   kiros setup [--local | --versioned]  Configure practices or choose how to store .kiros/
   kiros private-practice list
   kiros private-practice add "TEXT"
   kiros private-practice update ID REVISION "TEXT"
   kiros private-practice delete ID REVISION
-  kiros add "objective" [pr patch report artifact ...] [--id ID] [--source ID] [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...
-  kiros depend ID [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...   Replace prerequisites before admission
+  kiros codex-model show [ID] | set MODEL [ID] | reset [ID]
   kiros risk-policy show
   kiros risk-policy set PREVIOUS.json POLICY.json
-  kiros list                    List objectives
-  kiros codex-model show [ID] | set MODEL [ID] | reset [ID]
-  kiros run ID [codex|claude]     Launch the main agent in its checkout
-  kiros follow-up ID REVIEW "request"   Route a new turn on a saved review
-  kiros handoff ID RUNTIME "checkpoint"
+
+Work on an objective
   kiros start ID                Get the objective checkout and practices
-  kiros stop ID                 Stop work and keep the objective for inspection
-  kiros delete ID               Remove a queued, stopped or done objective from Kiros
-  kiros show ID                 Read state, notes and result versions
   kiros plan ID FILE            Publish a playbook or revise its steps from JSON
   kiros step ID STEP            Mark a step in progress
   kiros done ID STEP "evidence"  Record its verified outcome
   kiros wait ID [STEP]          Wait until work can proceed
   kiros signal ID NAME "evidence"
   kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] [--option TEXT] [--key KEY] [--owner NAME] [--cause ID --practice TEXT] [--expires DATE]
-  kiros propose ID "practice" [--key KEY] [--evidence TEXT]
-  kiros context ID "text" [--notify] [--priority P] [--key KEY]   Add information for its workers
   kiros note ID "text" [--kind KIND] [--notify] [--priority P] [--key KEY] [--category C] [--cause ID --practice TEXT]   Record feedback, e.g. --kind friction
-  kiros friction                List friction notes grouped by description
+  kiros finish ID FILE [--html FILE] [--merge-proof FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
+
+Coordinate agents
+  kiros handoff ID RUNTIME "checkpoint"
   kiros attach ID NAME PROVIDER ADDRESS
   kiros detach ID NAME
   kiros open ID [NAME]            Connect to a linked Herdr terminal or web UI
-  kiros inbox                   Show pending items across local repositories
-  kiros [-C REPO] answer REF "answer" [REVISION] [--custom]   Use --custom to answer in your own words
-  kiros reject REF "reason" [REVISION]
-  kiros renew REF REVISION [EXPIRY]
+
+Improve project practices
+  kiros friction                List friction notes grouped by description
+  kiros propose ID "practice" [--key KEY] [--evidence TEXT]
   kiros applied REF COMMIT      Record the integrated fix for a measured cause
   kiros improvements             Show recurrence before and after adoption
-  kiros finish ID FILE [--html FILE] [--merge-proof FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
-  kiros review ID [REVIEW]               Read the review artifact or report
-  kiros complete ID REVIEW      Accept the verified review and mark the objective done
-  kiros patch ID                Write the verified patch to stdout
-  kiros publish ID              Open or update a verified GitHub draft PR
+
+Manage pull requests
   kiros merge ID PR METHOD      Try to merge a verified PR (merge, squash, rebase)
   kiros merge-history ID        Read the project's PR merge attempts for the objective
   kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE
+
+Build integrations
   kiros api                     Read one JSON request from stdin
   kiros workflow [METHOD [FILE|-]]  List workflow methods or run one with JSON parameters
   kiros initiative-wait ID [AFTER]  Wait for the next scoped initiative events
   kiros serve                   Serve the same API on a local Unix socket
-  kiros web [--port PORT]       Open a local HTTP server for the factory web client
+
+Skills and playbooks
   kiros skill [NAME]             List bundled skills or print a skill file path
   kiros playbook [NAME]          List bundled playbooks or print a playbook file path
   kiros install-skills          Enable the Kiros skills for Codex and Claude Code`;

@@ -1,5 +1,5 @@
 site_name: Kiros
-site_description: Coordinate coding agents and review what they ship.
+site_description: A local software factory. Delegate objectives, make decisions and review verified results.
 site_url: https://pierrelissope.github.io/kiros/
 repo_name: pierrelissope/kiros
 repo_url: https://github.com/pierrelissope/kiros
@@ -52,7 +52,7 @@ plugins:
           name: Français
           build: true
           site_name: Kiros
-          site_description: Coordonne tes agents de code et relis leurs livraisons.
+          site_description: Une software factory locale. Délègue des objectifs, prends les décisions et examine les résultats vérifiés.
           nav_translations:
             "Orchestration acceptance evidence": "Preuves de validation de l’orchestration"
             "Contribute to Kiros": "Contribuer à Kiros"

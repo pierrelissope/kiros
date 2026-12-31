@@ -16,14 +16,6 @@ If the shell can’t find `kiros`, add the directory from `bun pm bin -g` to you
 
 Sign in to Claude Code or Codex to use the guided setup. If you also want Kiros to launch agents, install [Herdr Core](https://herdr.dev/core/) and check that `hc --version` works in the same terminal. Guided setup, the queue, Inbox and reviews work without Herdr.
 
-## Update Kiros
-
-`kiros update` or `kiros upgrade` installs the latest official `main` build and its matching web client and skills. If the running installed web server supports live updates, it keeps the same address. An active terminal connection or open dialog can delay the browser refresh.
-
-Automatic checks start disabled. Use `kiros update --auto` to opt in or `kiros update --no-auto` to turn them off. The installed web server checks roughly every five minutes. Without a running server, CLI activity checks at most once a day.
-
-For an older release without `update`, reinstall with the original command. If you built a standalone binary, run `git pull --ff-only && ./install.sh` in your Kiros clone on `main`.
-
 ## Configure your project
 
 Open an agent session in the repository you want to configure. Enter the prompt for your agent inside that session.
@@ -75,6 +67,16 @@ Try a direct objective with this request.
 > Find how this project runs its tests. Deliver a report with the command and where it is defined.
 
 Use **Launch agent**, or run `kiros start ID` and work with an open agent from the printed checkout. After delivery, open the review from the queue. In a terminal, use `kiros list` to find the ID, then `kiros review ID` to read the report, verified commit and check results. [Run the same exercise in a terminal](examples.md#deliver-a-report-from-the-terminal)
+
+If the report leaves out a prerequisite, ask for it in a [follow-up](artifacts.md) on that version. Compare the updated report with the original before you choose **Mark as done**.
+
+## Update Kiros
+
+`kiros update` or `kiros upgrade` installs the latest official `main` build and its matching web client and skills. If the running installed web server supports live updates, it keeps the same address. An active terminal connection or open dialog can delay the browser refresh.
+
+Automatic checks start disabled. Use `kiros update --auto` to opt in or `kiros update --no-auto` to turn them off. The installed web server checks roughly every five minutes. Without a running server, CLI activity checks at most once a day.
+
+For an older release without `update`, reinstall with the original command. If you built a standalone binary, run `git pull --ff-only && ./install.sh` in your Kiros clone on `main`.
 
 ## Troubleshoot first-run issues
 
