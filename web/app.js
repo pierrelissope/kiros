@@ -253,6 +253,7 @@ function snapshot() {
 	const scroll = [
 		"#view",
 		"#rows",
+		"#panel-content",
 		"#objective-body",
 		".detailHead",
 		"#nav",

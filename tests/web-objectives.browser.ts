@@ -32,22 +32,80 @@ async function checkDetailKeys(page: Page) {
 	}
 }
 
-async function checkDetailScroll(context: BrowserContext, address: URL) {
+async function checkProjectReturn(
+	page: Page,
+	address: URL,
+	offset: () => Promise<number>,
+	delay: boolean,
+) {
+	await page.keyboard.press("Control+d");
+	const saved = await offset();
+	assert(saved > 0);
+	const release = Promise.withResolvers<void>();
+	if (delay) {
+		const api = new URL("api", address).href;
+		const held = page.waitForRequest(
+			(request) =>
+				request.url() === api &&
+				request.postDataJSON().method === "objective.get",
+		);
+		await page.route(api, async (route) => {
+			if (route.request().postDataJSON().method !== "objective.get")
+				return route.continue();
+			const response = await route.fetch();
+			await release.promise;
+			if (!route.request().failure()) await route.fulfill({ response });
+		});
+		await page.evaluate(() =>
+			document.dispatchEvent(new Event("visibilitychange")),
+		);
+		await held;
+	}
+	async function switchTo(name: string) {
+		await page.locator("#menu").click();
+		await page
+			.getByRole("combobox", { name: "Switch project" })
+			.selectOption({ label: name });
+	}
+	await switchTo("manual");
+	const manual = page.locator("#rows").getByText("Review the manual");
+	await manual.waitFor();
+	release.resolve();
+	await switchTo("project");
+	const releaseNotes = page.getByRole("heading", {
+		name: "Review release notes",
+	});
+	await releaseNotes.waitFor();
+	assert.equal(await offset(), saved);
+	await switchTo("manual");
+	await manual.click();
+	await page.getByRole("heading", { name: "Review the manual" }).waitFor();
+	assert.equal(await offset(), 0);
+	await switchTo("project");
+	await releaseNotes.waitFor();
+	assert.equal(await offset(), saved);
+}
+
+async function checkDetailScroll(
+	context: BrowserContext,
+	address: URL,
+	delay: boolean,
+) {
 	for (const [height, selector] of [
 		[540, "#objective-body"],
 		[320, "#panel-content"],
 	] as const) {
-		const page = await context.newPage();
-		await page.setViewportSize({ width: 390, height });
-		await page.goto(new URL("react#objective/release", address).href);
-		await page.locator("#objective-body").waitFor();
-		await page.evaluate(async () => {
-			await document.fonts.ready;
-		});
-		const pane = page.locator(selector);
-		const offset = () => pane.evaluate((el) => el.scrollTop);
-		assert(await pane.evaluate((el) => el.scrollHeight > el.clientHeight));
 		for (const focus of ["body", "#panel-close"]) {
+			const page = await context.newPage();
+			await page.setViewportSize({ width: 390, height });
+			await page.goto(new URL("react#objective/release", address).href);
+			await page.locator("#objective-body").waitFor();
+			await page.evaluate(async () => {
+				await document.fonts.ready;
+			});
+			const pane = page.locator(selector);
+			const offset = () => pane.evaluate((el) => el.scrollTop);
+			assert(await pane.evaluate((el) => el.scrollHeight > el.clientHeight));
 			if (focus === "#panel-close") await page.keyboard.press("j");
 			assert(
 				await page.evaluate(
@@ -63,8 +121,10 @@ async function checkDetailScroll(context: BrowserContext, address: URL) {
 				(await offset()) < down,
 				`Ctrl+U from ${focus} should scroll ${selector} back up`,
 			);
+			if (focus === "#panel-close")
+				await checkProjectReturn(page, address, offset, delay);
+			await page.close();
 		}
-		await page.close();
 	}
 }
 
@@ -298,7 +358,7 @@ await withCompiledWeb(async (browser, address, register) => {
 				document.getElementById("objective-panel")?.clientWidth === expected,
 			resized,
 		);
-		await checkDetailScroll(context, address);
+		await checkDetailScroll(context, address, mode === "no-preference");
 		const other = await context.newPage();
 		await other.setViewportSize(narrow);
 		await other.goto(new URL("react#objective/release", second).href);
