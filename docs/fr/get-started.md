@@ -66,7 +66,7 @@ Si Git suit déjà `.kiros/`, `git rm -r --cached -- .kiros` retire le dossier d
 
 ## Ouvrir la factory
 
-Lance `kiros web` et ouvre l’adresse locale affichée. Laisse le terminal ouvert pendant que tu utilises le client. Avec `kiros web --port 8080`, tu peux garder la même adresse dans tes favoris. Ctrl+C arrête le serveur web. Le projet garde ses objectifs et ses revues.
+Lance `kiros web` et ouvre l’adresse affichée. Garde ce terminal ouvert. Lance la même commande dans un autre dépôt pour [réutiliser le serveur](web.md). Ctrl+C dans le premier terminal arrête le serveur pour tous les projets. Chaque dépôt conserve ses données.
 
 ### Envoyer une demande
 

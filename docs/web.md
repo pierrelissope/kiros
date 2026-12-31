@@ -2,6 +2,14 @@
 
 To try the React interface, run `dist/kiros web` after `bun run build`, or use the installed CLI. Append `react` to the project URL printed by `kiros web`. Return to the original URL for the default interface. Both use the same local project and keyboard shortcuts.
 
+## Open several repositories
+
+Run `kiros web` in each repository. The first terminal hosts the server. Later commands print the project link and exit. Visit `http://kiros.localhost:4242/` to see the projects. If your browser cannot resolve that name, replace only `kiros.localhost` with `127.0.0.1` in the printed link.
+
+Each link includes `/p/<id>/`. Repositories with the same name have different IDs. Linked Git worktrees also get separate links. Each link edits guides in its own checkout. Worktrees still share the repository’s objectives and reviews. The server remembers repository paths on your machine. Objectives, attachments and reviews stay in each repository. If a link stops working after a move, run `kiros web` in the repository and use the new link.
+
+If another program uses the port, run `kiros web --port 8080` in each repository. Use `--port 0` to start a server on an available port. Restart on the same port to reuse your links.
+
 ## Find an objective
 
 Kiros opens on **Objectives**. Search by original wording, title or ID. Combine search with the agent and status filters. **Needs you** includes decisions, plan approvals and failed checks. **Waiting** shows what blocks each matching child. An objective with one active part and one waiting part appears once in each view.

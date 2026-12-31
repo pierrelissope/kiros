@@ -43,10 +43,7 @@ await withCompiledWeb(async (browser, address) => {
 				evidence && join(evidence, path === "./" ? "before.png" : "after.png"),
 		});
 		for (const asset of ["inter.woff2", "icons.svg", "factory.css"])
-			assert(
-				assets.has(new URL(asset, address).pathname),
-				`Missing ${asset} on ${path}`,
-			);
+			assert(assets.has(`/${asset}`), `Missing ${asset} on ${path}`);
 		assert.equal(
 			assets.has(new URL("react.js", address).pathname),
 			path === "react",

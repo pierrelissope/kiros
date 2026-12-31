@@ -151,7 +151,9 @@ Read the `followUp` object returned by `objective.get` to track progress.
 
 ## Browser HTTP API
 
-`kiros web` serves the factory on the loopback address it prints. Its `POST /api` handler accepts the methods and parameter keys below. For the full core API, use `kiros api` or the Unix socket from `kiros serve`.
+`kiros web` serves the factory on the loopback address it prints. Its `POST /p/<id>/api` handler accepts the methods and parameter keys below. For the full core API, use `kiros api` or the Unix socket from `kiros serve`.
+
+Use `GET /projects` to list the names and IDs registered on this port. Keep the `/p/<id>/` prefix for project requests, including attachments and terminal connections.
 
 | Method | Parameters (optional in brackets) |
 | --- | --- |
@@ -207,13 +209,13 @@ Read the `followUp` object returned by `objective.get` to track progress.
 
 `web.waitForInput` opens a blocking decision. `web.clarify` returns `{answer}` from a temporary fork of the owner session. Pass `owner.token` as `owner` and an empty array followed by up to ten alternating messages as `history`. Include the reference and revision for a pending decision. Reopen the chat if the owner or decision changes. Prerequisite changes reject mismatched `previous` lists. Use `done` for human acceptance and `merged` for the latest verified review’s GitHub merge.
 
-Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` for rendered Markdown. For a saved HTML document, it returns `htmlPath` in place of the raw `html` string. `GET /review?objective=ID&number=REVIEW` serves the document for that version. Add `&download=1` to request it as an HTML attachment. The browser server sandboxes the document and blocks scripts and network resource loads.
+Browser `result.get` adds `reviewHtml` and `deliverables[].bodyHtml` for rendered Markdown. For a saved HTML document, it returns `htmlPath` in place of the raw `html` string. `GET /p/<id>/review?objective=ID&number=REVIEW` serves the document for that version. Add `&download=1` to request it as an HTML attachment. The browser server sandboxes the document and blocks scripts and network resource loads.
 
 `web.projectRules` returns `instructions`, `storage`, `guides` and `privateGuidance` for the settings screen. `web.saveProjectInstructions` saves the instructions through `project.configure` and fails when `previous` no longer matches the stored text. `web.readProjectGuide` and `web.saveProjectGuide` read and write one Markdown guide under `.kiros/`, and `revision` rejects a save over a newer edit. Each save returns `{saved: true}`.
 
 The three session methods are browser-server operations. `web.workers` returns `{sessions, available}`. Each session has a `key`, `name`, `role`, `provider`, `address`, `status` and `terminal` flag. For a session with `terminal: true`, pass its `key` as `session`. `web.workerScreen` returns `{text, status}` for a read-only preview. `web.openWorker` focuses the existing terminal in Herdr and returns `{opened: true}`. Each request resolves the session against the objective again.
 
-Send one JSON object with `method` and an optional `params` object. The request body limit is 1 MiB. The server requires its own host and origin and accepts `Sec-Fetch-Site` only when absent or `same-origin`. It returns 403 for a host or origin mismatch, 405 for a different HTTP method on `/api`, and 415 for a content type other than `application/json`. Unsupported API methods, extra parameter keys and application errors return 400 with a JSON `error` string. [Call the browser API](build.md#read-the-built-in-web-client)
+Send one JSON object with `method` and an optional `params` object. The request body limit is 1 MiB. The server requires its own host and origin and accepts `Sec-Fetch-Site` only when absent or `same-origin`. It returns 403 for a host or origin mismatch, 405 for a different HTTP method on `/p/<id>/api`, and 415 for a content type other than `application/json`. Unsupported API methods, extra parameter keys and application errors return 400 with a JSON `error` string. [Call the browser API](build.md#read-the-built-in-web-client)
 
 ## Coordination
 

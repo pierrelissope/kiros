@@ -12,7 +12,8 @@ import type { Practices } from "./project";
 import { markdown, type Review, reviewPath } from "./review";
 import { serve } from "./server";
 import { checkForAutomaticUpdate, followWebUpdates, update } from "./update";
-import { serveWeb, webPort } from "./web";
+import { webPort } from "./web";
+import { launchWeb } from "./web-workspaces";
 import { bugFixGuide, canShareBugFix, shareBugFix } from "./workflows";
 
 const workflowMethods = new Set([
@@ -386,13 +387,15 @@ async function main() {
 		}
 		if (cmd === "serve" || cmd === "web") {
 			const listener =
-				cmd === "web" ? serveWeb(core, webPort(args)) : serve(core);
+				cmd === "web" ? await launchWeb(core, webPort(args)) : serve(core);
 			const { server } = listener;
+			if (!server) return console.log(listener.address);
 			if ("address" in listener) followWebUpdates(server);
 			console.log("address" in listener ? listener.address : listener.unix);
 			await new Promise<void>((resolve) => {
 				const stop = () => {
 					server.stop(true);
+					if ("projects" in listener) listener.projects?.close();
 					resolve();
 				};
 				process.once("SIGINT", stop);
@@ -957,7 +960,7 @@ async function main() {
 			}
 			if (review.html)
 				console.log(
-					`\nHTML review: run kiros web in this repository and open ${reviewPath(id, review.number)} on the printed server address.`,
+					`\nHTML review: run kiros web in this repository. Replace the final slash in the printed project URL with ${reviewPath(id, review.number)}`,
 				);
 		} else if (cmd === "patch") {
 			const { patch, patchEncoding } = result as Review;

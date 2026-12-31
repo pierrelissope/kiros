@@ -100,7 +100,7 @@ export async function openWorkerTerminal(
 			...params,
 			address: session.address,
 		});
-		const socket = new WebSocket(`ws://${location.host}/terminal?${query}`);
+		const socket = new WebSocket(`terminal?${query}`);
 		socket.binaryType = "arraybuffer";
 		const resize = () => {
 			if (socket.readyState === 1)

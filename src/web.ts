@@ -46,6 +46,7 @@ import {
 	workerAction,
 	workerSessions,
 } from "./web-workers";
+import type { WebProjects } from "./web-workspaces";
 
 declare const KIROS_REACT_JS: string;
 
@@ -186,7 +187,7 @@ function errorResponse(message: string, status: number) {
 }
 
 export function webPort(args: string[]) {
-	if (!args.length) return 0;
+	if (!args.length) return 4242;
 	if (
 		args.length !== 2 ||
 		args[0] !== "--port" ||
@@ -197,7 +198,7 @@ export function webPort(args: string[]) {
 	return Number(args[1]);
 }
 
-export function serveWeb(core: Kiros, port = 0) {
+function activate(core: Kiros) {
 	core.enablePullRequestRefresh();
 	const pending = core.call({ method: "dispatch.status" }) as {
 		tickets: { mode: string; state: string; blocked: string | null }[];
@@ -213,23 +214,98 @@ export function serveWeb(core: Kiros, port = 0) {
 		void runApi(core.root, { method: "dispatch.reconcile" }).catch(
 			() => undefined,
 		);
+}
+
+function projectPage(projects: WebProjects, missing?: string) {
+	const links = projects
+		.list()
+		.filter(({ id }) => id !== missing)
+		.map(
+			({ id, name }) =>
+				`<li><a href="/p/${encodeURIComponent(id)}/">${Bun.escapeHTML(name)}</a> <code>${Bun.escapeHTML(id.slice(0, 8))}</code></li>`,
+		)
+		.join("");
+	return new Response(
+		`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects · Kiros</title><link rel="stylesheet" href="/factory.css"><style>
+#view { max-width: 44rem; margin: 4vh auto; max-height: 92dvh; overflow-wrap: anywhere; }
+ul { padding-inline-start: 1.25rem; line-height: 2; }
+a { color: var(--blue); text-decoration: underline; }
+</style></head>
+<body><main id="view"><div class="head"><h1>${missing ? "Project unavailable" : "Kiros projects"}</h1></div>
+<div class="inspector"><p>${missing ? "Run <code>kiros web</code> in the repository and open the new link." : "Run <code>kiros web</code> in a repository to open it here."}</p>
+${links ? `<ul>${links}</ul>` : ""}</div></main></body></html>`,
+		{
+			status: missing ? 404 : 200,
+			headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
+		},
+	);
+}
+
+function assetResponse(path: string) {
+	const asset = assets.get(path);
+	if (!asset) return errorResponse("Not found.", 404);
+	return new Response(asset[1], {
+		headers: { ...headers, "Content-Type": asset[0] },
+	});
+}
+
+export function serveWeb(initial: Kiros, port = 0, projects?: WebProjects) {
+	const active = new WeakSet<Kiros>();
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
+		reusePort: false,
 		port,
 		development: false,
 		websocket: terminalSocket,
 		maxRequestBodySize: attachmentLimit,
 		async fetch(request, server) {
-			if (request.headers.get("host") !== server.url.host)
+			const host = request.headers.get("host");
+			const localHost = server.url.host.replace("127.0.0.1", "kiros.localhost");
+			if (host !== server.url.host && (!projects || host !== localHost))
 				return errorResponse("Unknown host.", 403);
+			const origin = `http://${host}`;
 			const url = new URL(request.url);
-			const path = url.pathname;
+			let path = url.pathname;
+			let core = initial;
+			let prefix = "";
+			if (projects) {
+				const get = request.method === "GET";
+				const source = request.headers.get("origin");
+				if ((!get || source !== null) && source !== origin)
+					return errorResponse("Only same-origin requests are accepted.", 403);
+				if (get && path === "/_kiros")
+					return Response.json({ instance: projects.instance }, { headers });
+				if (get && path === "/projects")
+					return Response.json({ projects: projects.list() }, { headers });
+				if (get && path === "/") return projectPage(projects);
+				const asset = assets.get(path);
+				if (get && asset && !asset[0].startsWith("text/html"))
+					return assetResponse(path);
+				const match = /^\/p\/([a-zA-Z0-9_-]+)(\/.*)$/.exec(path);
+				if (!match) return errorResponse("Not found.", 404);
+				const [, id, route] = match;
+				path = route.startsWith("/legacy/")
+					? route.slice("/legacy".length)
+					: route;
+				prefix = `/p/${id}`;
+				const project = projects.get(id);
+				if (!project)
+					return get && (path === "/" || path === "/react")
+						? projectPage(projects, id)
+						: errorResponse(
+								"Project unavailable. Run kiros web in the repository.",
+								404,
+							);
+				core = project;
+			}
 			if (path === "/attachment") {
 				try {
 					return await serveAttachment(
 						request,
 						url,
-						server.url.origin,
+						origin,
 						core.attachments,
 						headers,
 					);
@@ -242,7 +318,7 @@ export function serveWeb(core: Kiros, port = 0) {
 			}
 			if (path === "/terminal") {
 				if (
-					request.headers.get("origin") !== server.url.origin ||
+					request.headers.get("origin") !== origin ||
 					request.headers.get("upgrade")?.toLowerCase() !== "websocket"
 				)
 					return errorResponse(
@@ -274,17 +350,14 @@ export function serveWeb(core: Kiros, port = 0) {
 				);
 			}
 			if (path !== "/api") {
-				const asset = assets.get(path);
-				if (!asset || request.method !== "GET")
-					return errorResponse("Not found.", 404);
-				return new Response(asset[1], {
-					headers: { ...headers, "Content-Type": asset[0] },
-				});
+				return request.method === "GET"
+					? assetResponse(path)
+					: errorResponse("Not found.", 404);
 			}
 			if (request.method !== "POST") return errorResponse("Use POST.", 405);
 			const site = request.headers.get("sec-fetch-site");
 			if (
-				request.headers.get("origin") !== server.url.origin ||
+				request.headers.get("origin") !== origin ||
 				(site && site !== "same-origin")
 			)
 				return errorResponse("Only same-origin requests are accepted.", 403);
@@ -310,6 +383,11 @@ export function serveWeb(core: Kiros, port = 0) {
 					Object.keys(params).some((key) => !allowed.includes(key))
 				)
 					return errorResponse("Unsupported factory request.", 400);
+
+				if (!active.has(core)) {
+					activate(core);
+					active.add(core);
+				}
 
 				if (
 					["web.workers", "web.workerScreen", "web.openWorker"].includes(method)
@@ -417,12 +495,13 @@ export function serveWeb(core: Kiros, port = 0) {
 					});
 				}
 				const data = core.call({ method, params });
-				return Response.json(
-					method === "result.get"
-						? renderWebReview(String(params.id).trim(), data as Review)
-						: data,
-					{ headers },
+				if (method !== "result.get") return Response.json(data, { headers });
+				const review = renderWebReview(
+					String(params.id).trim(),
+					data as Review,
 				);
+				if (review.htmlPath) review.htmlPath = prefix + review.htmlPath;
+				return Response.json(review, { headers });
 			} catch (error) {
 				return errorResponse(
 					error instanceof Error ? error.message : String(error),
@@ -431,5 +510,12 @@ export function serveWeb(core: Kiros, port = 0) {
 			}
 		},
 	});
+	try {
+		activate(initial);
+		active.add(initial);
+	} catch (error) {
+		server.stop(true);
+		throw error;
+	}
 	return { server, address: server.url.href };
 }
