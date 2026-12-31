@@ -16,14 +16,6 @@ Si le terminal ne trouve pas `kiros`, ajoute au PATH le dossier indiqué par `bu
 
 Connecte-toi à Claude Code ou Codex pour configurer ton projet avec l’agent. Si tu veux aussi que Kiros lance des agents, installe [Herdr Core](https://herdr.dev/core/) et vérifie que `hc --version` fonctionne dans le même terminal. La configuration guidée, la file, l’Inbox et les revues fonctionnent sans Herdr.
 
-## Mettre Kiros à jour
-
-`kiros update` ou `kiros upgrade` installe le dernier build officiel de `main`, avec le client web et les skills correspondants. Si le serveur web lancé gère la mise à jour à chaud, son adresse reste la même. Un terminal connecté ou une fenêtre ouverte peut retarder le rechargement du navigateur.
-
-Les vérifications automatiques sont désactivées au départ. Active-les avec `kiros update --auto` ou coupe-les avec `kiros update --no-auto`. Le serveur web installé vérifie environ toutes les cinq minutes. Sans serveur actif, l’usage de la CLI déclenche au plus une vérification par jour.
-
-Si ta version ne connaît pas `update`, relance l’installation d’origine. Pour un binaire autonome, lance `git pull --ff-only && ./install.sh` sur `main` dans ton clone de Kiros.
-
 ## Configurer ton projet
 
 Ouvre une session d’agent dans le dépôt à configurer. Saisis la demande qui correspond à ton agent dans cette session.
@@ -76,9 +68,19 @@ Ajoute un objectif direct avec cette demande.
 
 Choisis **Launch agent**, ou lance `kiros start ID` et reprends dans le worktree indiqué avec un agent déjà ouvert. Après livraison, ouvre la revue depuis la file. En terminal, retrouve l’identifiant avec `kiros list`, puis lance `kiros review ID` pour lire le rapport, le commit et les résultats des checks. [Faire le même exercice en terminal](examples.md#produire-un-rapport-en-terminal)
 
+Si un prérequis manque dans le rapport, [demande une correction](artifacts.md) depuis cette version. Compare les deux rapports avant de choisir **Mark as done**.
+
 ## Orienter les PR selon leur risque
 
 Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observation** consigne ce que Kiros ferait. **Automatic merge** autorise une tentative si la politique, les vérifications et l’état de la PR le permettent. [Commandes de politique et de fusion](cli.md#orienter-les-pr-selon-leur-risque)
+
+## Mettre Kiros à jour
+
+`kiros update` ou `kiros upgrade` installe le dernier build officiel de `main`, avec le client web et les skills correspondants. Si le serveur web lancé gère la mise à jour à chaud, son adresse reste la même. Un terminal connecté ou une fenêtre ouverte peut retarder le rechargement du navigateur.
+
+Les vérifications automatiques sont désactivées au départ. Active-les avec `kiros update --auto` ou coupe-les avec `kiros update --no-auto`. Le serveur web installé vérifie environ toutes les cinq minutes. Sans serveur actif, l’usage de la CLI déclenche au plus une vérification par jour.
+
+Si ta version ne connaît pas `update`, relance l’installation d’origine. Pour un binaire autonome, lance `git pull --ff-only && ./install.sh` sur `main` dans ton clone de Kiros.
 
 ## Résoudre les problèmes au démarrage
 

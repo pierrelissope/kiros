@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "license": "MIT",
-  "description": "The local building block for your software factory.",
+  "description": "A local software factory for delegating objectives and reviewing verified results.",
   "exports": "./src/core.ts",
   "bin": {
     "kiros": "./src/cli.ts"
