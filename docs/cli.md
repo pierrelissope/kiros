@@ -104,7 +104,7 @@ Every command below calls the same method as `kiros api`. The [API reference](ap
 | Command | Effect |
 | --- | --- |
 | `kiros web` | Serve this project's factory on the loopback address printed in the terminal. Keep it running while using the client. |
-| `kiros web --port 8080` | Serve the same client on a chosen local port. An omitted port or port 0 lets Kiros choose an available port. |
+| `kiros web --port 8080` | Choose a local port. The default is 4242. Use `--port 0` for an available port. |
 | `kiros update` or `kiros upgrade` | Update the installed CLI, bundled web client and skills from the official main branch. |
 | `kiros update --auto` / `kiros update --no-auto` | Enable or disable automatic checks by the web server (about every five minutes) and CLI (daily). Automatic checks start disabled. |
 | `kiros api` / `kiros serve` | Read one JSON request from stdin, or serve the project API on a local Unix socket for a separate client. |

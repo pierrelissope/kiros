@@ -39,7 +39,7 @@ Le backend envoie une requête fixe, échappe le texte des objectifs et renvoie 
 Dans le projet, lance `kiros web` et ouvre l’URL affichée. Exécute cet exemple de lecture dans la console de développement de la page. Il affiche chaque objectif et le nombre de ses étapes en cours.
 
 ```js
-const response = await fetch("/api", {
+const response = await fetch("api", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ method: "web.overview" })
