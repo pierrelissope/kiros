@@ -35,6 +35,7 @@ function Sidebar() {
 				</span>
 				{projects.length > 1 && (
 					<select
+						key={location.pathname}
 						id="project-select"
 						aria-label="Switch project"
 						value={location.pathname}
@@ -57,8 +58,7 @@ if (!rail) throw Error("Missing Kiros sidebar.");
 const root = createRoot(rail);
 flushSync(() => root.render(<Sidebar />));
 const controller = new URL("./app.js", document.baseURI).href;
-const { start, tell, restoreProjectFocus, projectLink, switchProject } =
-	await import(controller);
+const { start, tell, projectLink, switchProject } = await import(controller);
 function render() {
 	root.render(
 		<>
@@ -85,7 +85,7 @@ async function loadProjects(refreshCommands: () => void) {
 		!next.some(({ id }) => path(id) === location.pathname)
 	)
 		return;
-	const first = !projects.length;
+
 	projects = next.map(({ id, name }) => ({
 		id,
 		name: next.some((other) => other.id !== id && other.name === name)
@@ -93,17 +93,6 @@ async function loadProjects(refreshCommands: () => void) {
 			: name,
 	}));
 	flushSync(render);
-	if (
-		first &&
-		restoreProjectFocus &&
-		document.activeElement === document.body
-	) {
-		const selector = document.getElementById("project-select");
-		(selector?.checkVisibility()
-			? selector
-			: document.getElementById("menu")
-		)?.focus({ preventScroll: true });
-	}
 	refreshCommands();
 }
 start({
@@ -118,4 +107,12 @@ start({
 			})),
 	),
 	projects: loadProjects,
+	projectChanged() {
+		flushSync(render);
+		const selector = document.getElementById("project-select");
+		(selector?.checkVisibility()
+			? selector
+			: document.getElementById("menu")
+		)?.focus({ preventScroll: true });
+	},
 });

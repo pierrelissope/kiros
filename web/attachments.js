@@ -261,6 +261,7 @@ export function attachmentPicker(host, zone, entries = []) {
 				const response = await fetch(
 					`attachment?name=${encodeURIComponent(item.name)}`,
 					{
+						signal,
 						method: "POST",
 						headers: { "Content-Type": "application/octet-stream" },
 						body: item.file,

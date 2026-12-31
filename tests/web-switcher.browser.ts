@@ -48,7 +48,7 @@ async function documentSwitch(
 	page: Page,
 	project: URL,
 	docs: URL,
-	mode: "slow" | "stop" | "empty",
+	mode: "slow" | "stop" | "empty" | "reset" | "unavailable",
 ) {
 	await page.goto(new URL("react#all", project).href);
 	const selector = page.getByRole("combobox", { name: "Switch project" });
@@ -63,7 +63,10 @@ async function documentSwitch(
 		target,
 		async (route) => {
 			await Bun.sleep(950);
-			if (mode === "empty") await route.fulfill({ status: 204 });
+			if (mode === "reset") await route.abort("connectionreset");
+			else if (mode === "unavailable")
+				await route.fulfill({ status: 503, body: "Service unavailable" });
+			else if (mode === "empty") await route.fulfill({ status: 204 });
 			else if (!route.request().failure()) await route.continue();
 		},
 		{ times: 1 },
@@ -118,10 +121,59 @@ async function documentSwitch(
 				{ times: 1 },
 			);
 		}
-		await retry.click();
+		await retry.press("Enter");
 	}
+	await page.waitForURL(new URL("react#all", docs).href);
 	await page.getByText("Check the manual", { exact: true }).waitFor();
 	assert.equal(await original.count(), 0);
+	await page.close();
+}
+
+async function switchDuringInboxRetry(page: Page, project: URL, docs: URL) {
+	const writes: string[] = [];
+
+	await page.route("**/api", async (route) => {
+		const method = route.request().postDataJSON().method;
+		if (method === "inbox.resolve") {
+			writes.push(route.request().url());
+			await route.abort("connectionreset");
+		} else if (
+			method === "web.overview" &&
+			route.request().url().startsWith(docs.href)
+		) {
+			const response = await route.fetch();
+			const json = await response.json();
+			json.items = [
+				{
+					ref: "fixture",
+					revision: 1,
+					kind: "decision",
+					status: "pending",
+					objective: "release",
+					text: "Fixture decision",
+					owner: "Test",
+				},
+			];
+			await route.fulfill({ response, json });
+		} else await route.continue();
+	});
+	await page.goto(new URL("react#all", project).href);
+	await page.locator("#project-select").press("d");
+	await page.getByText("Check the manual", { exact: true }).waitFor();
+	await page.locator('#nav a[href="#inbox"]').click();
+	await page.getByText("Write an answer", { exact: true }).click();
+	await page.locator("dialog [contenteditable]").fill("test");
+	const failed = page.waitForEvent(
+		"requestfailed",
+		(request) => request.postDataJSON()?.method === "inbox.resolve",
+	);
+	await page.getByRole("button", { name: "Resolve decision" }).click();
+	await failed;
+	await page.evaluate(() => history.go(-2));
+	await page.getByText("Review release notes", { exact: true }).waitFor();
+	await Bun.sleep(750);
+
+	assert.deepEqual(writes, [new URL("api", docs).href]);
 	await page.close();
 }
 
@@ -135,8 +187,9 @@ await withCompiledWeb(async (browser, project, register) => {
 	context.on("page", (tab) =>
 		tab.on("pageerror", (error) => errors.push(error.message)),
 	);
-	for (const mode of ["slow", "stop", "empty"] as const)
+	for (const mode of ["slow", "stop", "empty", "reset", "unavailable"] as const)
 		await documentSwitch(await context.newPage(), project, docs, mode);
+	await switchDuringInboxRetry(await context.newPage(), project, docs);
 	const page = await context.newPage();
 	const queue = new URL("react#all", project);
 	await page.goto(queue.href);
