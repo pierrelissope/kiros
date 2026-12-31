@@ -170,7 +170,26 @@ export function inboxAction(action, entry, ui) {
 			},
 			handler,
 		);
-	const resolve = (params) => ui.api("inbox.resolve", { ...base, ...params });
+	const resolve = async (params) => {
+		const submit = () => ui.api("inbox.resolve", { ...base, ...params });
+		try {
+			return await submit();
+		} catch (error) {
+			if (entry.kind !== "decision" || !(error instanceof TypeError))
+				throw error;
+			// A lost response can follow a successful write. The same ref, revision
+			// and answer are idempotent, including the notification to the owner.
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			try {
+				return await submit();
+			} catch (retryError) {
+				if (!(retryError instanceof TypeError)) throw retryError;
+				throw Error(
+					"Could not confirm your answer. Check that Kiros Web is running, then check the decision in Inbox before submitting again.",
+				);
+			}
+		}
+	};
 	switch (action) {
 		case "inbox-choose":
 		case "inbox-answer": {
