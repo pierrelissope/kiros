@@ -129,35 +129,56 @@ function projectSession() {
 	};
 }
 let project = projectSession();
+let pendingDocument;
+let stopLoading;
+function beginLoading() {
+	if (stopLoading) return;
+	const host = document.createElement("div");
+	host.id = "switch-loading";
+	document.body.append(host);
+	const timer = setTimeout(() => interactions.loading(host), loadingDelay);
+	stopLoading = () => {
+		clearTimeout(timer);
+		host.remove();
+		stopLoading = null;
+	};
+}
+function setPendingDocument(controller) {
+	pendingDocument?.abort();
+	pendingDocument = controller;
+	const pending = Boolean(controller);
+	document.body.classList.toggle("switching", pending);
+	for (const element of document.querySelectorAll(
+		".work, #rail > :not(.local)",
+	))
+		element.inert = pending;
+}
+function cancelNavigation() {
+	if (!pendingDocument) return;
+	setPendingDocument(null);
+	if (!reading || overview.project) stopLoading?.();
+	interactions.projectChanged();
+}
 export async function switchProject(url, timeoutMs = 1800) {
-	const shell = $(".shell");
-	if (shell.inert) return;
+	const target = new URL(url, location.href).pathname;
+	if (target === project.path) {
+		cancelNavigation();
+		return;
+	}
 	modal.close();
 	$(".objective-menu:popover-open")?.hidePopover();
 	$("#switch-feedback")?.remove();
-	shell.inert = true;
-	document.body.classList.add("switching");
-	const feedback = document.createElement("div");
-	feedback.id = "switch-feedback";
-	document.body.append(feedback);
-	const attempt = new AbortController();
-	const { signal } = attempt;
-	const loading = setTimeout(
-		() => interactions.loading(feedback),
-		loadingDelay,
-	);
+	setPendingDocument(new AbortController());
+	const { signal } = pendingDocument;
+	if ($("#menu").checkVisibility()) toggleMenu(true);
+	interactions.projectChanged(target);
+	beginLoading();
 	const timeout = setTimeout(recover, timeoutMs);
-	function finish() {
-		attempt.abort();
-		clearTimeout(loading);
-		clearTimeout(timeout);
-		feedback.remove();
-		shell.inert = false;
-		document.body.classList.remove("switching");
-	}
+	signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
 	function recover() {
 		if (signal.aborted) return;
-		finish();
+		cancelNavigation();
+		toggleMenu(false);
 		const error = document.createElement("div");
 		error.id = "switch-feedback";
 		error.setAttribute("role", "alert");
@@ -170,8 +191,11 @@ export async function switchProject(url, timeoutMs = 1800) {
 		(event) => event.stopImmediatePropagation(),
 		{ capture: true, signal },
 	);
-	window.addEventListener("pagehide", finish, { signal });
-	window.addEventListener("popstate", finish, { signal, capture: true });
+	window.addEventListener("pagehide", cancelNavigation, { signal });
+	window.addEventListener("popstate", cancelNavigation, {
+		signal,
+		capture: true,
+	});
 	try {
 		const response = await fetch(url, { signal, redirect: "error" });
 		if (!response.ok || !(await response.text()).includes('src="./react.js"'))
@@ -181,10 +205,9 @@ export async function switchProject(url, timeoutMs = 1800) {
 	} catch {
 		return recover();
 	}
-	finish();
+	setPendingDocument(null);
 	enterProject();
 }
-
 function saveView() {
 	if (!overview.project) return;
 	try {
@@ -981,13 +1004,15 @@ async function refresh(soundsOnly = false) {
 		const message = `Couldn’t refresh · ${error.message}`;
 		if (interactions) interactions.error(message, () => refresh());
 		else $("#network").textContent = message;
-		$("#view .queue-loading")?.remove();
 		$("#network").hidden = false;
 		if (screen === "objective" && !objective)
 			$("#view").innerHTML =
 				'<p class="empty">This objective is unavailable. <a href="#all">Back to queue</a></p>';
 	} finally {
-		if (version === requestVersion) reading = false;
+		if (version === requestVersion) {
+			reading = false;
+			if (!soundsOnly && !pendingDocument) stopLoading?.();
+		}
 	}
 }
 export function tell(text) {
@@ -1057,7 +1082,7 @@ if (needsTextareaSizing) {
 let dialogAttachments;
 const correctionAttachments = new WeakMap();
 function form(config, callback) {
-	if ($(".shell").inert) return;
+	if (pendingDocument) return;
 	dialogAttachments?.dispose();
 	dialogAttachments = null;
 	submitForm = callback;
@@ -1938,12 +1963,8 @@ export function start(components) {
 }
 function loadProject() {
 	if (interactions) {
-		const placeholder = document.createElement("div");
-		$("#view").replaceChildren(placeholder);
-		setTimeout(() => {
-			if (placeholder.isConnected && $("#network").hidden)
-				interactions.loading(placeholder);
-		}, loadingDelay);
+		$("#view").replaceChildren();
+		beginLoading();
 	}
 	refresh();
 }

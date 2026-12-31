@@ -315,13 +315,12 @@
 	background: var(--paper);
 }
 
-.switching
-	:is(#nav, #view, #path, #network, #message, .local, .skip, [role="tooltip"]),
+.switching :is(#nav, #view, #path, #network, #message, .skip, [role="tooltip"]),
 :root:has(script[src$="/react.js"]) #view > .empty:has(.inline-spinner) {
 	visibility: hidden;
 }
 
-.switching > #switch-feedback {
+#switch-loading {
 	position: fixed;
 	inset: 48px 10px 10px 212px;
 	background: var(--paper);
@@ -329,7 +328,7 @@
 	overflow: hidden;
 }
 @media (max-width: 780px) {
-	.switching > #switch-feedback {
+	#switch-loading {
 		left: 6px;
 	}
 }

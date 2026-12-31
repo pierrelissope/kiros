@@ -5,6 +5,7 @@ import { interactions, Overlays } from "./interactions";
 
 type Project = { id: string; name: string };
 let projects: Project[] = [];
+let selectedPath = location.pathname;
 const path = (id: string) => `/p/${encodeURIComponent(id)}/react`;
 
 function Sidebar() {
@@ -35,10 +36,10 @@ function Sidebar() {
 				</span>
 				{projects.length > 1 && (
 					<select
-						key={location.pathname}
+						key={selectedPath}
 						id="project-select"
 						aria-label="Switch project"
-						value={location.pathname}
+						value={selectedPath}
 						onChange={(event) => switchProject(projectLink(event.target.value))}
 					>
 						{projects.map(({ id, name }) => (
@@ -107,7 +108,8 @@ start({
 			})),
 	),
 	projects: loadProjects,
-	projectChanged() {
+	projectChanged(target = location.pathname) {
+		selectedPath = target;
 		flushSync(render);
 		const selector = document.getElementById("project-select");
 		(selector?.checkVisibility()

@@ -44,6 +44,88 @@ async function holdOverview(page: Page, address: URL) {
 	return { pending, release: release.resolve };
 }
 
+async function delayedSwitch(
+	page: Page,
+	project: URL,
+	docs: URL,
+	destination: URL,
+) {
+	await page.goto(new URL("react#all", project).href);
+	const selector = page.getByRole("combobox", { name: "Switch project" });
+	await page.getByText("Review release notes", { exact: true }).waitFor();
+	await selector.focus();
+	let requests = 0;
+	for (const [path, delay] of [
+		["react", 850],
+		["api", 750],
+	] as const) {
+		await page.route(new URL(path, docs).href, async (route) => {
+			if (path === "api") requests++;
+			await Bun.sleep(delay);
+			if (!route.request().failure()) await route.continue();
+		});
+	}
+	await page.keyboard.press("d");
+	const frames = page.evaluate(async () => {
+		let lostFocus = false;
+		let restarted = false;
+		const states: string[] = [];
+		let skeleton: Element | null = null;
+		const start = performance.now();
+		do {
+			await new Promise(requestAnimationFrame);
+			const visible = (selector: string) =>
+				document
+					.querySelector(selector)
+					?.checkVisibility({ visibilityProperty: true });
+			if (document.activeElement?.id !== "project-select") lostFocus = true;
+			if (visible(".queue-loading")) {
+				const current = document.querySelector(".queue-loading");
+				if (skeleton && skeleton !== current) restarted = true;
+				skeleton = current;
+			}
+			const state = visible(".queue-loading")
+				? "loading"
+				: visible("#rows")
+					? document.querySelector("#rows a")?.textContent?.trim() || "rows"
+					: "blank";
+			if (states.at(-1) !== state) states.push(state);
+		} while (
+			performance.now() - start < 1900 ||
+			(states.at(-1) === "loading" && performance.now() - start < 5000)
+		);
+		return { states, lostFocus, restarted };
+	});
+	await Bun.sleep(300);
+	if (destination !== docs)
+		await page.keyboard.press(destination === project ? "p" : "w");
+	const { states, lostFocus, restarted } = await frames;
+	assert(!lostFocus, "Selector lost focus");
+	assert(!restarted, "Loading indicator restarted");
+	const title =
+		destination === docs
+			? "Check the manual"
+			: destination === project
+				? "Review release notes"
+				: "Publish website";
+
+	assert.deepEqual(
+		states.slice(0, -1),
+		["blank", "loading"],
+		JSON.stringify(states),
+	);
+	assert(states.at(-1)?.includes(title), JSON.stringify(states));
+	assert.equal(page.url(), new URL("react#all", destination).href);
+	assert.equal(requests, destination === docs ? 1 : 0);
+	assert(await selector.evaluate((el) => el === document.activeElement));
+	assert.equal(
+		await selector.inputValue(),
+		new URL("react", destination).pathname,
+	);
+	assert.equal(await page.getByRole("button", { name: "Retry" }).count(), 0);
+	await page.close();
+}
+
 async function documentSwitch(
 	page: Page,
 	project: URL,
@@ -187,6 +269,9 @@ await withCompiledWeb(async (browser, project, register) => {
 	context.on("page", (tab) =>
 		tab.on("pageerror", (error) => errors.push(error.message)),
 	);
+	const website = register("website", "Publish website");
+	for (const destination of [docs, project, website])
+		await delayedSwitch(await context.newPage(), project, docs, destination);
 	for (const mode of ["slow", "stop", "empty", "reset", "unavailable"] as const)
 		await documentSwitch(await context.newPage(), project, docs, mode);
 	await switchDuringInboxRetry(await context.newPage(), project, docs);
@@ -310,7 +395,24 @@ await withCompiledWeb(async (browser, project, register) => {
 		.fill("Switch to project");
 	registry.resolve();
 	await direct.getByRole("option", { name: /Switch to project/ }).waitFor();
+	const navigation = Promise.withResolvers<void>();
+	await direct.route(
+		new URL("react", project).href,
+		async (route) => {
+			await navigation.promise;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
 	await direct.keyboard.press("Enter");
+	await direct.waitForFunction(
+		() =>
+			document.activeElement?.id === "project-select" &&
+			document.activeElement.checkVisibility(),
+		undefined,
+		{ timeout: 1500 },
+	);
+	navigation.resolve();
 	await direct.waitForURL(queue.href);
 	await direct.waitForFunction(() => document.activeElement?.id === "menu");
 	await direct.locator("#menu").click();
