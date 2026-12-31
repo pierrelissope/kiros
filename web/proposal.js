@@ -42,7 +42,7 @@ function memberFields(member, keys) {
 export function proposalEditor(graph) {
 	const keys = graph.members.map(({ key }) => key);
 	return `<label>Objective title<input name="title" required value="${esc(graph.title)}"></label>
-	<p>Every dependency must be satisfied. Saving a proposal leaves the current approved work in place until the new revision is approved.</p>
+	<p>Each objective waits for all its prerequisites. If you save a proposal, the current plan stays in effect until you approve the new revision.</p>
 	${graph.members.map((member) => memberFields(member, keys)).join("")}
 	<fieldset class="proposal-member">
 		<legend>Combined target acceptance</legend>

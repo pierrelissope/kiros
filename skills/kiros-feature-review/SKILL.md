@@ -5,6 +5,8 @@ description: Prepare a Kiros delivery review, architecture report, or QA artifac
 
 ## Frame and collect evidence
 
+Follow the writing standard in `kiros skill kiros`. Explain what changed in the reader's language. Keep technical terms when they matter.
+
 Read the objective, requested deliverables and recorded practices during framing. Plan the Kiros Web review and name the audience. If the objective requires another publication, plan its destination before collecting evidence. Capture the actual interface during verification. Tie each observation to the candidate revision, environment and test data. Keep sensitive customer data out of shareable evidence.
 
 ## Build the page

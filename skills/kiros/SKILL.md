@@ -5,6 +5,19 @@ description: Set up a local software factory, launch or resume an objective, han
 
 Use kiros in the user's Git repository. For structured calls, send one JSON request on stdin to kiros api. Speak the user's language.
 
+## Writing standard
+
+Write in plain English, following plain language principles. Use precise technical terminology when necessary, but keep the surrounding vocabulary and sentence structure simple. Prefer short, direct sentences and common words. Avoid unnecessary jargon, abstract phrasing, and complex grammatical structures. Never sacrifice technical accuracy or important nuances for simplicity. Reduce cognitive load, not intellectual depth.
+
+Use this standard in every project and pass it to delegated agents. Keep the reader's language and existing translations. Keep commands, API fields, error codes and quotes exact.
+
+- In plans and progress updates, name the outcome, what changed and what remains.
+- In questions, explain the choice and what each option would change.
+- In reviews and reports, separate observations from assumptions. State what you could not verify.
+- When writing agent instructions, playbooks, skills, CLI messages, notifications or web interface copy, tell the reader what happened and what to do next.
+
+## Getting started
+
 **Build on Kiros.** When building a script, dashboard or integration, use `kiros api` from a script or call the local `kiros serve` socket from a backend. Follow the [integration guide](https://pierrelissope.github.io/kiros/build/) and check the [API reference](https://pierrelissope.github.io/kiros/api/) for methods and parameters. The [queue viewer](https://github.com/pierrelissope/kiros/blob/main/examples/queue-viewer.ts) shows how to display objectives in a browser.
 If the links are unavailable, read `docs/build.md`, `docs/api.md` and `examples/queue-viewer.ts` in the Kiros source checkout or installed source package.
 

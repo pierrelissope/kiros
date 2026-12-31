@@ -38,7 +38,7 @@ function orchestrationPolicyView({ capacity, independentReview }) {
 		<p>${total - review} work slots · ${review} reserved for independent review</p>
 		<button class="btn" type="button" data-action="project-capacity">Edit capacity</button>
 		<h3>Independent review</h3>
-		<p>${initiatives ? "Required for every initiative member." : "Initiative membership alone does not require review."}
+		<p>${initiatives ? "Every objective in an initiative needs a review." : "An objective can be part of an initiative without needing a review."}
 		${riskAtOrAbove === null ? "No additional PR risk threshold." : `Also required for PRs at risk level ${riskAtOrAbove} and above.`}</p>
 		<button class="btn" type="button" data-action="project-review">Edit independent review</button>
 		<p>Stored in this clone. Human approval and merge permissions apply separately.</p>
@@ -82,7 +82,7 @@ function editIndependentReview(previous, { api, form }) {
 		{
 			title: "Edit independent review",
 			description:
-				"Require an independent verdict before acceptance or merge if either rule matches. This also applies to existing pending results.",
+				"If either rule applies, an independent reviewer must give a verdict before you can accept or merge the result. This includes pending results.",
 			fields: [
 				{
 					name: "initiatives",

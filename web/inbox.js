@@ -145,11 +145,12 @@ function decisionReceipt(result) {
 			expired: "Decision expired. You can reopen it from the inbox.",
 		}[result.status] ?? "Decision saved.";
 	const delivery = {
-		sent: "The agent has been notified.",
-		no_owner: "No owner session to notify.",
+		sent: "Kiros notified the agent.",
+		no_owner: "Kiros found no owner session to notify.",
 		unavailable:
-			"The terminal is unavailable. Retry the same answer when it’s available.",
-		unconfirmed: "Delivery is unconfirmed. Check the agent’s terminal.",
+			"The terminal is unavailable. Send the same answer again when it reconnects.",
+		unconfirmed:
+			"Kiros could not confirm delivery. Check the agent’s terminal.",
 	}[result.notification?.state];
 	return [outcome, delivery].filter(Boolean).join(" ");
 }
@@ -203,7 +204,7 @@ export function inboxAction(action, entry, ui) {
 							...(choosing ? {} : { custom: true }),
 						}),
 					),
-				"Resolving this decision releases its block and notifies the owner if available. To keep the work blocked and give a reason, use Reject.",
+				"Your answer removes this block. Kiros notifies the owner if available. Choose Reject to keep work blocked and explain why.",
 			);
 		}
 		case "inbox-reject":
@@ -222,7 +223,7 @@ export function inboxAction(action, entry, ui) {
 					decisionReceipt(
 						await resolve({ answer, fileIds, outcome: "rejected" }),
 					),
-				"The affected steps will stay blocked until the decision is reopened and answered.",
+				"The affected steps stay blocked until you reopen the decision and answer it.",
 			);
 		case "inbox-renew":
 			return form(
