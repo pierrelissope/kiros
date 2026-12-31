@@ -17,7 +17,7 @@ Ask your agent to “Use Kiros to review recurring setup problems. Show me which
 Before reporting a problem, look for an existing cause ID in this repository.
 
 ```sh
-echo '{"method":"improvement.causes"}' | kiros api
+kiros friction --causes
 ```
 
 The first report is already visible. A repeated report with the same ID on the same objective adds no row. Use `kiros show ID` to check the original evidence. The practice is a suggestion, even if several agents proposed it.

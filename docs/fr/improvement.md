@@ -17,7 +17,7 @@ Demande à ton agent « Fais une rétro Kiros sur les problèmes de configuratio
 Avant de signaler un problème, cherche si le dépôt contient déjà un identifiant pour cette cause.
 
 ```sh
-echo '{"method":"improvement.causes"}' | kiros api
+kiros friction --causes
 ```
 
 La première observation apparaît immédiatement. Répéter le même identifiant sur le même objectif n’ajoute aucune ligne. Utilise `kiros show ID` pour retrouver les preuves. Une pratique proposée par plusieurs agents reste une suggestion.

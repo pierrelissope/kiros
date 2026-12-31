@@ -93,6 +93,7 @@ Every command below calls the same method as `kiros api`. The [API reference](ap
 | Start a step, then record its evidence | `kiros step ID STEP`, `kiros done ID STEP "evidence"` | `step.start`, `step.done` |
 | Ask for a human decision | `kiros ask ID category priority "question" "evidence" --option A --key KEY` | `decision.ask` |
 | Replace prerequisites before admission | `kiros depend ID --after OTHER` | `objective.dependencies` |
+| Look up a previous cause | `kiros friction --causes` | `improvement.causes` |
 | Record feedback or friction | `kiros note ID "text" --kind friction`, then `kiros friction` | `objective.note`, `improvement.list` |
 | Submit a practice | `kiros propose ID "practice" --key KEY` | `improvement.propose` |
 | Remove a worker link | `kiros detach ID NAME` | `worker.detach` |

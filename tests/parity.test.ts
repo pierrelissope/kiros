@@ -102,6 +102,8 @@ test("the new CLI commands call the engine", () => {
 			out(cli("note", "second", "Slow setup", "--kind", "friction")),
 		).toContain("second");
 		expect(out(cli("friction"))).toContain("Slow setup");
+		expect(JSON.parse(out(cli("friction", "--causes")))).toEqual([]);
+		expect(cli("friction", "--unknown").exitCode).toBe(1);
 		expect(out(cli("depend", "second", "--after", "first"))).toContain(
 			"Waiting",
 		);

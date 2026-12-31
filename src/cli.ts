@@ -82,6 +82,7 @@ const help = `Kiros · a local software factory
   kiros done ID STEP "evidence"  Record its verified outcome
   kiros wait ID [STEP]          Wait until work can proceed
   kiros signal ID NAME "evidence"
+  kiros friction --causes       Look up existing cause IDs and suggested practices as JSON
   kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] [--option TEXT] [--key KEY] [--owner NAME] [--cause ID --practice TEXT] [--expires DATE]
   kiros propose ID "practice" [--key KEY] [--evidence TEXT]
   kiros context ID "text" [--notify] [--priority P] [--key KEY]   Add information for its workers
@@ -611,7 +612,11 @@ async function main() {
 				};
 				break;
 			case "friction":
-				request = { method: "improvement.list" };
+				if (args.length > 1 || (args.length && args[0] !== "--causes"))
+					throw Error("Usage: kiros friction [--causes]");
+				request = args.length
+					? { method: "improvement.causes" }
+					: { method: "improvement.list" };
 				break;
 			case "signal":
 				request = {
@@ -947,6 +952,7 @@ async function main() {
 		} else if (
 			cmd === "workflow" ||
 			cmd === "api" ||
+			request.method === "improvement.causes" ||
 			cmd === "private-practice" ||
 			cmd === "codex-model" ||
 			cmd === "risk-policy" ||
