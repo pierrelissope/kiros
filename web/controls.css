@@ -89,7 +89,8 @@
 			color 90ms;
 	}
 	#factoryDialog[open],
-	#message:not(:empty) {
+	#message:not(:empty),
+	.queue-loading {
 		animation: factory-appear 120ms ease-out;
 	}
 }
@@ -302,5 +303,32 @@
 			opacity: 0;
 			translate: 0 3px;
 		}
+	}
+}
+
+.local select {
+	min-width: 0;
+	flex: 1;
+	border: 1px solid var(--control-border);
+	border-radius: 5px;
+	padding: 4px;
+	background: var(--paper);
+}
+
+.switching :is(#nav, #view, #path, #network, #message, .skip, [role="tooltip"]),
+:root:has(script[src$="/react.js"]) #view > .empty:has(.inline-spinner) {
+	visibility: hidden;
+}
+
+#switch-loading {
+	position: fixed;
+	inset: 48px 10px 10px 212px;
+	background: var(--paper);
+	border-radius: 11px;
+	overflow: hidden;
+}
+@media (max-width: 780px) {
+	#switch-loading {
+		left: 6px;
 	}
 }

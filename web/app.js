@@ -22,6 +22,7 @@ import {
 import {
 	loadSoundPreference,
 	observeEscalations,
+	resetEscalations,
 	setSoundsEnabled,
 	settingsView,
 	soundsEnabled,
@@ -104,19 +105,146 @@ let interactions;
 const modal = $("dialog");
 loadSoundPreference();
 
-// Keep this snapshot on the current history entry only, for one reload.
-let updateView = history.state?.kirosUpdate;
-if (updateView) {
-	history.replaceState(null, "");
-	query = updateView.query;
-	agent = updateView.agent;
-	selectedStep = updateView.selectedStep;
-	stepFilter = updateView.stepFilter;
-	for (const path of updateView.openParents ?? []) openParents.add(path);
-	for (const key of updateView.collapsed) collapsedGroups.add(key);
-	for (const id of updateView.recent) rememberObjective(id);
+function savedView(path) {
+	try {
+		return JSON.parse(sessionStorage.getItem(`kiros:view:${path}`));
+	} catch {
+		return null;
+	}
 }
-function reloadForUpdate() {
+
+export function projectLink(path) {
+	const hash = savedView(path)?.hash;
+	return path + (hash?.startsWith("#") ? hash : "#all");
+}
+
+const loadingDelay = 180;
+function projectSession() {
+	const requests = new AbortController();
+	return {
+		path: location.pathname,
+		hash: location.hash,
+		requests,
+		api: request.bind(null, requests.signal),
+	};
+}
+let project = projectSession();
+let pendingDocument;
+let stopLoading;
+function beginLoading() {
+	if (stopLoading) return;
+	const host = document.createElement("div");
+	host.id = "switch-loading";
+	document.body.append(host);
+	const timer = setTimeout(() => interactions.loading(host), loadingDelay);
+	stopLoading = () => {
+		clearTimeout(timer);
+		host.remove();
+		stopLoading = null;
+	};
+}
+function setPendingDocument(controller) {
+	pendingDocument?.abort();
+	pendingDocument = controller;
+	const pending = Boolean(controller);
+	document.body.classList.toggle("switching", pending);
+	for (const element of document.querySelectorAll(
+		".work, #rail > :not(.local)",
+	))
+		element.inert = pending;
+}
+function cancelNavigation() {
+	if (!pendingDocument) return;
+	setPendingDocument(null);
+	if (!reading || overview.project) stopLoading?.();
+	interactions.projectChanged();
+}
+export async function switchProject(url, timeoutMs = 1800) {
+	const target = new URL(url, location.href).pathname;
+	if (target === project.path) {
+		cancelNavigation();
+		return;
+	}
+	modal.close();
+	$(".objective-menu:popover-open")?.hidePopover();
+	$("#switch-feedback")?.remove();
+	setPendingDocument(new AbortController());
+	const { signal } = pendingDocument;
+	if ($("#menu").checkVisibility()) toggleMenu(true);
+	interactions.projectChanged(target);
+	beginLoading();
+	const timeout = setTimeout(recover, timeoutMs);
+	signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
+	function recover() {
+		if (signal.aborted) return;
+		cancelNavigation();
+		toggleMenu(false);
+		const error = document.createElement("div");
+		error.id = "switch-feedback";
+		error.setAttribute("role", "alert");
+		$("#view").before(error);
+		interactions.switchError(error, () => switchProject(url, 10000));
+		error.querySelector("button").focus({ preventScroll: true });
+	}
+	window.addEventListener(
+		"keydown",
+		(event) => event.stopImmediatePropagation(),
+		{ capture: true, signal },
+	);
+	window.addEventListener("pagehide", cancelNavigation, { signal });
+	window.addEventListener("popstate", cancelNavigation, {
+		signal,
+		capture: true,
+	});
+	try {
+		const response = await fetch(url, { signal, redirect: "error" });
+		if (!response.ok || !(await response.text()).includes('src="./react.js"'))
+			return recover();
+		if (signal.aborted) return;
+		history.pushState(null, "", url);
+	} catch {
+		return recover();
+	}
+	setPendingDocument(null);
+	enterProject();
+}
+function saveView() {
+	if (!overview.project) return;
+	try {
+		sessionStorage.setItem(
+			`kiros:view:${project.path}`,
+			JSON.stringify(snapshot()),
+		);
+	} catch {}
+}
+function currentView() {
+	const saved = savedView(project.path);
+	return saved?.hash === (project.hash || "#all") ? saved : null;
+}
+let updateView = history.state?.kirosUpdate;
+if (updateView) history.replaceState(null, "");
+if ($("#rail [data-react]")) {
+	updateView ??= currentView();
+	window.addEventListener("pagehide", saveView);
+	window.addEventListener("popstate", enterProject);
+}
+applyView(updateView);
+function applyView(view) {
+	query = view?.query ?? "";
+	agent = view?.agent ?? "";
+	selectedStep = view?.selectedStep ?? "";
+	stepFilter = view?.stepFilter ?? "";
+	openParents.clear();
+	foldedMatches.clear();
+	collapsedGroups.clear();
+	recent.clear();
+	for (const path of view?.openParents ?? []) openParents.add(path);
+	for (const path of view?.foldedMatches ?? []) foldedMatches.add(path);
+	for (const key of view?.collapsed ?? []) collapsedGroups.add(key);
+	for (const id of view?.recent ?? []) rememberObjective(id);
+}
+
+function snapshot() {
 	const scroll = [
 		"#view",
 		"#rows",
@@ -124,25 +252,27 @@ function reloadForUpdate() {
 		".detailHead",
 		"#nav",
 	].map((selector) => [selector, $(selector)?.scrollTop]);
-	history.replaceState(
-		{
-			kirosUpdate: {
-				query,
-				agent,
-				selectedStep,
-				stepFilter,
-				collapsed: [...collapsedGroups],
-				openParents: [...openParents],
-				recent: [...recent.keys()],
-				scroll,
-				expanded: Array.from(
-					document.querySelectorAll("#view details[open][id]"),
-					(el) => el.id,
-				),
-			},
-		},
-		"",
-	);
+	return {
+		hash: project.hash || "#all",
+		query,
+		agent,
+		selectedStep,
+		stepFilter,
+		collapsed: [...collapsedGroups],
+		openParents: [...openParents],
+		foldedMatches: [...foldedMatches],
+		recent: [...recent.keys()],
+		scroll,
+		expanded: Array.from(
+			document.querySelectorAll(
+				"#view details[open][id], #nav details[open][id]",
+			),
+			(el) => el.id,
+		),
+	};
+}
+function reloadForUpdate() {
+	history.replaceState({ kirosUpdate: { ...snapshot(), updated: true } }, "");
 	location.reload();
 }
 function restoreUpdatedView() {
@@ -153,16 +283,19 @@ function restoreUpdatedView() {
 	}
 	for (const [selector, top] of updateView.scroll)
 		if (top) $(selector)?.scrollTo(0, top);
+	if (updateView.updated) tell("Kiros updated.");
 	updateView = null;
-	tell("Kiros updated.");
 }
 
-async function api(method, params = {}) {
+async function request(signal, method, params = {}) {
+	signal.throwIfAborted();
 	const response = await fetch("api", {
+		signal,
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ method, params }),
 	});
+	signal.throwIfAborted();
 	const instance = response.headers.get("X-Kiros-Web-Instance");
 	if (
 		instance &&
@@ -174,6 +307,7 @@ async function api(method, params = {}) {
 		reloadForUpdate();
 	}
 	const result = await response.json();
+	signal.throwIfAborted();
 	if (!response.ok) throw Error(result.error || "The factory is unavailable.");
 	return result;
 }
@@ -771,7 +905,8 @@ async function refresh(soundsOnly = false) {
 	const { screen, planId, review: pinnedReview } = page;
 	reading = true;
 	try {
-		const factory = await api("web.overview");
+		if (!soundsOnly) interactions?.projects(refreshCommands);
+		const factory = await project.api("web.overview");
 		if (version !== requestVersion) return;
 		observeEscalations(factory.items);
 		if (soundsOnly) return;
@@ -795,14 +930,16 @@ async function refresh(soundsOnly = false) {
 				: null);
 		const [detail, sessions, rules, request, current, dispatch] =
 			await Promise.all([
-				id ? api("objective.get", { id }) : null,
-				id ? api("web.workers", { id }) : null,
+				id ? project.api("objective.get", { id }) : null,
+				id ? project.api("web.workers", { id }) : null,
 				screen === "settings"
-					? api("web.projectRules").catch((error) => ({ error: error.message }))
+					? project
+							.api("web.projectRules")
+							.catch((error) => ({ error: error.message }))
 					: null,
-				source ? api("request.get", { id: source.id }) : null,
-				plan ? api("initiative.get", { id: plan.id }) : null,
-				source && !id && !plan ? api("dispatch.status") : null,
+				source ? project.api("request.get", { id: source.id }) : null,
+				plan ? project.api("initiative.get", { id: plan.id }) : null,
+				source && !id && !plan ? project.api("dispatch.status") : null,
 			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
@@ -821,7 +958,7 @@ async function refresh(soundsOnly = false) {
 				Date.now() - reviewReadAt > 60000)
 		) {
 			// A review can become stale, or gain a PR URL, while its number stays the same.
-			saved = await api("result.get", { id, number });
+			saved = await project.api("result.get", { id, number });
 			if (version === requestVersion) reviewReadAt = Date.now();
 		}
 		if (version !== requestVersion) return;
@@ -867,13 +1004,15 @@ async function refresh(soundsOnly = false) {
 		const message = `Couldn’t refresh · ${error.message}`;
 		if (interactions) interactions.error(message, () => refresh());
 		else $("#network").textContent = message;
-		$("#view .queue-loading")?.remove();
 		$("#network").hidden = false;
 		if (screen === "objective" && !objective)
 			$("#view").innerHTML =
 				'<p class="empty">This objective is unavailable. <a href="#all">Back to queue</a></p>';
 	} finally {
-		if (version === requestVersion) reading = false;
+		if (version === requestVersion) {
+			reading = false;
+			if (!soundsOnly && !pendingDocument) stopLoading?.();
+		}
 	}
 }
 export function tell(text) {
@@ -943,6 +1082,7 @@ if (needsTextareaSizing) {
 let dialogAttachments;
 const correctionAttachments = new WeakMap();
 function form(config, callback) {
+	if (pendingDocument) return;
 	dialogAttachments?.dispose();
 	dialogAttachments = null;
 	submitForm = callback;
@@ -995,7 +1135,7 @@ function prerequisiteFields(id, optional) {
 	];
 }
 async function launchRequest(id, { runtime, authorizeWork }) {
-	const { launch, triage } = await api("request.launch", {
+	const { launch, triage } = await project.api("request.launch", {
 		id,
 		runtime,
 		authorizeWork,
@@ -1059,7 +1199,7 @@ function newRequest() {
 			async ({ parent, condition, runtime, fileIds }, data) => {
 				const text = String(data.get("text") ?? "");
 				if (direct) {
-					const row = await api("objective.add", {
+					const row = await project.api("objective.add", {
 						id,
 						intent: text,
 						fileIds,
@@ -1068,7 +1208,7 @@ function newRequest() {
 					location.hash = href(row.id);
 					return "Objective queued.";
 				}
-				await api("request.submit", { id, text, fileIds });
+				await project.api("request.submit", { id, text, fileIds });
 				location.hash = requestHref(id);
 				try {
 					return await launchRequest(id, {
@@ -1109,7 +1249,7 @@ function newRequest() {
 	show("triage");
 }
 async function askWorker(id, entry) {
-	const { owner } = await api("objective.get", { id });
+	const { owner } = await project.api("objective.get", { id });
 	if (!owner) throw Error("No worker assigned.");
 	if (modal.open) return;
 	const history = [];
@@ -1131,7 +1271,7 @@ async function askWorker(id, entry) {
 		},
 		async ({ question }) => {
 			const attachments = dialogAttachments.files();
-			const { answer } = await api("web.clarify", {
+			const { answer } = await project.api("web.clarify", {
 				id,
 				owner: owner.token,
 				ref: entry?.ref,
@@ -1188,7 +1328,7 @@ function objectiveAction(action, retry, index) {
 				submit: "Wait for input",
 			},
 			async ({ text }) => {
-				await api("web.waitForInput", { id, key, text });
+				await project.api("web.waitForInput", { id, key, text });
 				return "Waiting for your answer.";
 			},
 		);
@@ -1211,7 +1351,7 @@ function objectiveAction(action, retry, index) {
 				const waitsFor = adding
 					? [...previous, { id: parent, when: condition }]
 					: previous.filter((_, i) => i !== Number(index));
-				await api("objective.dependencies", { id, previous, waitsFor });
+				await project.api("objective.dependencies", { id, previous, waitsFor });
 				return "Prerequisites updated.";
 			},
 		);
@@ -1228,7 +1368,9 @@ function objectiveAction(action, retry, index) {
 				submit: deleting ? "Delete objective" : "Stop objective",
 			},
 			async () => {
-				await api(deleting ? "objective.delete" : "objective.stop", { id });
+				await project.api(deleting ? "objective.delete" : "objective.stop", {
+					id,
+				});
 				if (deleting) {
 					recent.delete(href(page.id));
 					location.hash = "#all";
@@ -1246,7 +1388,7 @@ function objectiveAction(action, retry, index) {
 				submit: "Mark as done",
 			},
 			async () => {
-				await api("objective.complete", { id, review: number });
+				await project.api("objective.complete", { id, review: number });
 				return "Objective marked as done.";
 			},
 		);
@@ -1268,7 +1410,11 @@ function objectiveAction(action, retry, index) {
 				attach: true,
 			},
 			async ({ text, fileIds }) => {
-				const updated = await api("objective.context", { id, text, fileIds });
+				const updated = await project.api("objective.context", {
+					id,
+					text,
+					fileIds,
+				});
 				return updated.inbox.some(
 					(entry) => entry.kind === "decision" && entry.status === "pending",
 				)
@@ -1287,7 +1433,7 @@ function objectiveAction(action, retry, index) {
 					submit: "Retry",
 				},
 				async () => {
-					const result = await api("objective.followUp", {
+					const result = await project.api("objective.followUp", {
 						id,
 						review: pending.review,
 						text: pending.text,
@@ -1316,7 +1462,7 @@ function objectiveAction(action, retry, index) {
 				attach: true,
 			},
 			async ({ text, fileIds }) => {
-				const result = await api("objective.followUp", {
+				const result = await project.api("objective.followUp", {
 					id,
 					review: number,
 					text,
@@ -1351,11 +1497,17 @@ function objectiveAction(action, retry, index) {
 				submit: "Launch",
 			},
 			async ({ runtime }) => {
-				const result = await api("objective.run", { id, runtime });
+				const result = await project.api("objective.run", { id, runtime });
 				return `Session open · ${result.address || runtime}`;
 			},
 		);
 	}
+}
+let updateCommands;
+function refreshCommands() {
+	if (!modal.open || modal.dataset.mode !== "search") return;
+	updateCommands();
+	$(".command").refresh();
 }
 function search() {
 	dialogAttachments?.dispose();
@@ -1373,7 +1525,7 @@ function search() {
 		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
 		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives">${interactions ? "<div data-commands></div>" : `<button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New objective" data-keep-command-open>${icon("plus")}<span>New objective</span><span class="return-key" aria-hidden="true">↵</span></button>`}${hits.join("")}</div>
 		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
-	interactions?.commands($("[data-commands]"));
+	updateCommands = interactions?.commands($("[data-commands]"));
 	openDialog("Search objectives", "search");
 	$(".command-close").onclick = () => modal.close();
 	$("#lookup").focus();
@@ -1414,6 +1566,7 @@ $("#form").onsubmit = async (event) => {
 	if (busy) return;
 	if (!submitForm) return;
 	if (!validateFields(new FormData($("#form")))) return;
+	const { signal } = project.requests;
 	busy = true;
 	$("#ok").setAttribute("aria-busy", "true");
 	$("#ok").disabled = true;
@@ -1422,35 +1575,40 @@ $("#form").onsubmit = async (event) => {
 	try {
 		dialogAttachments?.lock(true);
 		const ids = await dialogAttachments?.upload();
+		if (signal.aborted) return;
 		const data = new FormData($("#form"));
 		const values = Object.fromEntries(
 			Array.from(data, ([key, value]) => [key, String(value).trim()]),
 		);
 		if (ids?.length) values.fileIds = ids;
 		const receipt = await submitForm(values, data);
+		if (signal.aborted) return;
 		if (receipt === false) return;
 		modal.close();
 		tell(receipt || "Saved.");
 		await refresh();
 	} catch (error) {
+		if (signal.aborted) return;
 		$("#formError").textContent = error.message;
 		$("#formError").hidden = false;
 		if (sidebarAfterSubmit) tell(error.message);
 	} finally {
-		busy = false;
-		dialogAttachments?.lock(false);
-		if (
-			modal.open &&
-			$("#formError").hidden &&
-			dialogAttachments?.editors[0]?.field.name === "question"
-		)
-			dialogAttachments.editors[0].editor.focus();
-		$("#ok").removeAttribute("aria-busy");
-		$("#ok").disabled = false;
-		$("#cancel").disabled = false;
-		if (sidebarAfterSubmit) {
-			sidebarAfterSubmit = false;
-			focusSidebar();
+		if (!signal.aborted) {
+			busy = false;
+			dialogAttachments?.lock(false);
+			if (
+				modal.open &&
+				$("#formError").hidden &&
+				dialogAttachments?.editors[0]?.field.name === "question"
+			)
+				dialogAttachments.editors[0].editor.focus();
+			$("#ok").removeAttribute("aria-busy");
+			$("#ok").disabled = false;
+			$("#cancel").disabled = false;
+			if (sidebarAfterSubmit) {
+				sidebarAfterSubmit = false;
+				focusSidebar();
+			}
 		}
 	}
 };
@@ -1524,6 +1682,7 @@ async function initiativeAction(form) {
 	} finally {
 		attachments?.lock(false);
 	}
+	if (!form.isConnected) return;
 	const values = Object.fromEntries(new FormData(form));
 	const params = { id, revision: Number(revision) };
 	if (method === "initiative.begin")
@@ -1548,7 +1707,7 @@ async function initiativeAction(form) {
 			request,
 			graph: readProposal(form, orchestration.current.revisions[0].graph),
 		});
-	const result = await api(method, params);
+	const result = await project.api(method, params);
 	if (result.launch?.blocked) tell(result.launch.blocked);
 	else if (method === "initiative.qa")
 		tell(
@@ -1569,6 +1728,7 @@ document.addEventListener("submit", async (event) => {
 	if (!form.matches("[data-launch-triage], [data-initiative-action]")) return;
 	event.preventDefault();
 	if (busy) return;
+	const { signal } = project.requests;
 	busy = true;
 	const submitter = event.submitter;
 	submitter.disabled = true;
@@ -1585,12 +1745,15 @@ document.addEventListener("submit", async (event) => {
 			}),
 		);
 	} catch (error) {
-		tell(error.message);
+		if (!signal.aborted) tell(error.message);
 	} finally {
-		submitter.disabled = false;
-		busy = false;
-		await refresh();
-		document.getElementById(`request-${id}`)?.setAttribute("open", "");
+		if (!signal.aborted) {
+			submitter.disabled = false;
+			busy = false;
+			await refresh();
+			if (!signal.aborted)
+				document.getElementById(`request-${id}`)?.setAttribute("open", "");
+		}
 	}
 });
 
@@ -1641,6 +1804,11 @@ document.addEventListener("click", (event) => {
 	const button = event.target.closest("[data-action]");
 	if (!button) return;
 	const { action, id } = button.dataset;
+	const { api } = project;
+	const { signal } = project.requests;
+	const report = (error) => {
+		if (!signal.aborted) tell(error.message);
+	};
 	if (action === "branch") {
 		lastRows = "";
 		const next = button.getAttribute("aria-expanded") !== "true";
@@ -1665,7 +1833,7 @@ document.addEventListener("click", (event) => {
 			form,
 			rules: projectRules,
 			isCurrent: () => route().screen === "settings" && !modal.open,
-		}).catch((error) => tell(error.message));
+		}).catch(report);
 	} else if (action === "new") newRequest();
 	else if (action === "queue") location.hash = "#all";
 	else if (action === "show-plan-controls") {
@@ -1677,11 +1845,10 @@ document.addEventListener("click", (event) => {
 			overview.items.find((i) => i.ref === id) ||
 			objective?.inbox.find((i) => i.ref === id);
 		if (entry && action === "inbox-clarify")
-			askWorker(entry.objective, entry).catch((error) => tell(error.message));
+			askWorker(entry.objective, entry).catch(report);
 		else if (entry) inboxAction(action, entry, { api, form });
 	} else if (objective) {
-		if (action === "ask-worker")
-			askWorker(objective.id).catch((error) => tell(error.message));
+		if (action === "ask-worker") askWorker(objective.id).catch(report);
 		else if (action === "worker") {
 			const session = workerList.sessions.find((s) => s.key === id);
 			if (session) {
@@ -1703,6 +1870,7 @@ document.addEventListener("click", (event) => {
 				?.scrollIntoView({ block: "nearest" });
 		} else if (action === "review") {
 			history.pushState(null, "", href(objective.id, Number(id)));
+			project.hash = location.hash;
 			refresh();
 		} else if (action === "copy-review-link" && review?.htmlPath) {
 			navigator.clipboard
@@ -1713,7 +1881,48 @@ document.addEventListener("click", (event) => {
 		else objectiveAction(action, button.dataset.retry === "true", id);
 	}
 });
-window.addEventListener("hashchange", () => {
+function enterProject() {
+	if (project.path === location.pathname) return;
+	saveView();
+	project.requests.abort();
+	project = projectSession();
+	updateView = currentView();
+	applyView(updateView);
+	resetEscalations();
+	overview = { project: "", objectives: [], items: [] };
+	roots = [];
+	workerList = { sessions: [], available: true };
+	focusedDecision = objective = review = orchestration = projectRules = null;
+	lastNav = lastRows = lastContent = "";
+	reviewReadAt = 0;
+	clearTimeout(toastTimer);
+	interactions.toast("");
+	$("#network").hidden = true;
+	$("#nav").replaceChildren();
+	$("#projectName").textContent = "";
+	$("#path").textContent = document.title = "Kiros";
+	modal.close();
+	dialogAttachments?.dispose();
+	dialogAttachments = null;
+	correctionAttachments
+		.get($('[data-initiative-action="initiative.correct"]'))
+		?.dispose();
+	$("#fields").replaceChildren();
+	$("#description").replaceChildren();
+	$("#formError").replaceChildren();
+	submitForm = null;
+	sidebarAfterSubmit = busy = false;
+	$("#ok").removeAttribute("aria-busy");
+	$("#ok").disabled = $("#cancel").disabled = false;
+	$(".objective-menu:popover-open")?.hidePopover();
+	$("#switch-feedback")?.remove();
+	toggleMenu(false);
+	interactions.projectChanged();
+	loadProject();
+}
+window.addEventListener("hashchange", (event) => {
+	if (new URL(event.oldURL).pathname !== new URL(event.newURL).pathname) return;
+	project.hash = location.hash;
 	updateView = null;
 	if (modal.open && modal.dataset.mode === "terminal") modal.close();
 	stepFilter = "";
@@ -1750,10 +1959,12 @@ setInterval(() => {
 }, 6000);
 export function start(components) {
 	interactions = components;
-	if (components) {
-		const placeholder = document.createElement("div");
-		$("#view").replaceChildren(placeholder);
-		components.loading(placeholder);
+	loadProject();
+}
+function loadProject() {
+	if (interactions) {
+		$("#view").replaceChildren();
+		beginLoading();
 	}
 	refresh();
 }

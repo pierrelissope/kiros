@@ -1024,7 +1024,7 @@ details:not([open]) > summary.group .group-toggle {
 }
 .field-error,
 #formError,
-#network {
+:is(#network, #switch-feedback[role="alert"]) {
 	color: var(--danger);
 	overflow-wrap: anywhere;
 }
@@ -1032,13 +1032,13 @@ details:not([open]) > summary.group .group-toggle {
 	font-size: 12px;
 }
 #formError,
-#network {
+:is(#network, #switch-feedback[role="alert"]) {
 	background: #fff5f4;
 	border: 1px solid #efcdca;
 	border-radius: 6px;
 	padding: 8px 10px;
 }
-#network {
+:is(#network, #switch-feedback[role="alert"]) {
 	flex: none;
 	margin-bottom: 5px;
 }

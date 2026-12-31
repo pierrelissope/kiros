@@ -5,7 +5,11 @@ import { join, resolve } from "node:path";
 import { type Browser, chromium } from "playwright";
 
 export async function withCompiledWeb(
-	run: (browser: Browser, address: URL) => Promise<void>,
+	run: (
+		browser: Browser,
+		address: URL,
+		register: (name: string, title: string) => URL,
+	) => Promise<void>,
 ) {
 	const browser = await chromium.launch({ args: ["--disable-partial-raster"] });
 	const temp = mkdtempSync(join(tmpdir(), "kiros-build-"));
@@ -19,9 +23,8 @@ export async function withCompiledWeb(
 		GIT_CONFIG_NOSYSTEM: "1",
 	};
 	let server: ReturnType<typeof Bun.spawn> | undefined;
-	try {
+	function seed(cwd: string, title: string) {
 		mkdirSync(cwd);
-		copyFileSync(resolve(import.meta.dir, "../../dist/kiros"), exe);
 		execFileSync("git", ["init", "-q"], { cwd, env });
 		execFileSync(
 			"git",
@@ -37,10 +40,14 @@ export async function withCompiledWeb(
 			],
 			{ cwd, env },
 		);
-		execFileSync(exe, ["add", "Review release notes", "--id", "release"], {
+		execFileSync(exe, ["add", title, "--id", "release"], {
 			cwd,
 			env,
 		});
+	}
+	try {
+		copyFileSync(resolve(import.meta.dir, "../../dist/kiros"), exe);
+		seed(cwd, "Review release notes");
 		const listener = Bun.spawn([exe, "web", "--port", "0"], {
 			cwd,
 			env,
@@ -53,7 +60,17 @@ export async function withCompiledWeb(
 			new TextDecoder().decode((await reader.read()).value).trim(),
 		);
 		reader.releaseLock();
-		await run(browser, address);
+		await run(browser, address, (name, title) => {
+			const root = join(temp, name);
+			seed(root, title);
+			const url = execFileSync(exe, ["web", "--port", address.port], {
+				cwd: root,
+				env,
+				timeout: 5000,
+				encoding: "utf8",
+			});
+			return new URL(url.trim());
+		});
 	} finally {
 		if (server) {
 			server.kill();
