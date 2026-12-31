@@ -125,6 +125,30 @@ export class Intake {
 		return row;
 	}
 
+	summaries() {
+		return this.db
+			.query<
+				{
+					id: string;
+					text: string;
+					objective: string | null;
+					kind: Route["kind"] | null;
+					related: string | null;
+					triage: string | null;
+				},
+				[]
+			>(`SELECT r.id, json_extract(r.content,'$.text') AS text, r.objective,
+			json_extract(r.route,'$.kind') AS kind, json_extract(r.route,'$.objective') AS related,
+			w.objective AS triage FROM intake_requests r LEFT JOIN workflow_sessions w
+			ON w.role='triage' AND w.subject=r.id AND w.revision=0 ORDER BY r.rowid DESC`)
+			.all()
+			.map(({ kind, related, triage, ...request }) => ({
+				...request,
+				route: kind ? { kind, ...(related && { objective: related }) } : null,
+				triage: triage ? { objective: triage } : null,
+			}));
+	}
+
 	list() {
 		return this.db
 			.query<IntakeRow, []>("SELECT * FROM intake_requests ORDER BY rowid DESC")

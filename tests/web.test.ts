@@ -14,7 +14,7 @@ import { Kiros } from "../src/core";
 import { git } from "../src/project";
 import { serveWeb, webPort } from "../src/web";
 
-test("the project web client reads the queue and resolves a scoped Kiros decision", async () => {
+function webProject() {
 	const temp = mkdtempSync(join(tmpdir(), "kiros-web-"));
 	const root = join(temp, "project");
 	const previousCatalog = process.env.KIROS_HOME;
@@ -44,6 +44,18 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 		if (!response.ok) throw Error(data.error);
 		return data;
 	}
+	async function close() {
+		await server.stop(true);
+		core.close();
+		if (previousCatalog === undefined) delete process.env.KIROS_HOME;
+		else process.env.KIROS_HOME = previousCatalog;
+		rmSync(temp, { recursive: true, force: true });
+	}
+	return { root, core, address, post, api, close };
+}
+
+test("the project web client reads the queue and resolves a scoped Kiros decision", async () => {
+	const { core, address, post, api, close } = webProject();
 	try {
 		const page = await fetch(address);
 		expect(page.status).toBe(200);
@@ -104,6 +116,8 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 		).toBe(400);
 		expect(await api("web.overview")).toEqual({
 			project: "project",
+			requests: [],
+			plans: [],
 			items: [],
 			objectives: [],
 		});
@@ -295,11 +309,112 @@ test("the project web client reads the queue and resolves a scoped Kiros decisio
 			),
 		).toEqual([id]);
 	} finally {
-		await server.stop(true);
-		core.close();
-		if (previousCatalog === undefined) delete process.env.KIROS_HOME;
-		else process.env.KIROS_HOME = previousCatalog;
-		rmSync(temp, { recursive: true, force: true });
+		await close();
+	}
+});
+
+test("the overview links the original ask to active work while a revised plan awaits approval", async () => {
+	const { core, root, api, close } = webProject();
+	try {
+		const request = "orders";
+		const id = "release";
+		const text = "Let staff export orders.";
+		await api("request.submit", { id: request, text });
+		const route = {
+			kind: "initiative",
+			proposal: "Build an API and a report.",
+			rationale: "Separate deliveries.",
+			evidence: ["Existing order data."],
+		};
+		core.call({
+			method: "request.route",
+			params: { id: request, revision: 0, route },
+		});
+		expect(await api("request.get", { id: request })).toMatchObject({
+			text,
+			route,
+		});
+
+		const graph = {
+			title: "Export orders",
+			coordinator: "Operator",
+			target: git(root, "branch", "--show-current").trim(),
+			members: [
+				{ key: "api", intent: "Read orders", acceptance: "Returns orders" },
+				{
+					key: "report",
+					intent: "Create a report",
+					acceptance: "Shows orders",
+					waitsFor: [{ id: "api", when: "done" }],
+				},
+			],
+		};
+		const propose = (revision: number) =>
+			api("initiative.propose", {
+				id,
+				request,
+				requestRevision: 1,
+				revision,
+				graph,
+			});
+		const approve = (revision: number) =>
+			core.call({
+				method: "initiative.approve",
+				params: { id, revision, evidence: "Approved for this release." },
+			});
+		await propose(0);
+		approve(1);
+		graph.members[1].intent = "Create a CSV";
+		await propose(1);
+
+		const { requests, plans, objectives } = await api("web.overview");
+		expect(requests).toEqual([
+			{
+				id: request,
+				text,
+				route: { kind: "initiative" },
+				objective: null,
+				triage: null,
+			},
+		]);
+		const [source, report] = objectives;
+		expect(report.gate).toEqual({
+			waitsFor: [{ id: source.id, when: "done" }],
+			proofs: [],
+		});
+		expect(plans).toEqual([
+			{
+				id,
+				request,
+				title: graph.title,
+				pending: true,
+				verification: null,
+				assignments: [
+					{ key: "api", objective: source.id },
+					{ key: "report", objective: report.id },
+				],
+				proposed: graph.members.map(({ key, intent, waitsFor = [] }) => ({
+					key,
+					intent,
+					waitsFor,
+				})),
+				superseded: [],
+			},
+		]);
+
+		approve(2);
+		const revised = await api("web.overview");
+		expect(revised.plans[0]).toMatchObject({
+			pending: false,
+			proposed: [],
+			superseded: [report.id],
+			assignments: [
+				{ key: "api", objective: source.id },
+				{ key: "report", objective: revised.objectives[2].id },
+			],
+		});
+	} finally {
+		await close();
 	}
 });
 
@@ -511,6 +626,10 @@ esac
 		};
 		expect(await api("objective.add", child)).toMatchObject({
 			gate: { open: true },
+		});
+		expect((await api("web.overview")).objectives.at(-1)).toMatchObject({
+			id: child.id,
+			gate: { waitsFor: child.waitsFor, proofs: child.waitsFor },
 		});
 		expect(
 			await api("objective.dependencies", {
