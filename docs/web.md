@@ -1,5 +1,7 @@
 # Kiros Web
 
+To try the React interface, run `dist/kiros web` after `bun run build`, or use the installed CLI. Append `react` to the project URL printed by `kiros web`. Return to the original URL for the default interface. Both use the same local project and keyboard shortcuts.
+
 ## Find an objective
 
 Kiros opens on **Objectives**. Search by original wording, title or ID. Combine search with the agent and status filters. **Needs you** includes decisions, plan approvals and failed checks. **Waiting** shows what blocks each matching child. An objective with one active part and one waiting part appears once in each view.
