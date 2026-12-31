@@ -10,6 +10,22 @@
 </ol>
 </figure>
 
+## Retrouver les causes déjà signalées
+
+Demande à ton agent « Fais une rétro Kiros sur les problèmes de configuration récurrents. Montre-moi les objectifs touchés et comment vérifier une correction. » L’agent peut examiner les preuves sans créer d’objectif ni modifier les pratiques du projet.
+
+Avant de signaler un problème, cherche si le dépôt contient déjà un identifiant pour cette cause.
+
+```sh
+kiros friction --causes
+```
+
+La première observation apparaît immédiatement. Répéter le même identifiant sur le même objectif n’ajoute aucune ligne. Utilise `kiros show ID` pour retrouver les preuves. Une pratique proposée par plusieurs agents reste une suggestion.
+
+Par exemple, un outil de test peut refuser un chemin sous `.git` ou échouer à cause d’une dépendance absente. Dans les deux cas, les tests ne démarrent pas. Réutilise un identifiant uniquement si les preuves confirment la même cause. La consultation conserve les identifiants existants et laisse l’Inbox intacte.
+
+## Signaler un problème
+
 Réutilise le même identifiant de cause quand la même fixture manque. Décris l’échec et propose un check réutilisable.
 
 ```sh

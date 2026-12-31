@@ -1191,6 +1191,60 @@ test("worker questions replay across clients and stale or rejected decisions nev
 	}
 });
 
+test("cause lookup includes first reports across objectives without changing the inbox", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("factory");
+		const note = {
+			kind: "friction",
+			category: "setup",
+			text: "The test has no orders",
+			notify: false,
+			cause: "missing-orders",
+			practice: "Seed orders before testing",
+		};
+		const first = { id: "queued" };
+		api("objective.add", { ...first, intent: "Export orders" });
+		api("objective.note", { ...first, ...note });
+		api("objective.note", { ...first, ...note, practice: "Retry" });
+		const queued = {
+			cause: note.cause,
+			objective: first.id,
+			playbook: null,
+			practice: note.practice,
+		};
+		expect(api("improvement.causes")).toEqual([queued]);
+
+		const second = { id: "active" };
+		api("objective.add", { ...second, intent: "Import orders" });
+		api("objective.start", second);
+		api("objective.plan", { ...second, playbook: "feature" });
+		api("decision.ask", { ...second, ...note, evidence: "Clean checkout" });
+		api("objective.note", {
+			...second,
+			...note,
+			cause: "critical",
+			priority: "critical",
+		});
+		api("objective.note", { ...second, ...note, cause: "empty-db" });
+		const active = { ...queued, objective: second.id, playbook: "feature" };
+		const inbox = api("inbox.list");
+		expect(api("improvement.causes")).toEqual([
+			{ ...active, cause: "empty-db" },
+			active,
+			queued,
+		]);
+		expect(api("inbox.list")).toEqual(inbox);
+		api("objective.delete", first);
+		expect(api("improvement.causes")).toEqual([
+			{ ...active, cause: "empty-db" },
+			active,
+		]);
+	} finally {
+		f.close();
+	}
+});
+
 test("recurrence counts distinct comparable objectives and only measures runs exposed to the adopted practice", () => {
 	const f = fixture();
 	try {

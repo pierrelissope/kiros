@@ -97,6 +97,7 @@ Chaque commande ci-dessous appelle la même méthode que `kiros api`. La [réfé
 | Démarrer une étape, puis enregistrer sa preuve | `kiros step ID ETAPE`, `kiros done ID ETAPE "preuve"` | `step.start`, `step.done` |
 | Demander une décision humaine | `kiros ask ID catégorie priorité "question" "preuve" --option A --key CLE` | `decision.ask` |
 | Remplacer les prérequis avant l’admission | `kiros depend ID --after AUTRE` | `objective.dependencies` |
+| Retrouver une cause déjà signalée | `kiros friction --causes` | `improvement.causes` |
 | Noter un retour ou une difficulté | `kiros note ID "texte" --kind friction`, puis `kiros friction` | `objective.note`, `improvement.list` |
 | Proposer une pratique | `kiros propose ID "pratique" --key CLE` | `improvement.propose` |
 | Retirer le lien d’un worker | `kiros detach ID NOM` | `worker.detach` |

@@ -33,6 +33,7 @@ For a persistent client, run `kiros serve` and send the same JSON via `POST /api
 | `result.mergeHistory` | id | Read the objective’s merge attempts and their recorded outcomes |
 | `result.recordMergeOutcome` | id, attempt, outcome, evidence | Record `reverted` or `reworked` for a successful automatic merge |
 | `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Record feedback. Use `friction` for problems worth tracking. |
+| `improvement.causes` | — | List recorded setup and workflow causes, including first occurrences. Each row has `cause`, `objective`, `playbook` (initial or null) and the proposed `practice`. Deleted objectives are excluded. |
 | `improvement.list` | — | Group friction by description. Link follow-up work with `source`. |
 
 At creation, `deliverables` lists required kinds, such as `["pr","report"]`. Omit it to leave the choice open. During framing, use `requestedDeliverables` in `objective.plan` to record kinds explicitly requested in the objective text. The plan can propose and revise the list while retaining required kinds. At finish, `body` is the shared review. Each deliverable may be a kind or an object with `kind` and optional `title` and Markdown `body`. Content is saved with that result version. If you omit the list, the review supplies the content for the planned kinds.

@@ -32,6 +32,7 @@ Pour un client persistant, lance `kiros serve` et envoie le même JSON avec `POS
 | `result.mergeHistory` | id | Lit les tentatives de fusion de l’objectif et leurs suites enregistrées |
 | `result.recordMergeOutcome` | id, attempt, outcome, evidence | Consigne `reverted` ou `reworked` après une fusion automatique |
 | `objective.note` | id, text, [kind], [notify], [priority], [key], [category], [cause], [practice] | Ajoute une observation. Utilise `friction` pour une difficulté récurrente. |
+| `improvement.causes` | — | Liste les causes signalées dès la première observation. Chaque ligne contient `cause`, `objective`, `playbook` (initial ou null) et la pratique proposée dans `practice`. Les objectifs supprimés sont exclus. |
 | `improvement.list` | — | Regroupe les difficultés par description. Relie un objectif de suivi avec `source`. |
 
 À la création, `deliverables` contient les types exigés, par exemple `["pr","report"]`. Omettre le champ laisse le choix à l’agent. Au cadrage, `requestedDeliverables` dans `objective.plan` permet de consigner les types explicitement demandés dans le texte de l’objectif. Le plan peut proposer et réviser la liste en conservant les types exigés. À la livraison, `body` contient la revue commune. Chaque élément de `deliverables` peut être un type seul ou un objet avec `kind`, `title` et un `body` Markdown. Le texte est enregistré avec cette version du résultat. Si tu omets la liste, la revue sert de contenu aux types prévus.

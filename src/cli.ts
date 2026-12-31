@@ -107,6 +107,7 @@ Work on an objective
   kiros done ID STEP "evidence"  Record its verified outcome
   kiros wait ID [STEP]          Wait until work can proceed
   kiros signal ID NAME "evidence"
+  kiros friction --causes       Look up existing cause IDs and suggested practices as JSON
   kiros ask ID CATEGORY PRIORITY "question" "evidence" ["recommendation"] [--blocks STEP] [--option TEXT] [--key KEY] [--owner NAME] [--cause ID --practice TEXT] [--expires DATE]
   kiros note ID "text" [--kind KIND] [--notify] [--priority P] [--key KEY] [--category C] [--cause ID --practice TEXT]   Record feedback, e.g. --kind friction
   kiros finish ID FILE [--html FILE] [--merge-proof FILE] [--as KIND]... [--report FILE | --artifact FILE]... [--check COMMAND]   Verify the committed work and save a review
@@ -667,7 +668,11 @@ async function main() {
 				};
 				break;
 			case "friction":
-				request = { method: "improvement.list" };
+				if (args.length > 1 || (args.length && args[0] !== "--causes"))
+					throw Error("Usage: kiros friction [--causes]");
+				request = args.length
+					? { method: "improvement.causes" }
+					: { method: "improvement.list" };
 				break;
 			case "signal":
 				request = {
@@ -1003,6 +1008,7 @@ async function main() {
 		} else if (
 			cmd === "workflow" ||
 			cmd === "api" ||
+			request.method === "improvement.causes" ||
 			cmd === "private-practice" ||
 			cmd === "codex-model" ||
 			cmd === "risk-policy" ||
