@@ -2284,6 +2284,17 @@ export class Kiros {
 						return this.view(row);
 					})
 					.immediate();
+			case "improvement.causes":
+				return this.db
+					.query(
+						`SELECT b.cause, b.objective, r.playbook, b.practice
+						FROM blocker_observations b
+						JOIN objectives o ON o.id = b.objective
+						LEFT JOIN learning_runs r ON r.objective = b.objective
+						WHERE o.status != 'deleted'
+						ORDER BY b.cause, b.objective`,
+					)
+					.all();
 			case "improvement.list":
 				return this.db
 					.query(
