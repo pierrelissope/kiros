@@ -10,6 +10,16 @@ Each link includes `/p/<id>/`. Repositories with the same name have different ID
 
 If another program uses the port, run `kiros web --port 8080` in each repository. Use `--port 0` to start a server on an available port. Restart on the same port to reuse your links.
 
+## Add Kiros to the Dock
+
+1. Run `kiros web` and keep the first terminal open. The app needs the local server each time you use it.
+2. On macOS Sonoma 14 or later, open the project link in Safari. Choose **File → Add to Dock**, then **Add**.
+3. Open Kiros from the Dock. Choose a project if the app opens with an empty history. Safari and the installed app can have separate storage.
+
+Use the same host and port for all projects. The app opens in its own window and remembers the last active project and interface on that origin. If a project is unavailable, choose another project or run `kiros web` in the missing repository.
+
+The focused window updates the app icon with the number of unanswered decisions in **Inbox**. Switching projects clears the previous count. Badge support depends on the browser, operating system and notification settings. Check **Inbox** if the icon shows no count. Kiros cannot update the badge while closed.
+
 ## Find an objective
 
 Kiros opens on **Objectives**. Search by original wording, title or ID. Combine search with the agent and status filters. **Needs you** includes decisions, plan approvals and failed checks. **Waiting** shows what blocks each matching child. An objective with one active part and one waiting part appears once in each view.

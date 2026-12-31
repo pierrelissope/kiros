@@ -123,6 +123,7 @@ function projectSession() {
 	const requests = new AbortController();
 	return {
 		path: location.pathname,
+		decisions: null,
 		hash: location.hash,
 		requests,
 		api: request.bind(null, requests.signal),
@@ -131,6 +132,34 @@ function projectSession() {
 let project = projectSession();
 let pendingDocument;
 let stopLoading;
+let lastBadge;
+async function syncDock() {
+	if (document.hidden || !document.hasFocus()) return;
+	const count = pendingDocument ? 0 : (project.decisions ?? 0);
+	if (
+		!pendingDocument &&
+		project.decisions !== null &&
+		/^\/p\/[\w-]+\/(?:react|legacy\/)?$/.test(project.path)
+	) {
+		try {
+			localStorage.setItem("kiros:last-project", project.path);
+		} catch {}
+	}
+	if (count === lastBadge) return;
+	lastBadge = count;
+	try {
+		if (count) await navigator.setAppBadge?.(count);
+		else await navigator.clearAppBadge?.();
+	} catch {
+		lastBadge = undefined;
+	}
+}
+window.addEventListener("blur", () => {
+	lastBadge = undefined;
+});
+window.addEventListener("focus", syncDock);
+document.addEventListener("visibilitychange", syncDock);
+
 function beginLoading() {
 	if (stopLoading) return;
 	const host = document.createElement("div");
@@ -156,6 +185,7 @@ function setPendingDocument(controller) {
 function cancelNavigation() {
 	if (!pendingDocument) return;
 	setPendingDocument(null);
+	syncDock();
 	if (!reading || overview.project) stopLoading?.();
 	interactions.projectChanged();
 }
@@ -169,6 +199,7 @@ export async function switchProject(url, timeoutMs = 1800) {
 	$(".objective-menu:popover-open")?.hidePopover();
 	$("#switch-feedback")?.remove();
 	setPendingDocument(new AbortController());
+	syncDock();
 	const { signal } = pendingDocument;
 	if ($("#menu").checkVisibility()) toggleMenu(true);
 	interactions.projectChanged(target);
@@ -908,6 +939,8 @@ async function refresh(soundsOnly = false) {
 		if (!soundsOnly) interactions?.projects(refreshCommands);
 		const factory = await project.api("web.overview");
 		if (version !== requestVersion) return;
+		project.decisions = blockingDecisions(factory.items).length;
+		syncDock();
 		observeEscalations(factory.items);
 		if (soundsOnly) return;
 		const plan =
@@ -1962,6 +1995,7 @@ export function start(components) {
 	loadProject();
 }
 function loadProject() {
+	syncDock();
 	if (interactions) {
 		$("#view").replaceChildren();
 		beginLoading();
