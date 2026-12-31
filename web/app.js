@@ -532,7 +532,7 @@ function triageOutcome(request, plans) {
 		case "prototype":
 			return (
 				detail("Experiment", route.question) +
-				"<p>The intake worker can run a reversible experiment and update this route with the result.</p>"
+				"<p>The triage agent can try a change, undo it and update its recommendation.</p>"
 			);
 		case "objective":
 			return (
@@ -610,7 +610,7 @@ function requestDetail(request, plans, dispatch) {
 				!route && !triage?.terminal
 					? `<form class="initiative-form" data-launch-triage="${esc(request.id)}">
 				<label>Triage runtime <select name="runtime"><option value="codex" ${triage?.runtime !== "claude" ? "selected" : ""}>Codex</option><option value="claude" ${triage?.runtime === "claude" ? "selected" : ""}>Claude</option></select></label>
-				<label><input name="authorizeWork" type="checkbox" ${triage?.authorizeWork ? "checked" : ""}> Also authorize one owner for a simple request</label>
+				<label><input name="authorizeWork" type="checkbox" ${triage?.authorizeWork ? "checked" : ""}> Allow one owner to start work if the request is simple</label>
 				<button class="btn" type="submit">Start triage</button></form>`
 					: ""
 			}
@@ -1125,7 +1125,7 @@ function newRequest() {
 			{
 				title: "New request",
 				description: direct
-					? "Queue an objective to launch separately."
+					? "Add an objective to the queue. You can start it later."
 					: "Kiros checks your request and proposes the next step.",
 				attach: true,
 				attachmentEntries: draft.files,
@@ -1174,7 +1174,7 @@ function newRequest() {
 			: `<details class="request-options"><summary>Advanced options</summary>${switchButton}</details>`;
 		$("#fields").insertAdjacentHTML(
 			"beforeend",
-			`${authorization}${direct ? "" : '<p class="fine">Applies to single objectives. Initiatives still need plan approval.</p>'}${options}`,
+			`${authorization}${direct ? "" : '<p class="fine">Kiros can start one objective. You still need to approve plans for initiatives.</p>'}${options}`,
 		);
 		if (!direct)
 			$(".request-options summary").after(
@@ -1202,7 +1202,7 @@ async function askWorker(id, entry) {
 	form(
 		{
 			title: `Ask ${names[owner.runtime]} · ${owner.address ?? "Starting"}`,
-			description: `${entry ? `${entry.text}\n\n` : ""}A private fork uses the worker’s conversation. Questions leave the main session and pending decisions unchanged. Closing clears this chat.`,
+			description: `${entry ? `${entry.text}\n\n` : ""}This private chat uses a copy of the worker’s conversation. Your questions leave the main session and pending decisions unchanged. Closing the chat clears it.`,
 			fields: [
 				{
 					name: "question",
@@ -1287,7 +1287,7 @@ function objectiveAction(action, retry, index) {
 			{
 				title: adding ? "Add prerequisite" : "Remove prerequisite?",
 				description: adding
-					? "All prerequisites must be satisfied before launch."
+					? "Kiros waits for all prerequisites before starting this objective."
 					: previous[index].id,
 				fields,
 				submit: adding ? "Add" : "Remove",
@@ -1386,7 +1386,7 @@ function objectiveAction(action, retry, index) {
 		form(
 			{
 				title: "Request follow-up",
-				description: `This request will be linked to review ${number}.`,
+				description: `Kiros will link this request to review ${number}.`,
 				fields: [
 					{
 						name: "text",
@@ -1410,8 +1410,8 @@ function objectiveAction(action, retry, index) {
 				return (
 					result.reason ||
 					(result.dispatch === "unconfirmed"
-						? "Delivery is unconfirmed. Check the agent’s terminal."
-						: "Follow-up saved. Delivery is pending.")
+						? "Kiros could not confirm delivery. Check the agent’s terminal."
+						: "Kiros saved the follow-up but has not sent it yet.")
 				);
 			},
 		);

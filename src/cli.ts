@@ -71,7 +71,7 @@ Submit and track work
   kiros run ID [codex|claude]     Launch the main agent in its checkout
   kiros list                    List objectives
   kiros show ID                 Read state, notes and result versions
-  kiros depend ID [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...   Replace prerequisites before admission
+  kiros depend ID [--after ID | --done ID | --merged ID | --integrated ID | --signal ID NAME] ...   Replace the requirements for starting a queued objective
   kiros context ID "text" [--notify] [--priority P] [--key KEY]   Add information for its workers
   kiros stop ID                 Stop work and keep the objective for inspection
   kiros delete ID               Remove a queued, stopped or done objective from Kiros
@@ -83,13 +83,13 @@ Make decisions
   kiros renew REF REVISION [EXPIRY]
 
 Review and accept results
-  kiros review ID [REVIEW]               Read the result and check output
+  kiros review ID [REVIEW]               Read the result and see which checks passed
   kiros follow-up ID REVIEW "request"   Request changes to a saved result
   kiros complete ID REVIEW      Accept the verified review and mark the objective done
   kiros patch ID                Write the verified patch to stdout
   kiros publish ID              Open or update a verified GitHub draft PR
 
-Configure your software factory
+Configure Kiros
   kiros update [--auto | --no-auto]  Update Kiros or toggle automatic updates for the CLI and web server (alias: upgrade)
   kiros setup [--local | --versioned | --share-bug-fix]  Configure project practices
   kiros private-practice list
@@ -102,9 +102,9 @@ Configure your software factory
 
 Work on an objective
   kiros start ID                Get the objective checkout and practices
-  kiros plan ID FILE            Publish a playbook or revise its steps from JSON
+  kiros plan ID FILE            Set the playbook or update the steps from a JSON file
   kiros step ID STEP            Mark a step in progress
-  kiros done ID STEP "evidence"  Record its verified outcome
+  kiros done ID STEP "evidence"  Record how you verified the step
   kiros wait ID [STEP]          Wait until work can proceed
   kiros signal ID NAME "evidence"
   kiros friction --causes       Look up existing cause IDs and suggested practices as JSON
@@ -1060,7 +1060,7 @@ Connect with kiros open ${id}`);
 				["unavailable", "unconfirmed"].includes(item.notification.state)
 			)
 				console.error(
-					`Decision saved. Owner notification ${item.notification.state}. ${item.notification.reason ?? "Inspect the owner terminal."}`,
+					`Decision saved. ${item.notification.state === "unavailable" ? "Kiros could not notify the owner." : "Kiros could not confirm delivery to the owner."} ${item.notification.reason ?? "Check the owner's terminal."}`,
 				);
 		} else if (cmd === "improvements") {
 			const groups = result as ReturnType<typeof metrics>;
