@@ -1,5 +1,7 @@
 # Kiros Web
 
+Pour essayer l’interface React, lance `dist/kiros web` après `bun run build` ou utilise la CLI installée. Ajoute `react` à la fin de l’adresse du projet indiquée par `kiros web`. Reviens à l’adresse initiale pour retrouver l’interface par défaut. Les deux utilisent le même projet local et les mêmes raccourcis clavier.
+
 ## Retrouver un objectif
 
 **Objectives** s’ouvre au démarrage. Recherche ta demande ou le titre d’un sous-objectif, puis filtre par agent ou par état. **Needs you** réunit les décisions, les plans à approuver et les échecs de vérification. **Waiting** indique les dépendances en attente. Un même objectif peut apparaître dans plusieurs vues si ses sous-objectifs avancent à des rythmes différents. Chaque compteur le compte une seule fois.
