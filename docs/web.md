@@ -18,7 +18,7 @@ If another program uses the port, run `kiros web --port 8080` in each repository
 
 Use the same host and port for all projects. The app opens in its own window and remembers the last active project and interface on that origin. If a project is unavailable, choose another project or run `kiros web` in the missing repository.
 
-The focused window updates the app icon with the number of unanswered decisions in **Inbox**. Switching projects clears the previous count. Badge support depends on the browser, operating system and notification settings. Check **Inbox** if the icon shows no count. Kiros cannot update the badge while closed.
+The last active Kiros window keeps updating the app icon with the number of unanswered decisions in **Inbox**. Switching projects clears the previous count. Badge support depends on the browser, operating system and notification settings. Check **Inbox** if the icon shows no count. Kiros cannot update the badge while closed.
 
 ## Find an objective
 

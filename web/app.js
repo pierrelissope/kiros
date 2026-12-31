@@ -132,9 +132,28 @@ function projectSession() {
 let project = projectSession();
 let pendingDocument;
 let stopLoading;
+const dockWindow = crypto.randomUUID();
 let lastBadge;
-async function syncDock() {
+
+function claimDock() {
 	if (document.hidden || !document.hasFocus()) return;
+	try {
+		localStorage.setItem("kiros:badge-owner", dockWindow);
+	} catch {}
+	lastBadge = undefined;
+	syncDock();
+}
+
+function ownsDock() {
+	try {
+		return localStorage.getItem("kiros:badge-owner") === dockWindow;
+	} catch {
+		return document.hasFocus();
+	}
+}
+
+async function syncDock() {
+	if (!ownsDock()) return;
 	const count = pendingDocument ? 0 : (project.decisions ?? 0);
 	if (
 		!pendingDocument &&
@@ -154,11 +173,9 @@ async function syncDock() {
 		lastBadge = undefined;
 	}
 }
-window.addEventListener("blur", () => {
-	lastBadge = undefined;
-});
-window.addEventListener("focus", syncDock);
-document.addEventListener("visibilitychange", syncDock);
+window.addEventListener("focus", claimDock);
+window.addEventListener("pageshow", claimDock);
+claimDock();
 
 function beginLoading() {
 	if (stopLoading) return;
@@ -930,19 +947,19 @@ function render() {
 	}
 }
 // A navigation or a more recent read supersedes every older response.
-async function refresh(soundsOnly = false) {
+async function refresh(overviewOnly = false) {
 	const version = ++requestVersion;
 	const page = route();
 	const { screen, planId, review: pinnedReview } = page;
 	reading = true;
 	try {
-		if (!soundsOnly) interactions?.projects(refreshCommands);
+		if (!overviewOnly) interactions?.projects(refreshCommands);
 		const factory = await project.api("web.overview");
 		if (version !== requestVersion) return;
 		project.decisions = blockingDecisions(factory.items).length;
 		syncDock();
 		observeEscalations(factory.items);
-		if (soundsOnly) return;
+		if (overviewOnly) return;
 		const plan =
 			screen === "requests" &&
 			factory.plans.find((item) =>
@@ -1027,7 +1044,7 @@ async function refresh(soundsOnly = false) {
 		restoreUpdatedView();
 		if (retried) $("#view").focus({ preventScroll: true });
 	} catch (error) {
-		if (soundsOnly || version !== requestVersion) return;
+		if (overviewOnly || version !== requestVersion) return;
 		if (screen === "objective" && error.message === "Unknown objective.") {
 			recent.delete(href(page.id));
 			location.hash = "#all";
@@ -1044,7 +1061,7 @@ async function refresh(soundsOnly = false) {
 	} finally {
 		if (version === requestVersion) {
 			reading = false;
-			if (!soundsOnly && !pendingDocument) stopLoading?.();
+			if (!overviewOnly && !pendingDocument) stopLoading?.();
 		}
 	}
 }
@@ -1988,7 +2005,8 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
 	if (reading) return;
 	if (!document.hidden && !busy && !modal.open) refresh();
-	else if (soundsEnabled) refresh(true);
+	else if (soundsEnabled || (navigator.setAppBadge && ownsDock()))
+		refresh(true);
 }, 6000);
 export function start(components) {
 	interactions = components;

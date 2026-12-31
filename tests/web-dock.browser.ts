@@ -6,7 +6,8 @@ isolateBrowserTest(import.meta.path);
 
 await withCompiledWeb(async (browser, address, register) => {
 	const docs = register("docs", "Edit the handbook");
-	const page = await browser.newPage();
+	const context = await browser.newContext();
+	const page = await context.newPage();
 	page.setDefaultTimeout(5000);
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
@@ -31,7 +32,7 @@ await withCompiledWeb(async (browser, address, register) => {
 			await route.fulfill({ response, json });
 		},
 	);
-	await page.addInitScript(() => {
+	await context.addInitScript(() => {
 		if (location.pathname.endsWith("/legacy/")) {
 			Object.defineProperties(navigator, {
 				setAppBadge: { value: undefined },
@@ -41,14 +42,14 @@ await withCompiledWeb(async (browser, address, register) => {
 		}
 		Object.defineProperties(navigator, {
 			setAppBadge: {
-				value: async (n: number) => sessionStorage.setItem("badge", String(n)),
+				value: async (n: number) => localStorage.setItem("badge", String(n)),
 			},
 			clearAppBadge: {
-				value: async () => sessionStorage.setItem("badge", "clear"),
+				value: async () => localStorage.setItem("badge", "clear"),
 			},
 		});
 	});
-	async function check(count: number) {
+	async function check(count: number, badge = count) {
 		await page.waitForFunction(
 			(n) =>
 				document.querySelector('#nav a[href="#inbox"] small')?.textContent ===
@@ -56,15 +57,68 @@ await withCompiledWeb(async (browser, address, register) => {
 			count,
 		);
 		assert.equal(
-			await page.evaluate(() => sessionStorage.getItem("badge")),
-			count ? String(count) : "clear",
+			await page.evaluate(() => localStorage.getItem("badge")),
+			badge ? String(badge) : "clear",
 		);
 	}
 	await page.goto(new URL("/launch", address).href);
 	await page.getByRole("heading", { name: "Kiros projects" }).waitFor();
+	await page.clock.install();
 	await page.goto(first.href);
 	await check(2);
-	const session = await page.context().newCDPSession(page);
+	async function blurProject() {
+		await page.evaluate(() => {
+			Object.defineProperty(document, "hasFocus", {
+				configurable: true,
+				value: () => false,
+			});
+			window.dispatchEvent(new Event("blur"));
+		});
+	}
+	async function refreshWhileAway(count: number, badge = count) {
+		pending = count;
+		await page.clock.fastForward(6000);
+		await check(count, badge);
+	}
+	await blurProject();
+	await refreshWhileAway(0);
+	await refreshWhileAway(2);
+	await page.evaluate(() => {
+		Object.defineProperty(document, "hidden", {
+			configurable: true,
+			value: true,
+		});
+	});
+	pending = 4;
+	await page.clock.fastForward(6000);
+	await page.waitForFunction(() => localStorage.getItem("badge") === "4");
+	await page.evaluate(() => Reflect.deleteProperty(document, "hidden"));
+	const other = await context.newPage();
+	await other.goto(second.href);
+	await other.getByText("Edit the handbook", { exact: true }).waitFor();
+	assert.equal(
+		await page.evaluate(() => localStorage.getItem("badge")),
+		"clear",
+	);
+	await refreshWhileAway(3, 0);
+	async function refocusProject() {
+		await page.bringToFront();
+		await page.evaluate(() => {
+			Reflect.deleteProperty(document, "hasFocus");
+			window.dispatchEvent(new Event("focus"));
+		});
+	}
+	await refocusProject();
+	await check(3);
+	await blurProject();
+	await other.bringToFront();
+	await other.goto(address.origin);
+	await other.getByRole("heading", { name: "Kiros projects" }).waitFor();
+	await refreshWhileAway(1, 0);
+	await other.close();
+	await refocusProject();
+	await check(1);
+	const session = await context.newCDPSession(page);
 	const parsed = await session.send("Page.getAppManifest");
 	assert.deepEqual(parsed.errors, []);
 	const manifestLink = page.locator('link[rel="manifest"]');

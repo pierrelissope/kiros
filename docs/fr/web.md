@@ -18,7 +18,7 @@ Si un autre programme occupe le port, utilise `kiros web --port 8080` dans chaqu
 
 Utilise le même hôte et le même port pour tous tes projets. L’application ouvre sa propre fenêtre et mémorise le dernier projet actif et son interface à cette adresse. Si un projet est indisponible, choisis-en un autre ou relance `kiros web` dans le dépôt concerné.
 
-La fenêtre active affiche sur l’icône le nombre de décisions en attente dans **Inbox**. Quand tu changes de projet, le compteur précédent disparaît. L’affichage dépend du navigateur, du système et des réglages de notification. Si le compteur manque, consulte **Inbox**. Kiros ne peut pas le mettre à jour quand l’application est fermée.
+La dernière fenêtre Kiros active affiche sur l’icône le nombre de décisions en attente dans **Inbox**. Quand tu changes de projet, le compteur précédent disparaît. L’affichage dépend du navigateur, du système et des réglages de notification. Si le compteur manque, consulte **Inbox**. Kiros ne peut pas le mettre à jour quand l’application est fermée.
 
 ## Retrouver un objectif
 

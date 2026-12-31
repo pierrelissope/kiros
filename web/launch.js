@@ -1,6 +1,9 @@
 async function clearBadge() {
 	if (!document.hasFocus()) return;
 	try {
+		localStorage.removeItem("kiros:badge-owner");
+	} catch {}
+	try {
 		await navigator.clearAppBadge?.();
 	} catch {
 		// The browser may deny badge access even when the API exists.
