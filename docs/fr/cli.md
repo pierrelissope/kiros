@@ -16,7 +16,7 @@ Pour enregistrer une page HTML autonome avec la revue Markdown, lance `kiros fin
 
 Le panneau de revue affiche le HTML et garde le Markdown accessible. Utilise **Open full page** pour lire la page dans son propre onglet, **Copy link** pour copier l’URL locale ou **Download HTML** pour enregistrer un seul fichier à lire hors ligne. Le lien désigne une version précise et dépend de l’adresse du serveur local. Choisis un port fixe pour réutiliser le lien après un redémarrage du serveur.
 
-**Dans le navigateur**, ouvre l’objectif dans **In review**, lis la dernière revue réussie et choisis **Mark as done** en haut de la fiche. Confirme son numéro. Tu retrouves l’objectif dans **Done** dans la barre latérale. **Request follow-up** se trouve sous la revue enregistrée. [Ouvrir la factory](get-started.md#ouvrir-la-factory)
+**Dans le navigateur**, ouvre l’objectif dans **In review**, lis la dernière revue réussie et choisis **Mark as done** en haut de la fiche. Confirme son numéro. Tu retrouves l’objectif dans **Objectives → Completed**. **Request follow-up** se trouve sous la revue enregistrée. [Ouvrir la factory](get-started.md#ouvrir-la-factory)
 
 Si l’acceptation échoue, consulte `kiros show ID` et `kiros review ID`. Si une nouvelle revue a été livrée, lis cette version. Résous les décisions ouvertes et termine les étapes restantes. Si un contrôle a échoué ou que le commit de la copie de travail a changé, corrige le problème et livre une nouvelle revue avec `kiros finish`. Accepter deux fois la même revue conserve une seule note d’acceptation.
 

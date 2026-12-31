@@ -1,8 +1,10 @@
 # Get started
 
-Install Kiros, configure your project with an agent, then save your first report. You’ll need Git, Bun and a repository with at least one commit on macOS or Linux.
+Install Kiros once on macOS or Linux. Then configure each project in its own Git repository. The repository needs at least one commit.
 
 ## Install Kiros
+
+### With Bun
 
 ```sh title="Terminal"
 bun add --global github:pierrelissope/kiros
@@ -10,15 +12,33 @@ kiros install-skills
 kiros --version
 ```
 
-If the shell can’t find `kiros`, add the directory from `bun pm bin -g` to your PATH. For a standalone binary, clone Kiros and run `./install.sh` in that clone.
+If your shell can’t find `kiros`, add the directory from `bun pm bin -g` to your PATH.
 
-`kiros install-skills` registers Kiros, the feature review skill and the bundled Pstack router for Claude Code and Codex. Start a new agent session after installing so it discovers the skills. Use `kiros playbook` or `kiros skill` to list the installed catalog. `kiros playbook feature` prints the path to the playbook.
+### With a standalone binary
 
-Sign in to Claude Code or Codex to use the guided setup. If you also want Kiros to launch agents, install [Herdr Core](https://herdr.dev/core/) and check that `hc --version` works in the same terminal. Guided setup, the queue, Inbox and reviews work without Herdr.
+Use Bun or Node.js with npm and npx. Run these commands outside your project. The script installs the binary in `~/.local/bin` and registers the skills.
+
+```sh
+git clone https://github.com/pierrelissope/kiros.git
+(cd kiros && ./install.sh)
+export PATH="$HOME/.local/bin:$PATH"
+kiros --version
+```
+
+Add the `export` line to your shell profile to keep this path in new terminals.
+
+### Choose how to run agents
+
+Both installations register skills for Codex and Claude Code. Check that `kiros skill kiros` prints a path, then open a fresh session in **your project**.
+
+- **With an open agent**, you can configure the project, prepare an objective and read reviews without Herdr.
+- **To launch triage and agents from Kiros**, install [Herdr Core](https://herdr.dev/core/). Check `hc --version` in the terminal that will start Kiros and sign in to your chosen agent CLI.
+
+> **Agent access.** Kiros launches owners with command confirmations disabled. Codex also runs without its sandbox. A worktree separates Git changes. Use an isolated environment to limit system access.
 
 ## Configure your project
 
-Open an agent session in the repository you want to configure. Enter the prompt for your agent inside that session.
+Enter the prompt in the agent session.
 
 - In Claude Code, enter `/kiros Set up Kiros for this project.`
 - In Codex, enter `$kiros Set up Kiros for this project.`
@@ -31,7 +51,9 @@ To revisit setup, use the same prompt. The agent starts from your saved configur
 
 ### Configure by hand
 
-Run `kiros setup` for the manual prompts. Add the checks you use before merging, including any dependency setup needed in a clean worktree. Link local test and fixture guides from `.kiros/README.md`.
+Run `kiros setup`. Choose where to store the settings, then keep, replace or clear the checks. To replace them, enter `replace`, type one command per line in execution order and finish with an empty line. Include dependency installation if a fresh checkout needs it. Review the instructions and routine decisions the agent may make before saving.
+
+Kiros saves the settings in `.kiros/factory.json` and creates `.kiros/README.md` if missing. Link your project guides there. The `--local` and `--versioned` flags set storage directly and skip the prompts.
 
 - **Git** is the default for new projects. Commit `.kiros/` to share the practices and guides.
 - **Local** keeps clone-specific material in this clone. Use `kiros setup --local` to keep the directory ignored and copy its contents into new Kiros worktrees.
@@ -44,9 +66,12 @@ Run `kiros web` and open the printed loopback address. Keep the terminal open wh
 
 ### Send a request
 
-Press `n` or choose **New objective**. Describe the request and include any requirements and earlier decisions. To choose Codex or Claude for triage, open **Advanced options**. Paste a screenshot with Ctrl+V or Cmd+V, or use **Attach files**. [File limits and sharing rules](orchestration.md#use-private-attachments)
+In **Objectives**, choose **New objective** or press `n`. Describe the outcome you want. Use **Attach files** or paste a screenshot with Ctrl+V or Cmd+V.
 
-Choose **Create objective**. Follow the work from its row in **Objectives**. If Kiros proposes several sub-objectives, review the plan on that same page. Clear **Start work automatically after triage** if you want to launch a single objective yourself. To skip triage, choose **Advanced options**, then **Direct objective** and **Add to queue**. In the queued objective, open **Objective actions** to add prerequisites. Choose **Launch agent** when the objective is ready to start.
+- **With Herdr**, check **Advanced options → Triage runtime**. Kiros selects Codex by default. Choose **Claude** here if that’s your agent. Clear **Start work automatically after triage** to decide when implementation starts. **Create objective** still launches triage.
+- **Without Herdr**, choose **Advanced options → Direct objective → Add to queue**. [Continue with your open agent](#get-your-first-result).
+
+In **Objectives**, expand your original request to see the sub-objectives and their dependencies. Open the parent to approve the plan. **Needs you** shows decisions and failed checks. **Waiting** shows what blocks the work.
 
 ### Read decisions and reviews
 
@@ -62,13 +87,20 @@ Open **Objective actions** to stop or delete an objective. Use **Stop objective*
 
 ## Get your first result
 
-Try a direct objective with this request.
+Enter this request in **New objective**.
 
 > Find how this project runs its tests. Deliver a report with the command and where it is defined.
 
-Use **Launch agent**, or run `kiros start ID` and work with an open agent from the printed checkout. After delivery, open the review from the queue. In a terminal, use `kiros list` to find the ID, then `kiros review ID` to read the report, verified commit and check results. [Run the same exercise in a terminal](examples.md#deliver-a-report-from-the-terminal)
+Choose **Advanced options → Direct objective → Add to queue**. Then choose how to start.
 
-If the report leaves out a prerequisite, ask for it in a [follow-up](artifacts.md) on that version. Compare the updated report with the original before you choose **Mark as done**.
+- **With Herdr**, open the objective and choose **Launch agent**.
+- **Without Herdr**, run `kiros list` in a second terminal in the project. Replace `ID` with the printed identifier and run `kiros start ID`. This prepares the checkout. Ask your open agent to “Use the Kiros skill to resume objective ID in the printed checkout and save the report.” [Try a terminal example without an agent](examples.md#deliver-a-report-from-the-terminal)
+
+Open the report in **Objectives → In review** and check the suggested command. If a prerequisite is missing, [request a correction](artifacts.md) on that version. Choose **Mark as done** to accept the result.
+
+## Route PRs by risk
+
+Under **Workspace tools → Settings → Edit pull request risk policy**, choose eligible levels and a mode. By default, Kiros observes merge attempts and no levels are eligible. [Configure automatic merge](merge.md)
 
 ## Update Kiros
 
@@ -82,7 +114,7 @@ For an older release without `update`, reinstall with the original command. If y
 
 | Symptom | Check |
 | --- | --- |
-| The shell can’t find Kiros | Compare `bun pm bin -g` with PATH, then run `kiros --version` in the terminal that will start Web or Herdr. |
+| The shell can’t find Kiros | Check PATH for the directory from `bun pm bin -g` or `~/.local/bin`, then run `kiros --version` in the terminal that will start Web or Herdr. |
 | The agent doesn’t offer the Kiros skill | Run `kiros install-skills`, then open a new session. Check for `~/.claude/skills/kiros/SKILL.md` in Claude Code or `~/.agents/skills/kiros/SKILL.md` in Codex. |
 | The sandbox blocks `project.inspect` | Allow Kiros to initialize its metadata in Git’s common directory through the agent’s permission prompt, if available. Without that permission, setup stops at discovery. |
 | A queued objective won’t launch | Read `kiros show ID` for prerequisites. Check Herdr and sign-in for the selected runtime. Use `kiros start ID` when you only need a checkout. |
