@@ -21,6 +21,11 @@ export function icon(name, cssClass = "") {
 	);
 }
 
+export function objectiveHref(id, review) {
+	const hash = `#objective/${encodeURIComponent(id)}`;
+	return review ? `${hash}?review=${review}` : hash;
+}
+
 const statusSymbols = {
 	decision: "circle-half",
 	blocked: "circle-half",
@@ -47,6 +52,7 @@ function groupEventOrder(job, group) {
 		case "pr-open":
 		case "pr-attention":
 			return job.completedOrder ?? -Infinity;
+		case "failed":
 		case "review":
 			return job.reviewOrder ?? -Infinity;
 		default:

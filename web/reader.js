@@ -3,7 +3,7 @@ import {
 	attachmentPicker,
 	chatAttachments,
 } from "./attachments.js";
-import { esc } from "./ui.js";
+import { esc, objectiveHref } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("objective");
@@ -50,7 +50,7 @@ async function setup() {
 	const readPath = (number) =>
 		`/read?objective=${encodeURIComponent(id)}&number=${number}`;
 	nav.innerHTML = `
-		<a class="btn" href="/#objective/${encodeURIComponent(id)}">Back to objective</a>
+		<a class="btn" href="/${objectiveHref(id, result)}">Back to objective</a>
 		${
 			review.htmlPath
 				? `<a class="btn" href="${esc(review.htmlPath)}" target="_blank" rel="noopener noreferrer">Standalone HTML</a>

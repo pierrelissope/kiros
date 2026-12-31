@@ -106,23 +106,35 @@ export function inboxItem(entry, objective, showLink = true) {
 	</section>`;
 }
 
-export function needsAttention(entry) {
-	return entry.kind !== "notice" || entry.priority === "critical";
+export function blockingDecisions(items) {
+	return items.filter(
+		(entry) => entry.kind === "decision" && entry.answer == null,
+	);
 }
 
 export function inboxView(items, objectives) {
 	const byId = new Map(
 		objectives.map((objective) => [objective.id, objective]),
 	);
-	const actions = items.filter(needsAttention);
-	const notices = items.filter((item) => !needsAttention(item));
+	const decisions = blockingDecisions(items);
+	const notices = items.filter((item) => item.kind === "notice");
+	const suggestions = items.filter((item) => item.kind === "improvement");
 	const render = (entries) =>
 		entries
 			.map((entry) => inboxItem(entry, byId.get(entry.objective)))
 			.join("");
-	return `<div class="head"><h1>Inbox</h1><span class="total">${actions.length}</span></div>
- <div class="inbox">${render(actions) || '<p class="empty">You’re all caught up.</p>'}
- ${notices.length ? `<details id="notifications"><summary>Notifications (${notices.length})</summary>${render(notices)}</details>` : ""}</div>`;
+	return `<div class="head"><h1>Inbox</h1></div>
+	<div class="inbox inbox-layout">
+		<section aria-labelledby="blocking-decisions"><h2 id="blocking-decisions">Blocking decisions <span class="total">${decisions.length}</span></h2>
+			${render(decisions) || '<p class="inbox-empty">No decisions are blocking work.</p>'}
+		</section>
+		<details id="notifications"><summary>Updates <span class="total">${notices.length}</span></summary>
+			${render(notices) || '<p class="inbox-empty">No unread updates.</p>'}
+		</details>
+		<details id="practice-suggestions"><summary>Practice suggestions <span class="total">${suggestions.length}</span></summary>
+			${render(suggestions) || '<p class="inbox-empty">No pending suggestions.</p>'}
+		</details>
+	</div>`;
 }
 
 function decisionReceipt(result) {

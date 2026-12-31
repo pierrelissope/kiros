@@ -54,7 +54,7 @@ try {
 
 	const page = await browser.newPage();
 	const press = (key: string) => page.keyboard.press(key);
-	await page.goto(address);
+	await page.goto(new URL("#all", address).href);
 	const terminalColors = await page.evaluate(async () => {
 		const module = "/xterm.js";
 		const { Terminal } = await import(module);
@@ -174,6 +174,7 @@ try {
 			frameBox.y + frameBox.height <= height,
 			`Detail frame bottom ${frameBox.y + frameBox.height} exceeds the ${height}px viewport`,
 		);
+		await pane.evaluate((el) => el.scrollTo(0, 0));
 		const paneBox = await pane.boundingBox();
 		assert.ok(paneBox);
 		const chrome = [header, frame, ...(width > 780 ? [rail] : [])];
@@ -183,11 +184,12 @@ try {
 
 		await pane.evaluate((el) => {
 			el.removeAttribute("data-wheel-settled");
-			el.addEventListener(
-				"scrollend",
-				() => el.setAttribute("data-wheel-settled", ""),
-				{ once: true },
-			);
+			const settled = () => {
+				if (el.scrollTop <= 0) return;
+				el.setAttribute("data-wheel-settled", "");
+				el.removeEventListener("scrollend", settled);
+			};
+			el.addEventListener("scrollend", settled);
 		});
 		await page.mouse.move(paneBox.x + 8, paneBox.y + 8);
 		await page.mouse.wheel(0, 240);
@@ -475,7 +477,7 @@ try {
 			);
 		await route.fulfill({ response, json });
 	});
-	await queue.goto(address);
+	await queue.goto(new URL("#all", address).href);
 	const queueRows = queue.locator("#rows");
 	const openPrs = queueRows.locator("#group-pr-open");
 	const merged = queueRows.locator("#group-merged");
@@ -538,6 +540,7 @@ try {
 	await merged.getByText("3", { exact: true }).waitFor();
 	assert.ok(await merged.evaluate((el) => el.matches(":focus")));
 	await page.goto(new URL("#objective/scroll-1", address).href);
+	await page.getByText("Objective actions", { exact: true }).press("Enter");
 	await page.getByRole("button", { name: "Add prerequisite" }).click();
 	await page.getByRole("combobox", { name: "Start after" }).click();
 	await page.getByRole("option", { name: "PR merged" }).click();

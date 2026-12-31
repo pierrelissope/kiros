@@ -1,5 +1,5 @@
 import { attachedFiles, attachedMessage } from "./attachments.js";
-import { inboxItem } from "./inbox.js";
+import { blockingDecisions, inboxItem } from "./inbox.js";
 import {
 	esc,
 	icon,
@@ -28,7 +28,7 @@ const phases = {
 	routing: "Routing",
 	waiting: "Waiting",
 	ready: "Ready for review",
-	done: "Done",
+	done: "Review accepted",
 	stopped: "Stopped",
 	needs_attention: "Verification failed",
 };
@@ -65,9 +65,7 @@ export function bindObjectiveIntent(view) {
 }
 
 function detailHeader(objective, review) {
-	const pendingDecision = objective.inbox.some(
-		(entry) => entry.kind === "decision" && entry.answer === null,
-	);
+	const pendingDecision = blockingDecisions(objective.inbox).length > 0;
 	const group = objectiveGroup(objective, pendingDecision);
 	const phase =
 		group === "decision"
@@ -77,8 +75,7 @@ function detailHeader(objective, review) {
 		group === "review" && objective.phase === "needs_attention"
 			? "failed"
 			: group;
-	const owner = objective.owner;
-	const runtime = { codex: "Codex", claude: "Claude" }[owner?.runtime];
+	const pr = pullRequestLabel(objective.pullRequest);
 	const intentId = `intent-${esc(objective.id)}`;
 	const canComplete =
 		objective.status === "ready" &&
@@ -88,12 +85,25 @@ function detailHeader(objective, review) {
 		review.number === objective.results.at(-1)?.number &&
 		review.stale === false;
 	const canLaunch =
-		!owner?.address &&
+		!objective.owner?.address &&
 		objective.gate.open &&
 		["active", "queued"].includes(objective.status);
+	const controls = [
+		objective.status === "queued" &&
+			'<button class="btn" data-action="depend">Add prerequisite</button>',
+		["queued", "active"].includes(objective.status) &&
+			'<button class="btn" data-action="hold">Wait for my input</button>',
+		["queued", "active", "ready", "needs_attention"].includes(
+			objective.status,
+		) && '<button class="btn" data-action="stop">Stop objective</button>',
+		["queued", "stopped", "done"].includes(objective.status) &&
+			'<button class="btn" data-action="delete">Delete objective</button>',
+	]
+		.filter(Boolean)
+		.join("");
 	return `<div class="detailHead">
 		<button class="back" data-action="queue">${icon("arrow-left")}Work queue</button>
-		<div class="topline"><span class="id">${esc(objective.id)}</span><span class="signal tone-${phaseState}">${statusIcon(phaseState)}${esc(phase)}</span></div>
+		<div class="topline"><span class="signal tone-${phaseState}">${statusIcon(phaseState)}${esc(phase)}</span>${pr ? `<span class="pr-status">${icon("git-branch")}${esc(pr)}</span>` : ""}</div>
 		<h1>${esc(objective.title)}</h1>
 		${
 			objective.intent !== objective.title
@@ -104,14 +114,10 @@ function detailHeader(objective, review) {
 			</details>`
 				: ""
 		}
-		<div class="facts">${icon("terminal")}${esc(runtime ?? "No agent assigned")}
-			${objective.deliverables.length ? `<i></i>${icon("file-text")}${objective.deliverables.map((kind) => esc(kinds[kind] ?? kind)).join(" · ")}` : ""}
+		<div class="facts">
 			${canComplete ? '<button class="btn primary" data-action="complete">Mark as done</button>' : ""}
-			${objective.status === "queued" ? '<button class="btn" data-action="depend">Add prerequisite</button>' : ""}
- ${["queued", "active"].includes(objective.status) ? '<button class="btn" data-action="hold">Wait for my input</button>' : ""}
- ${canLaunch ? '<button class="btn" data-action="run">Launch agent</button>' : ""}
-			${["queued", "active", "ready", "needs_attention"].includes(objective.status) ? '<button class="btn" data-action="stop">Stop objective</button>' : ""}
-			${["queued", "stopped", "done"].includes(objective.status) ? '<button class="btn" data-action="delete">Delete objective</button>' : ""}
+			${canLaunch ? '<button class="btn primary" data-action="run">Launch agent</button>' : ""}
+			${controls ? `<details id="objective-actions"><summary>Objective actions</summary><div class="respond">${controls}</div></details>` : ""}
 		</div>
 	</div>`;
 }
@@ -286,16 +292,16 @@ function savedReview(objective, review) {
 	</section>`;
 }
 
-function executionFeed(objective, review, objectives) {
+function executionFeed(objective, objectives) {
 	// Kiros orders notes within their own stream. Decisions and signals have separate histories.
 	const notes = objective.notes.map(
 		(note) =>
 			`<div class="evt"><b>${esc(labels[note.kind] ?? note.kind)}</b><p>${attachedMessage(note.text, note.files)}</p>${attachedFiles(note.files)}</div>`,
 	);
-	const pending = objective.inbox.filter((entry) => entry.answer === null);
 	const decisions = objective.inbox.filter(
-		(entry) => entry.kind === "decision" && entry.answer !== null,
+		(entry) => entry.kind === "decision" && entry.answer != null,
 	);
+	const activity = objective.inbox.filter((entry) => entry.kind !== "decision");
 	const signals = objective.signals.map(
 		(signal) =>
 			`<div class="evt"><b>${esc(signal.name)}</b><p>${esc(signal.evidence)}</p></div>`,
@@ -315,12 +321,10 @@ function executionFeed(objective, review, objectives) {
  ${objective.status === "queued" ? `<button class="btn" data-action="remove-dependency" data-id="${index}">Remove</button>` : ""}</div>`;
 	});
 	return `<section class="feed"><div class="asideTitle"><h2>Execution log</h2></div>
-		${pending.map((entry) => inboxItem(entry, objective, false)).join("")}
 		${prerequisites.length ? `<section class="prerequisites"><strong>Objective prerequisites</strong>${prerequisites.join("")}</section>` : ""}
-  ${savedReview(objective, review)}
-		${notes.join("")}
-		${!notes.length && !pending.length && !review && !signals.length && !decisions.length ? '<p class="fine">No notes yet.</p>' : ""}
 		${objective.status === "stopped" ? "" : `<button class="btn note" data-action="context">${icon("plus")}Add context</button>`}
+		${notes.join("")}
+		${activity.length ? `<details class="feed-details" id="objective-updates"><summary>Updates and suggestions · ${activity.length}</summary>${activity.map((entry) => inboxItem(entry, objective, false)).join("")}</details>` : ""}
 		${decisions.length ? `<details class="feed-details" id="recorded-decisions"><summary>Recorded decisions · ${decisions.length}</summary>${decisions.map((d) => `<div class="evt"><b>${esc(d.text)}</b><p>${attachedMessage(d.answer, d.files)}</p>${attachedFiles(d.files)}</div>`).join("")}</details>` : ""}
 		${signals.length ? `<details class="feed-details" id="signals"><summary>Signals · ${signals.length}</summary>${signals.join("")}</details>` : ""}
 	</section>`;
@@ -338,8 +342,14 @@ export function objectiveView(
 	{ filter, step, review, workerList, objectives },
 ) {
 	const steps = objective.plan?.steps ?? [];
+	const decisions = blockingDecisions(objective.inbox);
 	return `${detailHeader(objective, review)}
-		<div id="objective-body">${pipeline(steps, step)}
-			<div class="split">${executionFeed(objective, review, objectives)}<aside class="inspector">${workersPanel(workerList)}${stepInspector(objective, steps, filter, step)}</aside></div>
+		<div id="objective-body">
+			${decisions.length ? `<section class="objective-decisions" aria-labelledby="objective-decisions"><h2 id="objective-decisions">Blocking decisions</h2>${decisions.map((entry) => inboxItem(entry, objective, false)).join("")}</section>` : ""}
+			${savedReview(objective, review)}
+			${pipeline(steps, step)}
+			<div class="split">${executionFeed(objective, objectives)}<aside class="inspector">${stepInspector(objective, steps, filter, step)}
+				<details id="worker-sessions"><summary>Worker sessions</summary>${workersPanel(workerList)}</details>
+			</aside></div>
 		</div>`;
 }

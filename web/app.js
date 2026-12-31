@@ -3,7 +3,7 @@ import {
 	attachedMessage,
 	attachmentPicker,
 } from "./attachments.js";
-import { inboxAction, inboxView, needsAttention } from "./inbox.js";
+import { blockingDecisions, inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
 import { messageTitle } from "./message-editor.js";
 import {
@@ -13,7 +13,7 @@ import {
 	objectiveView,
 } from "./objective.js";
 import { projectRulesAction, projectRulesView } from "./project-rules.js";
-import { bindProposal, proposalEditor, readProposal } from "./proposal.js";
+import { bindProposal, planView, readProposal } from "./proposal.js";
 import {
 	loadSoundPreference,
 	observeEscalations,
@@ -25,6 +25,7 @@ import {
 } from "./sounds.js";
 import {
 	esc,
+	objectiveHref as href,
 	icon,
 	installDialogMenus,
 	newestFirst,
@@ -40,6 +41,7 @@ installDialogMenus();
 const $ = (selector) => document.querySelector(selector);
 const groups = {
 	decision: "Needs you",
+	failed: "Verification failures",
 	running: "In progress",
 	review: "In review",
 	waiting: "Waiting",
@@ -47,23 +49,23 @@ const groups = {
 	"pr-open": "Open PRs",
 	"pr-attention": "PR attention",
 	merged: "Merged",
-	done: "Done",
+	done: "Completed",
 	stopped: "Stopped",
 };
 const pages = {
+	home: "Home",
 	inbox: "Inbox",
 	settings: "Settings",
-	initiatives: "Initiatives",
+	requests: "Requests",
 };
 const names = { codex: "Codex", claude: "Claude" };
 let overview = { project: "", objectives: [], items: [] };
 let objective = null;
 let projectRules = null;
 let orchestration = null;
-let submittedRequest = null;
 let review = null;
 let workerList = { sessions: [], available: true };
-let reviewNumber = null;
+let focusedDecision = null;
 let reviewReadAt = 0;
 let selectedStep = "";
 let stepFilter = "";
@@ -101,7 +103,6 @@ if (updateView) {
 	agent = updateView.agent;
 	selectedStep = updateView.selectedStep;
 	stepFilter = updateView.stepFilter;
-	reviewNumber = updateView.reviewNumber;
 	for (const key of updateView.collapsed) collapsedGroups.add(key);
 	for (const id of updateView.recent) rememberObjective(id);
 }
@@ -120,7 +121,6 @@ function reloadForUpdate() {
 				agent,
 				selectedStep,
 				stepFilter,
-				reviewNumber,
 				collapsed: [...collapsedGroups],
 				recent: [...recent.keys()],
 				scroll,
@@ -167,18 +167,33 @@ async function api(method, params = {}) {
 	return result;
 }
 function route() {
-	const hash = location.hash.slice(1);
+	const [hash, search] = location.hash.slice(1).split("?", 2);
+	const params = new URLSearchParams(search);
 	if (hash.startsWith("initiative/"))
-		return { screen: "initiatives", id: decodeURIComponent(hash.slice(11)) };
+		return { screen: "requests", planId: decodeURIComponent(hash.slice(11)) };
+	if (hash.startsWith("request/"))
+		return { screen: "requests", requestId: decodeURIComponent(hash.slice(8)) };
+	if (hash === "requests" || hash === "initiatives")
+		return {
+			screen: "requests",
+			pendingPlans: params.get("filter") === "plans",
+		};
 	if (hash.startsWith("objective/"))
-		return { screen: "objective", id: hash.slice(10) };
+		return {
+			screen: "objective",
+			id: hash.slice(10),
+			review: Number(params.get("review")),
+		};
+	if (hash === "inbox")
+		return { screen: "inbox", decision: params.get("decision") };
 	return {
 		screen:
-			Object.hasOwn(groups, hash) || Object.hasOwn(pages, hash) ? hash : "all",
+			hash === "all" ||
+			Object.hasOwn(groups, hash) ||
+			Object.hasOwn(pages, hash)
+				? hash
+				: "home",
 	};
-}
-function href(id) {
-	return `#objective/${encodeURIComponent(id)}`;
 }
 function question(job) {
 	return overview.items.find(
@@ -187,6 +202,7 @@ function question(job) {
 }
 function group(job) {
 	const category = objectiveGroup(job, question(job));
+	if (category === "review" && job.phase === "needs_attention") return "failed";
 	if (category !== "done" || !job.pullRequest) return category;
 	if (job.pullRequest.stale) return "pr-attention";
 	if (job.pullRequest.state === "merged") return "merged";
@@ -194,7 +210,9 @@ function group(job) {
 }
 function signal(job) {
 	if (job.status === "done")
-		return pullRequestLabel(job.pullRequest) || "Review accepted";
+		return ["Review accepted", pullRequestLabel(job.pullRequest)]
+			.filter(Boolean)
+			.join(" · ");
 	if (job.status === "stopped") return "Objective stopped";
 	const decision = question(job);
 	if (decision) return decision.text;
@@ -206,8 +224,8 @@ function signal(job) {
 			.join(" · ");
 	if (job.phase === "needs_attention") return "Verification failed";
 	if (job.phase === "routing") return "Selecting a playbook";
-	const running = job.steps.filter((s) => s.state === "running");
-	if (running.length) return running.map((s) => s.title).join(" · ");
+	const running = runningActivity(job);
+	if (running) return running;
 	if (job.phase === "framing") return "Framing the objective";
 	if (job.phase === "queued") return "Waiting to start";
 	if (job.progress?.total && job.progress.done === job.progress.total)
@@ -220,16 +238,6 @@ function navLink(key, label, glyph, count) {
    ${glyph}<span>${label}</span>${count === undefined ? "" : `<small>${count}</small>`}</a>`;
 }
 function updateNav() {
-	const counts = Object.fromEntries(Object.keys(groups).map((key) => [key, 0]));
-	for (const job of overview.objectives) counts[group(job)]++;
-	const sections = Object.entries(groups).filter(
-		([key]) =>
-			!["waiting", "stopped", "pr-open", "pr-attention", "merged"].includes(
-				key,
-			) ||
-			counts[key] ||
-			route().screen === key,
-	);
 	const recentJobs = [...recent.keys()]
 		.reverse()
 		.map((id) => overview.objectives.find((j) => j.id === id))
@@ -240,19 +248,26 @@ function updateNav() {
 		) => `<a class="nav${route().id === j.id ? " active" : ""}" ${route().id === j.id ? 'aria-current="page"' : ""} href="${href(j.id)}" title="${esc(j.title)}">
    ${icon("clock-counter-clockwise")}<span>${esc(j.title)}</span></a>`,
 	);
-	const html = `<div class="label">Workspace</div>
+	const html = `
+   ${navLink("home", pages.home, icon("stack"))}
    ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
-   ${navLink("inbox", pages.inbox, icon("tray"), overview.items.filter(needsAttention).length)}
-   ${navLink("initiatives", pages.initiatives, icon("stack"))}
-   ${navLink("settings", pages.settings, icon("sliders"))}
-   <div class="label">Work queue</div>
-   ${sections.map(([key, label]) => navLink(key, label, statusIcon(key), counts[key])).join("")}
-   ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}`;
+   ${navLink("inbox", pages.inbox, icon("tray"), blockingDecisions(overview.items).length)}
+   ${navLink("requests", pages.requests, icon("file-text"))}
+   ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}
+   <details id="workspace-tools" class="nav-tools"><summary>Workspace tools</summary>
+    ${navLink("settings", pages.settings, icon("sliders"))}
+   </details>`;
 	if (lastNav !== html) {
 		const focusHref =
 			$("#nav").contains(document.activeElement) &&
 			document.activeElement.getAttribute("href");
+		const toolsOpen = $("#workspace-tools")?.open;
+		const toolsFocused =
+			document.activeElement === $("#workspace-tools summary");
 		$("#nav").innerHTML = html;
+		$("#workspace-tools").open = toolsOpen || route().screen === "settings";
+		if (toolsFocused)
+			$("#workspace-tools summary").focus({ preventScroll: true });
 		if (focusHref)
 			[...$("#nav").querySelectorAll("a")]
 				.find((link) => link.getAttribute("href") === focusHref)
@@ -260,6 +275,132 @@ function updateNav() {
 		lastNav = html;
 	}
 	$("#projectName").textContent = overview.project || "Local factory";
+}
+function homeSection(key, title, items, empty, links) {
+	return `<section class="home-section home-${key}" aria-labelledby="home-${key}">
+		<header>${statusIcon(key)}<h2 id="home-${key}">${title}</h2><span>${items.length}</span></header>
+		${
+			items.length
+				? `<ul class="home-items">${items
+						.slice(0, 3)
+						.map(
+							({ path, title, subtitle }) =>
+								`<li><a class="home-result" href="${esc(path)}"><span><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span>${icon("arrow-right")}</a></li>`,
+						)
+						.join("")}</ul>`
+				: `<p>${empty}</p>`
+		}
+		${links.length ? `<footer>${links.map(([to, label]) => `<a class="home-more" href="#${to}">${label} ${icon("arrow-right")}</a>`).join("")}</footer>` : ""}
+	</section>`;
+}
+
+function homeView() {
+	const jobs = overview.objectives;
+	const byId = new Map(jobs.map((job) => [job.id, job]));
+	const recentJobs = (key, matches) =>
+		jobs.filter(matches).sort((a, b) => newestFirst(a, b, key));
+	const decisions = blockingDecisions(overview.items).map((entry) => ({
+		path: `#inbox?decision=${encodeURIComponent(entry.ref)}`,
+		title: entry.text,
+		subtitle: byId.get(entry.objective)?.title ?? entry.objective,
+	}));
+	const failed = recentJobs(
+		"review",
+		(job) => job.phase === "needs_attention",
+	).map((job) => ({
+		path: href(job.id),
+		title: job.title,
+		subtitle: "Verification failed",
+	}));
+	const reviews = recentJobs("review", (job) => job.phase === "ready").map(
+		(job) => ({
+			path: href(job.id, job.reviewOrder),
+			title: job.title,
+			subtitle:
+				[
+					job.reviewOrder && `Review ${job.reviewOrder}`,
+					pullRequestLabel(job.pullRequest),
+				]
+					.filter(Boolean)
+					.join(" · ") || "Ready for review",
+		}),
+	);
+	const running = recentJobs("running", isInProgress).map((job) => ({
+		path: href(job.id),
+		title: job.title,
+		subtitle: runningActivity(job) || signal(job),
+	}));
+	const completed = recentJobs("done", (job) => job.status === "done").map(
+		(job) => ({
+			path: href(job.id, job.reviewOrder),
+			title: job.title,
+			subtitle: signal(job),
+		}),
+	);
+	const count = (amount, label) =>
+		`${amount} ${label}${amount === 1 ? "" : "s"}`;
+	const pendingPlans = (orchestration?.plans ?? [])
+		.filter(needsPlanReview)
+		.map((plan) => ({
+			path: planHref(plan.id),
+			title: plan.revisions[0].graph.title,
+			subtitle: "Plan awaiting approval",
+		}));
+	const attentionLinks = [];
+	if (decisions.length) attentionLinks.push(["inbox", "Open inbox"]);
+	if (failed.length)
+		attentionLinks.push(["failed", `Verification failures (${failed.length})`]);
+	if (pendingPlans.length === 1)
+		attentionLinks.push([pendingPlans[0].path.slice(1), "Review plan"]);
+	if (pendingPlans.length > 1)
+		attentionLinks.push([
+			"requests?filter=plans",
+			`Plans awaiting approval (${pendingPlans.length})`,
+		]);
+	const newButton = `<button type="button" class="btn primary" data-action="new">${icon("plus")}New request</button>`;
+	const summary = [
+		count(decisions.length, "blocking decision"),
+		`${count(reviews.length, "result")} awaiting review`,
+	];
+	if (failed.length) summary.push(count(failed.length, "verification failure"));
+	if (pendingPlans.length)
+		summary.push(`${count(pendingPlans.length, "plan")} awaiting approval`);
+	return `<div class="home">
+		${
+			jobs.length || pendingPlans.length
+				? `<div class="home-overview">
+			<div><h1>Overview</h1><p>${summary.join(" · ")}</p></div>
+			${newButton}
+		</div>`
+				: `<div class="home-intro">
+			<h1>From objectives to verified software.</h1>
+			<p>Submit work, make decisions, review results. Kiros handles the execution.</p>
+			${newButton}
+		</div>`
+		}
+		<div class="home-grid">
+			${homeSection("decision", "Needs you", [...decisions, ...failed, ...pendingPlans], "No decisions or verification failures.", attentionLinks)}
+			${homeSection("review", "Ready for review", reviews, "No results awaiting review.", reviews.length ? [["review", "Browse reviews"]] : [])}
+			${homeSection("running", "In progress", running, "No work in progress.", running.length ? [["running", "Browse work in progress"]] : [])}
+			${homeSection("done", "Completed", completed, "No accepted results yet.", completed.length ? [["done", "Browse completed objectives"]] : [])}
+		</div>
+		<a class="home-more" href="#all">All objectives ${icon("arrow-right")}</a>
+	</div>`;
+}
+
+function runningActivity(job) {
+	return job.steps
+		.filter((step) => step.state === "running")
+		.map((step) => step.title)
+		.join(" · ");
+}
+
+function isInProgress(job) {
+	const category = group(job);
+	return (
+		category === "running" ||
+		(category === "decision" && Boolean(runningActivity(job)))
+	);
 }
 function miniProgress(job) {
 	if (!job.steps.length)
@@ -288,15 +429,14 @@ function toolbar(screen) {
  <div class="columns"><span>Objective</span><span>Current activity</span><span>Agent</span><span>Steps</span></div><div id="rows"></div>`;
 }
 
-function activityState(job) {
-	const category = group(job);
-	return category === "review" && job.phase === "needs_attention"
-		? "failed"
-		: category;
+function queueSignal(job, screen) {
+	if (screen === "running") return runningActivity(job) || signal(job);
+	return screen === "failed" ? "Verification failed" : signal(job);
 }
-function queueRow(job) {
-	const text = esc(signal(job));
-	const state = activityState(job);
+function queueRow(job, screen) {
+	const text = esc(queueSignal(job, screen));
+	const state =
+		screen === "running" || screen === "failed" ? screen : group(job);
 	const runtime = job.ownerRuntime
 		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
 		: "—";
@@ -307,20 +447,27 @@ function queueRow(job) {
 function updateRows() {
 	const { screen } = route();
 	const needle = query.trim().toLocaleLowerCase();
+	const focusedGroup = ["running", "failed"].includes(screen);
 	const visible = overview.objectives.filter(
 		(j) =>
-			(screen === "all" || group(j) === screen) &&
+			(screen === "all" ||
+				group(j) === screen ||
+				(screen === "done" && j.status === "done") ||
+				(screen === "running" && isInProgress(j)) ||
+				(screen === "failed" && j.phase === "needs_attention")) &&
 			(!agent || j.ownerRuntime === agent) &&
-			`${j.id} ${j.title} ${signal(j)}`.toLocaleLowerCase().includes(needle),
+			`${j.id} ${j.title} ${queueSignal(j, screen)}`
+				.toLocaleLowerCase()
+				.includes(needle),
 	);
 	$("#count").textContent = visible.length;
 	const sections = Object.entries(groups).map(([key, label]) => {
 		const jobs = visible
-			.filter((j) => group(j) === key)
+			.filter((j) => (focusedGroup ? key === screen : group(j) === key))
 			.sort((a, b) => newestFirst(a, b, key));
 		if (!jobs.length) return "";
 		const heading = `${statusIcon(key)}${label}<small>${jobs.length}</small>`;
-		const rows = jobs.map(queueRow).join("");
+		const rows = jobs.map((job) => queueRow(job, screen)).join("");
 		if (screen !== "all")
 			return `<div class="group ${key}">${heading}</div>${rows}`;
 		return `<details data-objective-group="${key}"${collapsedGroups.has(key) ? "" : " open"}>
@@ -344,12 +491,10 @@ function focusSelector(element) {
 		.join("");
 	return `#${CSS.escape(scope.id)} ${element.localName}${attributes}`;
 }
-function triageOutcome(request, initiative) {
+function triageOutcome(request, plans) {
 	const { route, triage, objective } = request;
 	if (!route)
-		return triage?.terminal
-			? "<p>The worker is investigating this request.</p>"
-			: "<p>Choose a runtime and start triage.</p>";
+		return triage?.terminal ? "<p>Kiros is reviewing your request.</p>" : "";
 	const detail = (label, value) => `<p><b>${label}</b> ${esc(value)}</p>`;
 	switch (route.kind) {
 		case "available":
@@ -372,11 +517,18 @@ function triageOutcome(request, initiative) {
 				detail("Reproduction report", route.report) +
 				"<p>Keep this report open for new evidence.</p>"
 			);
-		case "decision":
+		case "decision": {
+			const pending = blockingDecisions(overview.items).find(
+				(entry) => entry.objective === triage?.objective,
+			);
+			const destination = pending
+				? `#inbox?decision=${encodeURIComponent(pending.ref)}`
+				: "#inbox";
 			return (
 				detail("Question", route.question) +
-				`<ul>${route.options.map((value) => `<li>${esc(value)}</li>`).join("")}</ul><p><a href="#inbox">Open inbox to answer</a>. Other requests can continue.</p>`
+				`<ul>${route.options.map((value) => `<li>${esc(value)}</li>`).join("")}</ul><p><a href="${destination}">Open inbox to answer</a></p>`
 			);
+		}
 		case "prototype":
 			return (
 				detail("Experiment", route.question) +
@@ -386,200 +538,164 @@ function triageOutcome(request, initiative) {
 			return (
 				detail("Acceptance criteria", route.acceptance) +
 				(objective
-					? `<p><a href="${href(objective)}">Open the queued objective</a></p>`
+					? `<p><a href="${href(objective)}">Open objective</a></p>`
 					: "")
 			);
 		case "initiative":
-			return (
-				detail("Proposal", route.proposal) +
-				(initiative
-					? `<p><a href="#initiative/${encodeURIComponent(initiative.id)}">Inspect the exact graph revision</a></p>`
-					: "")
-			);
+			return plans.some(
+				(plan) =>
+					plan.revisions[0].graph.title.trim() === route.proposal.trim(),
+			)
+				? ""
+				: detail("Suggested plan", route.proposal);
 		default:
 			return "";
 	}
 }
 
-function initiativeWork(current, revision) {
-	const { members, coordinator } = current;
-	const names = new Map(members.map(({ id, key }) => [id, key]));
-	const completed = members.filter(({ status }) => status === "done").length;
-	const work = members
-		.map((member) => {
-			const { id, key, gate, phase, results, owner, title } = member;
-			const blocked = coordinator?.outcomes.find(
-				(item) => item.objective === id,
-			)?.outcome?.blocked;
-			const reasons = gate.reasons.length
-				? gate.reasons
-				: blocked
-					? [blocked]
-					: [];
-			const describe = (message) =>
-				String(message).replace(
-					/initiative-[a-f0-9]{64}/g,
-					(match) => names.get(match) ?? match,
-				);
-			const latest = results.at(-1);
-			return `<li>
-			<div class="assignment-title">
-				<span class="assignment-key">${esc(key)}</span>
-				<a href="${href(id)}">${esc(title)}</a>
-				<span class="assignment-phase">${esc(phase)}</span>
-			</div>
-			${owner || latest ? `<small>${esc([owner && [owner.runtime, owner.address ?? "launch pending"].join(" · "), latest && `Review ${latest.number}`].filter(Boolean).join(" · "))}</small>` : ""}
-			${gate.waitsFor.length ? `<div class="assignment-dependencies">Requires ${gate.waitsFor.map((edge) => `<a href="${href(edge.id)}">${esc(names.get(edge.id) ?? edge.id)} · ${esc(conditions[edge.when] ?? edge.when)}</a>`).join(" + ")}</div>` : ""}
-			${reasons.length ? `<ul class="assignment-blockers">${reasons.map((reason) => `<li>${esc(describe(reason))}</li>`).join("")}</ul>` : ""}
-		</li>`;
-		})
-		.join("");
-	return `<h2>Work in revision ${revision}</h2>
-	<p>${completed} of ${members.length} objectives accepted</p>
-	<ul class="initiative-members">${work}</ul>`;
+const requestHref = (id) => `#request/${encodeURIComponent(id)}`;
+const planHref = (id) => `#initiative/${encodeURIComponent(id)}`;
+
+const outcomeLabels = {
+	available: "Answer available",
+	existing: "Related work",
+	reproduced: "Fix identified",
+	unreproduced: "Investigation report",
+	decision: "Needs your answer",
+	prototype: "Experiment proposed",
+	objective: "Objective created",
+	initiative: "Plan proposed",
+};
+
+function needsPlanReview(plan) {
+	return !plan.revisions[0].approval;
 }
 
-function initiativeView(data) {
-	if (!data) return '<p class="empty" role="status">Loading initiatives…</p>';
-	const { initiatives, requests, current, dispatch } = data;
-	const link = (id) => `#initiative/${encodeURIComponent(id)}`;
-	if (current) {
-		const [proposal] = current.revisions;
-		const active = current.revisions.find((revision) => revision.approval);
-		return `<section class="initiative-page">
-			<p><a href="#initiatives">All initiatives</a></p>
-			<h1>${esc(proposal.graph.title)}</h1>
-			<p>Coordinator ${esc(proposal.graph.coordinator)} · Target <code>${esc(proposal.graph.target)}</code></p>
-			<p>${proposal.approval ? `Approved revision ${proposal.revision}` : `Revision ${proposal.revision} awaits approval`}</p>
-			${current.coordinator ? `<p><a href="${href(current.coordinator.objective)}">Open coordinator session</a> · ${esc(current.coordinator.terminal ?? "queued")} · Event ${current.coordinator.cursor}</p>` : ""}
-			${active ? initiativeWork(current, active.revision) : ""}
-			<form class="initiative-form" data-initiative-action="initiative.begin" data-qa-commands="${esc(JSON.stringify(current.qaPlan.commands))}" data-id="${esc(current.id)}" data-revision="${proposal.revision}">
-				${proposal.approval ? "" : `<label>Approval evidence <input name="evidence" required placeholder="What are you approving?"></label>`}
-				<label>Coordinator runtime <select name="runtime">
-					<option value="codex" ${current.coordinator?.runtime !== "claude" ? "selected" : ""}>Codex</option>
-					<option value="claude" ${current.coordinator?.runtime === "claude" ? "selected" : ""}>Claude</option>
-				</select></label>
-				<label><input name="authorizeMembers" type="checkbox" ${current.grant?.members ? "checked" : ""}> Authorize owners and corrections for this revision</label>
-				<label><input name="authorizeReviews" type="checkbox" ${current.grant?.reviews ? "checked" : ""}> Authorize independent reviewer launches for this revision</label>
-				<fieldset class="proposal-member">
-					<legend>Target QA authorization</legend>
-					${current.qaPlan.projectChecks.length ? `<p>Configured project checks</p><ul>${current.qaPlan.projectChecks.map((command) => `<li><code>${esc(command)}</code></li>`).join("")}</ul>` : ""}
-					${current.qaPlan.scenarios.map((scenario) => `<p>${esc(scenario.criterion)}<br>Expected ${esc(scenario.expected)}<br><code>${esc(scenario.command)}</code></p>`).join("")}
-					${current.qaPlan.missing.length ? `<ul>${current.qaPlan.missing.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}
-					<label><input name="authorizeQa" type="checkbox" ${current.qaPlan.authorized ? "checked" : ""} ${current.qaPlan.missing.length ? "disabled" : ""}> Authorize these exact target QA commands for revision ${proposal.revision}</label>
-				</fieldset>
-				<div><button class="btn primary" type="submit">${proposal.approval ? "Start or resume coordinator" : `Approve revision ${proposal.revision} and start coordinator`}</button></div>
-			</form>
-			<details id="initiative-edit">
-				<summary>Revise proposal</summary>
-				<form class="initiative-form" data-initiative-action="initiative.propose" data-id="${esc(current.id)}" data-revision="${proposal.revision}" data-request="${esc(current.request)}">
-					${proposalEditor(proposal.graph)}
-					<div><button class="btn" type="submit">Save new proposal revision</button></div>
-				</form>
-			</details>
-			${
-				proposal.approval
-					? `<form class="initiative-form" data-initiative-action="initiative.qa" data-id="${esc(current.id)}" data-revision="${proposal.revision}">
-				<div><button class="btn" type="submit" ${current.qaPlan.authorized ? "" : "disabled"}>Verify target commit</button></div>
-			</form>`
-					: ""
-			}
+function requestStatus(request, plans) {
+	if (plans.length)
+		return plans.some(needsPlanReview)
+			? "Plan awaiting approval"
+			: "Plan approved";
+	return (
+		outcomeLabels[request.route?.kind] ??
+		(request.triage?.terminal ? "Reviewing request" : "Awaiting triage")
+	);
+}
 
-			${
-				current.qa?.history.length
-					? `<h2>Target QA</h2>
-				<p>${current.qa.closed ? "Verified on target" : "Initiative remains open"}</p>
-				${current.qa.reason ? `<p>${esc(current.qa.reason)}</p>` : ""}
-				<ul>${current.qa.history
-					.map(
-						(
-							run,
-						) => `<li>${esc(run.target)} · <code>${esc(run.commitHash.slice(0, 9))}</code> · ${run.passed ? "Passed" : "Unsuccessful"}
-					<ul>${run.acceptance.map((entry) => `<li>${esc(entry.criterion)} · ${entry.passed ? "Passed" : "Failed"}<p>${esc(entry.observed)}</p></li>`).join("")}</ul>
-				</li>`,
-					)
-					.join("")}</ul>
-				${
-					!current.qa.history[0].passed &&
-					current.qa.history[0].checks.some((check) => !check.passed)
-						? `<form class="initiative-form" data-initiative-action="initiative.correct" data-id="${esc(current.id)}" data-revision="${proposal.revision}" data-attempt="${current.qa.history[0].number}">
-					<label>Affected member <select name="member">${current.members.map((member) => `<option value="${esc(member.key)}">${esc(member.title)}</option>`).join("")}</select></label>
-					<label>Target QA correction <textarea rows="3" name="correction" required></textarea></label>
-					<div><button class="btn" type="submit">Request and start target correction</button></div>
-				</form>`
-						: ""
-				}`
-					: ""
-			}
-			<h2>Graph revisions</h2>
-			${current.revisions
+function requestDetail(request, plans, dispatch) {
+	const { triage, route } = request;
+	const blocked = dispatch.tickets.find(
+		(ticket) => ticket.objective === triage?.objective,
+	)?.blocked;
+	return `<section class="initiative-page request-page">
+		<a class="back" href="#requests">${icon("arrow-left")}All requests</a>
+		<header class="request-header">
+			<h1>${esc(messageTitle(request.text))}</h1>
+			<p>${requestStatus(request, plans)}</p>
+		</header>
+		<section class="request-result" aria-labelledby="request-result">
+			<h2 id="request-result">Outcome</h2>
+			${triageOutcome(request, plans)}
+			${plans
 				.map(
-					({
-						revision,
-						graph,
-						approval,
-					}) => `<details id="initiative-revision-${revision}" ${revision === proposal.revision ? "open" : ""}>
-				<summary>Revision ${revision} · ${approval ? "Approved" : "Proposed"}</summary>
-				${approval ? `<p>${esc(approval)}</p>` : ""}
-				<ul>${graph.members
-					.map(
-						(
-							member,
-						) => `<li><b>${esc(member.key)}</b> · ${esc(member.intent)}<p>Acceptance criteria · ${esc(member.acceptance)}</p>
-					${member.waitsFor.length ? `<ul>${member.waitsFor.map((edge) => `<li>${esc(edge.id)} · ${esc(edge.when)}</li>`).join("")}</ul>` : ""}
-				</li>`,
-					)
-					.join("")}</ul></details>`,
+					(plan) => `<article class="request-plan">
+				<h3>${esc(plan.revisions[0].graph.title)}</h3>
+				<p>${plan.revisions[0].graph.members.length} objectives · ${needsPlanReview(plan) ? "Awaiting approval" : "Approved plan"}</p>
+				<a class="btn" href="${planHref(plan.id)}">${needsPlanReview(plan) ? "Review plan" : "Open plan"}</a>
+			</article>`,
 				)
-				.join("")}</section>`;
-	}
-	return `<section class="initiative-page">
-		<h1>Initiatives</h1>
+				.join("")}
+			${blocked ? `<p class="plan-blocker">${esc(blocked)}</p>` : ""}
+			${
+				!route && !triage?.terminal
+					? `<form class="initiative-form" data-launch-triage="${esc(request.id)}">
+				<label>Triage runtime <select name="runtime"><option value="codex" ${triage?.runtime !== "claude" ? "selected" : ""}>Codex</option><option value="claude" ${triage?.runtime === "claude" ? "selected" : ""}>Claude</option></select></label>
+				<label><input name="authorizeWork" type="checkbox" ${triage?.authorizeWork ? "checked" : ""}> Also authorize one owner for a simple request</label>
+				<button class="btn" type="submit">Start triage</button></form>`
+					: ""
+			}
+		</section>
+		<h2>Original request</h2>
+		<p class="message-text">${attachedMessage(request.text, request.files)}</p>
+		${attachedFiles(request.files)}
 		${
-			initiatives.length
-				? `<ul>${initiatives
-						.map(
-							(
-								item,
-							) => `<li><a href="${link(item.id)}">${esc(item.revisions[0].graph.title)}</a>
-			· ${item.revisions[0].approval ? "Approved" : "Awaiting approval"}</li>`,
-						)
-						.join("")}</ul>`
-				: "<p>No initiatives yet.</p>"
+			route || triage
+				? `<details id="request-evidence">
+			<summary>Evidence and triage details</summary>
+			${route ? `<p>${esc(route.rationale)}</p><ul>${route.evidence.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}
+			${triage ? `<a href="${href(triage.objective)}">Open triage session</a>` : ""}
+		</details>`
+				: ""
 		}
-		<h2>Requests</h2>
-		${
-			requests.length
-				? `<ul>${requests
-						.map(
-							(request) => `<li>
-			<details id="request-${esc(request.id)}"><summary>${esc(messageTitle(request.text))}</summary>
-				<p class="message-text">${attachedMessage(request.text, request.files)}</p>
-				${attachedFiles(request.files)}
-				<p>${esc(request.route?.kind ?? (request.triage?.terminal ? "Triage in progress" : "Awaiting triage"))}</p>
-				${request.triage ? `<a href="${href(request.triage.objective)}">Open triage session</a>` : ""}
-				${dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective)?.blocked ? `<p>${esc(dispatch.tickets.find((ticket) => ticket.objective === request.triage?.objective).blocked)}</p>` : ""}
-				${
-					!request.route && !request.triage?.terminal
-						? `<form class="initiative-form" data-launch-triage="${esc(request.id)}">
-					<label>Triage runtime <select name="runtime"><option value="codex" ${request.triage?.runtime !== "claude" ? "selected" : ""}>Codex</option><option value="claude" ${request.triage?.runtime === "claude" ? "selected" : ""}>Claude</option></select></label>
-					<label><input name="authorizeWork" type="checkbox" ${request.triage?.authorizeWork ? "checked" : ""}> Also authorize one owner for a simple request</label>
-					<button class="btn" type="submit">Start triage</button></form>`
-						: ""
-				}
-				${request.route ? `<p>${esc(request.route.rationale)}</p><ul>${request.route.evidence.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}
-				${triageOutcome(
-					request,
-					initiatives.find((item) => item.request === request.id),
-				)}
-			</details></li>`,
-						)
-						.join("")}</ul>`
-				: "<p>No requests yet. Choose New request to get started.</p>"
-		}</section>`;
+	</section>`;
 }
+
+function requestsView(data, { requestId, planId, pendingPlans }) {
+	if (!data) return '<p class="empty" role="status">Loading requests…</p>';
+	const { plans, requests, current, dispatch } = data;
+	if (planId) {
+		const request = requests.find(({ id }) => id === current.request);
+		return planView(current, request, request && requestHref(request.id));
+	}
+	if (requestId) {
+		const request = requests.find(({ id }) => id === requestId);
+		return request
+			? requestDetail(
+					request,
+					plans.filter((plan) => plan.request === requestId),
+					dispatch,
+				)
+			: '<p class="empty">This request is unavailable. <a href="#requests">Back to Requests</a></p>';
+	}
+	const requestIds = new Set(requests.map(({ id }) => id));
+	const byRequest = new Map();
+	const standalone = [];
+	for (const plan of plans) {
+		if (!requestIds.has(plan.request)) {
+			standalone.push(plan);
+			continue;
+		}
+		const linked = byRequest.get(plan.request) ?? [];
+		linked.push(plan);
+		byRequest.set(plan.request, linked);
+	}
+	const rows = [
+		...requests.map((request) => {
+			const linked = byRequest.get(request.id) ?? [];
+			return {
+				path: requestHref(request.id),
+				title: messageTitle(request.text),
+				status: requestStatus(request, linked),
+				pending: linked.some(needsPlanReview),
+			};
+		}),
+		...standalone.map((plan) => ({
+			path: planHref(plan.id),
+			title: plan.revisions[0].graph.title,
+			status: needsPlanReview(plan)
+				? "Plan awaiting approval"
+				: "Plan approved",
+			pending: needsPlanReview(plan),
+		})),
+	].filter((row) => !pendingPlans || row.pending);
+	return `<section class="initiative-page request-page">
+		<header class="request-header">
+			<div><h1>${pendingPlans ? "Plans awaiting approval" : "Requests"}</h1>
+				${pendingPlans ? '<a href="#requests">All requests</a>' : ""}
+			</div>
+			<button class="btn primary" data-action="new">${icon("plus")}New request</button>
+		</header>
+		${
+			rows.length
+				? `<ul class="request-list">${rows.map((row) => `<li><a href="${row.path}"><strong>${esc(row.title)}</strong><small>${row.status}</small>${icon("arrow-right")}</a></li>`).join("")}</ul>`
+				: `<p>${pendingPlans ? "No plans are waiting for approval." : "No requests yet. Choose New request to get started."}</p>`
+		}
+	</section>`;
+}
+
 function render() {
-	const { screen, id } = route();
+	const page = route();
+	const { screen, id, decision } = page;
 	const view = $("#view");
 	const rowsBefore = $("#rows");
 	const queueOffset = lastContent && rowsBefore?.scrollTop;
@@ -618,10 +734,12 @@ function render() {
 						review,
 					})
 				: `<p class="empty" role="status">${icon("circle-notch", "spin inline-spinner")}Loading objective…</p>`;
-	} else if (screen === "initiatives") {
-		html = initiativeView(orchestration);
+	} else if (screen === "requests") {
+		html = requestsView(orchestration, page);
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
+	} else if (screen === "home") {
+		html = homeView();
 	} else if (screen === "settings") {
 		html = settingsView() + projectRulesView(projectRules);
 	} else {
@@ -638,7 +756,7 @@ function render() {
 				!document.querySelector('.toolbar [aria-expanded="true"]'))
 		) {
 			const viewScroll =
-				screen === "objective" && lastContent
+				(screen === "objective" || screen === "requests") && lastContent
 					? ["#view", ".detailHead", "#objective-body"].map((selector) => [
 							selector,
 							$(selector)?.scrollTop,
@@ -650,10 +768,45 @@ function render() {
 					: [],
 			);
 			const draft = view.querySelector("#initiative-edit[open] form");
+			const authorization = view.querySelector(
+				'[data-initiative-action="initiative.begin"]',
+			);
 			const correction = view.querySelector(
 				'[data-initiative-action="initiative.correct"]',
 			);
 			view.innerHTML = html;
+			const nextAuthorization = view.querySelector(
+				'[data-initiative-action="initiative.begin"]',
+			);
+			if (
+				authorization &&
+				nextAuthorization &&
+				["id", "revision", "qaCommands"].every(
+					(key) =>
+						authorization.dataset[key] === nextAuthorization.dataset[key],
+				) &&
+				Boolean(authorization.elements.evidence) ===
+					Boolean(nextAuthorization.elements.evidence)
+			) {
+				if (authorization.elements.evidence)
+					nextAuthorization.elements.evidence.value =
+						authorization.elements.evidence.value;
+				for (const name of [
+					"authorizeMembers",
+					"authorizeReviews",
+					"authorizeQa",
+				]) {
+					const previous = authorization.elements[name];
+					const input = nextAuthorization.elements[name];
+					if (
+						previous.defaultChecked === input.defaultChecked &&
+						!input.disabled
+					)
+						input.checked = previous.checked;
+				}
+				nextAuthorization.elements.runtime.value =
+					authorization.elements.runtime.value;
+			}
 			const nextCorrection = view.querySelector(
 				'[data-initiative-action="initiative.correct"]',
 			);
@@ -693,15 +846,18 @@ function render() {
 			lastContent = html;
 		}
 	}
-	if (screen === "initiatives" && submittedRequest) {
-		const details = document.getElementById(`request-${submittedRequest}`);
-		if (details) {
-			submittedRequest = null;
-			details.open = true;
-			details.scrollIntoView({ block: "nearest" });
+
+	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
+	if (decision && focusedDecision !== decision) {
+		const entry = document.getElementById(`entry-${decision}`);
+		if (entry) {
+			focusedDecision = decision;
+			const heading = entry.querySelector("h3");
+			heading.tabIndex = -1;
+			heading.focus();
+			heading.scrollIntoView({ block: "nearest" });
 		}
 	}
-	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
 	const rows = $("#rows");
 	if (rows) {
 		updateRows();
@@ -727,7 +883,7 @@ function render() {
 // A navigation or a more recent read supersedes every older response.
 async function refresh(soundsOnly = false) {
 	const version = ++requestVersion;
-	const { screen, id } = route();
+	const { screen, id, planId, review: pinnedReview } = route();
 	reading = true;
 	try {
 		const overviewRead = api("web.overview").then((factory) => {
@@ -746,23 +902,31 @@ async function refresh(soundsOnly = false) {
 				screen === "settings"
 					? api("web.projectRules").catch((error) => ({ error: error.message }))
 					: null,
-				screen === "initiatives"
+				screen === "requests"
 					? Promise.all([
 							api("initiative.list"),
 							api("request.list"),
-							id ? api("initiative.get", { id }) : null,
+							planId ? api("initiative.get", { id: planId }) : null,
 							api("dispatch.status"),
-						]).then(([initiatives, requests, current, dispatch]) => ({
-							initiatives,
+						]).then(([plans, requests, current, dispatch]) => ({
+							plans,
 							requests,
 							current,
 							dispatch,
 						}))
-					: null,
+					: screen === "home"
+						? api("initiative.list")
+								.then((plans) => ({ plans }))
+								.catch(() => null)
+						: null,
 			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
-		const number = reviewNumber ?? latest;
+		const number = detail?.results.some(
+			(result) => result.number === pinnedReview,
+		)
+			? pinnedReview
+			: latest;
 		let saved =
 			number === review?.number && id === objective?.id ? review : null;
 		if (
@@ -975,7 +1139,7 @@ function newRequest() {
 					},
 					...fields,
 				],
-				submit: direct ? "Add to queue" : "Submit and start triage",
+				submit: direct ? "Add to queue" : "Submit request",
 			},
 			async ({ parent, condition, runtime, fileIds }, data) => {
 				const text = String(data.get("text") ?? "");
@@ -990,8 +1154,7 @@ function newRequest() {
 					return "Objective queued.";
 				}
 				await api("request.submit", { id, text, fileIds });
-				submittedRequest = id;
-				location.hash = "#initiatives";
+				location.hash = requestHref(id);
 				try {
 					return await launchRequest(id, {
 						runtime,
@@ -1013,6 +1176,10 @@ function newRequest() {
 			"beforeend",
 			`${authorization}${direct ? "" : '<p class="fine">Applies to single objectives. Initiatives still need plan approval.</p>'}${options}`,
 		);
+		if (!direct)
+			$(".request-options summary").after(
+				$("#select-runtime").closest(".field"),
+			);
 		$("#field-text").dataset.placeholder =
 			"Describe an issue, idea, or complete spec";
 		$("#switch-request-mode").onclick = () => {
@@ -1158,7 +1325,7 @@ function objectiveAction(action, retry, index) {
 		form(
 			{
 				title: "Mark objective as done?",
-				description: `Accept review ${number} and move this objective to Done. Its review and deliverables will stay available.`,
+				description: `Accept review ${number} and mark the objective complete. Publishing and merging the pull request are separate actions.`,
 				fields: [],
 				submit: "Mark as done",
 			},
@@ -1279,7 +1446,7 @@ function search() {
 	dialogAttachments = null;
 	submitForm = null;
 	const hits = overview.objectives.map((job) => {
-		const state = activityState(job);
+		const state = group(job);
 		const label = state === "failed" ? "Verification failed" : groups[state];
 		return `<a class="hit" role="option" aria-selected="false" href="${href(job.id)}" data-filter="${esc(`${job.title} ${job.id}`)}">${statusIcon(state)}<span>${esc(job.title)}<small>${esc(job.id)} · ${label}</small></span><span class="return-key" aria-hidden="true">↵</span></a>`;
 	});
@@ -1569,7 +1736,11 @@ document.addEventListener("click", (event) => {
 		}).catch((error) => tell(error.message));
 	} else if (action === "new") newRequest();
 	else if (action === "queue") location.hash = "#all";
-	else if (action.startsWith("inbox-")) {
+	else if (action === "show-plan-controls") {
+		const controls = $("#plan-controls");
+		controls.open = true;
+		controls.querySelector("summary").focus();
+	} else if (action.startsWith("inbox-")) {
 		const entry =
 			overview.items.find((i) => i.ref === id) ||
 			objective?.inbox.find((i) => i.ref === id);
@@ -1599,7 +1770,7 @@ document.addEventListener("click", (event) => {
 				.getElementById(`step-${id}`)
 				?.scrollIntoView({ block: "nearest" });
 		} else if (action === "review") {
-			reviewNumber = Number(id);
+			history.pushState(null, "", href(objective.id, Number(id)));
 			refresh();
 		} else if (action === "copy-review-link" && review?.htmlPath) {
 			navigator.clipboard
@@ -1615,7 +1786,7 @@ window.addEventListener("hashchange", () => {
 	if (modal.open && modal.dataset.mode === "terminal") modal.close();
 	stepFilter = "";
 	selectedStep = "";
-	reviewNumber = null;
+	focusedDecision = null;
 	objective = null;
 	review = null;
 	orchestration = null;
@@ -1624,7 +1795,7 @@ window.addEventListener("hashchange", () => {
 	agent = "";
 	toggleMenu(false);
 	render();
-	$("#view").scrollTo(0, 0);
+	if (!route().decision) $("#view").scrollTo(0, 0);
 	refresh();
 });
 window.addEventListener("storage", () => {

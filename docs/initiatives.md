@@ -1,6 +1,6 @@
 # Initiatives and plan revisions
 
-An initiative groups outcomes that need separate acceptance and one final check. In **Revise proposal**, check the target branch, each member’s acceptance criteria, dependencies and the scenario that proves the pieces work together.
+An initiative groups outcomes that need separate acceptance and one final check. In **Requests**, open the request and choose **Review plan**. The plan shows its target branch, the objectives and their dependencies. **Back to request** returns to the original request.
 
 <figure class="doc-flow">
 <figcaption>An initiative connects independent objectives</figcaption>
@@ -13,9 +13,9 @@ An initiative groups outcomes that need separate acceptance and one final check.
 
 ## Approve the plan and start agents
 
-An initiative always needs your approval. In **Revise proposal**, check the objectives, criteria, dependencies and checks. Approve the exact revision you reviewed. You can authorize owners and reviewers to start for that revision.
+An initiative always needs your approval. Read the objectives, acceptance criteria, dependencies, and **Target QA authorization** commands. Approve the revision shown in the heading. You can authorize owners and reviewers to start for that revision.
 
-**Lost the coordinator terminal?** Select **Start or resume coordinator**. It picks up from the saved event cursor without duplicating active owners.
+**Lost the coordinator terminal?** Open **Plan controls**, then select **Start or resume coordinator**. It picks up from the saved event cursor without duplicating active owners.
 
 **Work still queued?** Check prerequisites and launch permissions, then look at capacity in **Settings**. Each project starts with two owner slots and one reviewer slot. Waiting coordinators leave the owner slots free.
 
@@ -23,7 +23,7 @@ If Kiros can’t confirm protection against paid overages, it waits for explicit
 
 ## Revise a live plan
 
-If an API contract changes, identify its consumers before approving a replacement graph. Keep evidence for unaffected members. Revisit the API and dependent UI together. The old approval applies only to its revision.
+If an API contract changes, identify its consumers before approving a replacement graph. Keep evidence for unaffected members. Revisit the API and dependent UI together. Use **Revise proposal** to save changes for a new approval. Find earlier approvals under **Plan revision history**. The old approval applies only to its revision.
 
 Use `initiative.get` to compare the revision and grants. Send the revision you read with `initiative.propose`. After approval, verify the affected members and authorize the new QA commands. A stale revision calls for a fresh read.
 
