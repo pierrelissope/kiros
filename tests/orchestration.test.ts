@@ -643,6 +643,7 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			result: first.number,
 		}) as { workspace: string };
 		expect(checkout.workspace).not.toBe(workspace);
+		expect(checkout.workspace.split("/")).not.toContain(".git");
 		const observed = readFileSync(
 			join(checkout.workspace, "total.txt"),
 			"utf8",
@@ -748,7 +749,15 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 		const api = f.connect();
 		const id = "target-qa";
 		const setup = { instructions: "", checks: [] };
-		api("project.configure", { practices: setup, storage: "local" });
+		writeFileSync(
+			join(f.root, "package.json"),
+			JSON.stringify({
+				scripts: { test: "exit 1" },
+				dependencies: { "fixture-only": "1.0.0" },
+			}),
+		);
+		git(f.root, "add", "package.json");
+		git(f.root, "commit", "-qm", "Declare fixture dependencies");
 		api("review.configure", {
 			initiatives: false,
 			riskAtOrAbove: null,
@@ -790,7 +799,7 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 						key: "left",
 						intent: "Provide left contribution.",
 						acceptance: "A positive contribution.",
-						check: 'test "$(cat left)" -gt 0',
+						check: 'test -f node_modules/fixture && test "$(cat left)" -gt 0',
 					},
 					{
 						key: "right",
@@ -801,6 +810,10 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 				],
 			},
 		});
+		expect(api("initiative.get", { id })).toMatchObject({
+			qaPlan: { projectChecks: [] },
+		});
+		api("project.configure", { practices: setup, storage: "local" });
 		const approved = api("initiative.approve", {
 			id,
 			revision: 1,
@@ -830,12 +843,74 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 		);
 		for (const assignment of assignments)
 			git(f.root, "merge", "--no-edit", assignment.head);
+		const brokenPrep = "echo 'fixture dependency unavailable' >&2; exit 42";
+		const prepare =
+			"test ! -e node_modules/fixture && mkdir -p node_modules && touch node_modules/fixture";
+		api("project.configure", {
+			practices: { ...setup, checks: [brokenPrep] },
+			previous: setup,
+			storage: "local",
+		});
+		const authorize = () => {
+			const { qaPlan } = api("initiative.get", { id }) as {
+				qaPlan: { commands: string[] };
+			};
+			api("initiative.qaAuthorize", {
+				id,
+				revision: 1,
+				commands: qaPlan.commands,
+			});
+		};
+		authorize();
+		const worktreePaths = () =>
+			git(f.root, "worktree", "list", "--porcelain")
+				.split("\n")
+				.filter((line) => line.startsWith("worktree "));
+		const worktrees = worktreePaths();
+		const unavailable = api("initiative.qa", { id, revision: 1 }) as {
+			history: { number: number }[];
+		};
+		expect(unavailable).toMatchObject({
+			closed: false,
+			reason: expect.stringContaining("fixture dependency unavailable"),
+			history: [
+				{
+					passed: false,
+					checks: [
+						{
+							command: brokenPrep,
+							passed: false,
+							output: expect.stringContaining("exit 42"),
+						},
+						...Array.from({ length: 3 }, () =>
+							expect.objectContaining({ passed: false, blockedBy: brokenPrep }),
+						),
+					],
+					acceptance: expect.arrayContaining([
+						expect.objectContaining({
+							member: "left",
+							passed: false,
+							blockedBy: brokenPrep,
+						}),
+					]),
+				},
+			],
+		});
+		expect(worktreePaths()).toEqual(worktrees);
+		expect(() =>
+			api("initiative.correct", {
+				id,
+				member: "left",
+				attempt: unavailable.history[0].number,
+				correction: "Change the contribution",
+			}),
+		).toThrow("Resolve the configured project check failure");
 		api("project.configure", {
 			practices: {
 				...setup,
-				checks: ['test "$(( $(cat left) + $(cat right) ))" -eq 4'],
+				checks: [prepare, 'test "$(( $(cat left) + $(cat right) ))" -eq 4'],
 			},
-			previous: setup,
+			previous: { ...setup, checks: [brokenPrep] },
 			storage: "local",
 		});
 		expect(() => api("initiative.qa", { id, revision: 1 })).toThrow(
@@ -868,12 +943,14 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 					commitHash: combined,
 					passed: false,
 					acceptance: expect.arrayContaining([
+						expect.objectContaining({ member: "left", passed: true }),
 						expect.objectContaining({
 							criterion: "Total is four.",
 							passed: false,
 						}),
 					]),
 				},
+				{ passed: false },
 			],
 		});
 		const left = assignments.find(({ key }) => key === "left");
@@ -923,8 +1000,10 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 			history: [
 				{ target: "main", commitHash: commit, passed: true },
 				{ commitHash: combined, passed: false },
+				{ commitHash: combined, passed: false },
 			],
 		});
+		expect(worktreePaths()).toEqual(worktrees);
 		const hold = api("decision.ask", {
 			id: left.objective,
 			text: "Confirm the total?",

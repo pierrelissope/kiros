@@ -28,3 +28,9 @@ If an API contract changes, identify its consumers before approving a replacemen
 Use `initiative.get` to compare the revision and grants. Send the revision you read with `initiative.propose`. After approval, verify the affected members and authorize the new QA commands. A stale revision calls for a fresh read.
 
 [Dependencies and decisions](dependencies.md) · [Decisions and approvals](decisions.md)
+
+## Verify the target commit
+
+Put required preparation commands before tests in the project's `checks`. Review the exact commands when you authorize target QA. Kiros runs the configured project checks in order in a fresh checkout of the target commit, with a temporary home. It runs each distinct command once and then runs the remaining acceptance scenarios in the same checkout.
+
+If a project check that is outside the acceptance scenarios fails, Kiros records the command and its output, skips the remaining commands and leaves the initiative open. Resolve the project check failure and select **Verify target commit** again. Use a product correction when an acceptance scenario actually ran and failed.

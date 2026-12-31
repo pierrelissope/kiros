@@ -19,6 +19,8 @@ Kiros adapts the methodology of [Pstack](https://github.com/cursor/plugins/tree/
 
 The owner plans the objective and decides when to delegate. A worker is a linked session. A subagent can verify one step without creating another objective. Use separate objectives when you want independent acceptance, worktrees or delivery schedules.
 
+Kiros creates new objective and reviewer worktrees under `$XDG_STATE_HOME/kiros/worktrees`, or `~/.local/state/kiros/worktrees` by default. Each clone has its own directory. Existing worktrees resume in place. Use `git worktree list` to see the registered paths.
+
 Run `kiros show ID` to inspect the plan. Link an existing Herdr terminal with `kiros attach ID NAME herdr TERMINAL`. This registers a session. The owner still coordinates edits.
 
 ## Steps and execution plans

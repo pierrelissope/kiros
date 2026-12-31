@@ -28,3 +28,9 @@ Si le contrat de l’API change, identifie ses consommateurs avant de valider le
 Avec `initiative.get`, consulte la révision et les autorisations. Passe la révision lue à `initiative.propose`. Après validation, vérifie les objectifs concernés et autorise les commandes de QA pour cette révision. Si la révision est obsolète, relis le plan.
 
 [Dépendances et décisions](dependencies.md) · [Décisions et validations](decisions.md)
+
+## Vérifier le commit cible
+
+Place les commandes de préparation avant les tests dans les `checks` du projet. Relis les commandes exactes quand tu autorises la QA cible. Kiros exécute les commandes configurées dans l’ordre, dans un checkout neuf du commit cible avec un répertoire personnel temporaire. Chaque commande distincte s’exécute une fois. Les scénarios d’acceptation restants s’exécutent ensuite dans le même checkout.
+
+Si une commande du projet qui ne correspond à aucun scénario d’acceptation échoue, Kiros conserve la commande et sa sortie, ignore les commandes restantes et laisse l’initiative ouverte. Résous l’échec de la commande puis relance **Verify target commit**. Demande une correction produit quand un scénario d’acceptation a été exécuté et a échoué.

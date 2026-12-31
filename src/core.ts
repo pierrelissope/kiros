@@ -880,7 +880,10 @@ export class Kiros {
 					revision: active.revision,
 					automatic: true,
 				});
-				qa = { closed: result.closed };
+				qa = {
+					closed: result.closed,
+					...(result.reason && { blocked: result.reason }),
+				};
 			} catch (error) {
 				qa = {
 					blocked: error instanceof Error ? error.message : String(error),
@@ -1411,9 +1414,10 @@ export class Kiros {
 				const review = this.reviews.checkout(row.id, p.result, terminal);
 				const workspace = checkout(
 					this.root,
-					join(this.state, "reviewers"),
+					this.state,
 					`result-${review.number}-${terminal}`,
 					review.head,
+					"reviewers",
 				);
 				return {
 					...review,
