@@ -161,6 +161,7 @@ try {
 	const decision = call("decision.ask", {
 		...objective,
 		text: "Approve the candidate?",
+		options: ["A", "B"],
 		evidence: "Keyboard test was observed.",
 	}) as { ref: string; revision: number };
 
@@ -171,6 +172,31 @@ try {
 	const errors: Error[] = [];
 	page.on("pageerror", (error) => errors.push(error));
 	await page.goto(address);
+	const ask = async (withFile: boolean) => {
+		const dialog = page.getByRole("dialog");
+		await dialog.getByRole("textbox").fill("Should I hold this decision?");
+		if (withFile)
+			await dialog.locator('input[type="file"]').setInputFiles({
+				name: "evidence.png",
+				mimeType: "image/png",
+				buffer: png,
+			});
+		await dialog.getByRole("button", { name: "Ask", exact: true }).click();
+		const reply = dialog.getByText(
+			"Keep the delivery decision open while we discuss the evidence.",
+		);
+		await reply.or(dialog.getByRole("alert")).waitFor();
+		assert.ok(
+			await reply.isVisible(),
+			(await page.locator("#formError").textContent()) ?? "",
+		);
+		if (withFile)
+			await dialog.getByRole("img", { name: "evidence.png" }).waitFor();
+		await dialog.getByRole("button", { name: "Close" }).click();
+	};
+	await page.goto(new URL("#inbox", address).href);
+	await page.getByRole("button", { name: "Ask Question" }).click();
+	await ask(false);
 	await page.goto(new URL("#initiatives", address).href);
 	await page
 		.getByRole("heading", { name: "Objectives", exact: true })
@@ -202,6 +228,9 @@ try {
 			name: /^Approve design components.*Approve the candidate/,
 		})
 		.click();
+	await page.getByText("Worker sessions", { exact: true }).click();
+	await page.locator('[data-action="ask-worker"]').click();
+	await ask(true);
 	await page
 		.getByRole("main")
 		.getByRole("link", { name: "Dashboard release", exact: true })
@@ -472,11 +501,36 @@ try {
 		/private (focus|suggestion|question)|private-feedback\.png/i,
 	);
 	assert.ok(!downloaded.includes(png.toString("base64")));
-	call("inbox.resolve", {
-		...decision,
-		answer: "Discussed in the fixture.",
-		custom: true,
+	// Drop the first response after the server saves the answer.
+	const inbox = await browser.newPage();
+	await inbox.goto(new URL("#inbox", address).href);
+	await inbox.getByRole("button", { name: "Choose an option" }).click();
+	await inbox.getByRole("combobox", { name: "Answer" }).click();
+	await inbox.getByRole("option", { name: "A", exact: true }).click();
+	let attempts = 0;
+	await inbox.route("**/api", async (route) => {
+		if (
+			route.request().postDataJSON().method === "inbox.resolve" &&
+			++attempts === 1
+		) {
+			const saved = await route.fetch();
+			assert.equal(saved.status(), 200);
+			return route.abort("connectionreset");
+		}
+		return route.continue();
 	});
+	await inbox.getByRole("button", { name: "Resolve decision" }).click();
+	await inbox
+		.getByText("No decisions are blocking work.")
+		.or(inbox.getByRole("alert"))
+		.waitFor();
+	assert.equal(
+		await inbox.getByRole("dialog").isVisible(),
+		false,
+		(await inbox.locator("#formError").textContent()) ?? "",
+	);
+	assert.equal(attempts, 2);
+	await inbox.close();
 	await page.getByRole("button", { name: "Submit feedback" }).click();
 	await page.getByText("Feedback submitted.", { exact: true }).waitFor();
 	assert.equal(

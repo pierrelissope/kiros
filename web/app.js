@@ -1,4 +1,8 @@
-import { attachedMessage, attachmentPicker } from "./attachments.js";
+import {
+	attachedMessage,
+	attachmentPicker,
+	chatAttachments,
+} from "./attachments.js";
 import { blockingDecisions, inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
 import {
