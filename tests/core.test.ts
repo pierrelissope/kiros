@@ -25,6 +25,65 @@ function fixture() {
 	return root;
 }
 
+test("new checkouts isolate clone and objective while a legacy checkout resumes in place", () => {
+	const root = fixture();
+	const clone = fixture();
+	git(root, "clone", "-q", "--local", root, join(clone, "same-history"));
+	const cloneRoot = join(clone, "same-history");
+	const core = new Kiros(root);
+	const other = new Kiros(cloneRoot);
+	for (const client of [core, other])
+		client.call({
+			method: "project.configure",
+			params: { practices: { checks: [], instructions: "" }, storage: "local" },
+		});
+	const start = (client: Kiros, id: string) => {
+		client.call({ method: "objective.add", params: { id, intent: "Inspect" } });
+		return (
+			client.call({ method: "objective.start", params: { id } }) as {
+				workspace: string;
+			}
+		).workspace;
+	};
+	try {
+		const legacy = join(
+			root,
+			".git",
+			"kiros-core",
+			"work",
+			Buffer.from("legacy").toString("hex"),
+		);
+		git(root, "worktree", "add", "--detach", legacy, "HEAD");
+		const resumed = start(core, "legacy");
+		expect(git(resumed, "rev-parse", "--show-toplevel")).toBe(
+			git(legacy, "rev-parse", "--show-toplevel"),
+		);
+		writeFileSync(join(legacy, "value"), "uncommitted legacy work");
+		expect(start(core, "legacy")).toBe(resumed);
+		expect(readFileSync(join(resumed, "value"), "utf8")).toBe(
+			"uncommitted legacy work",
+		);
+
+		const first = start(core, "same-id");
+		const second = start(core, "another-id");
+		const sibling = start(other, "same-id");
+		for (const path of [first, second, sibling])
+			expect(path.split("/")).not.toContain(".git");
+		expect(new Set([first, second, sibling]).size).toBe(3);
+		writeFileSync(join(first, "value"), "only in first");
+		expect(start(core, "same-id")).toBe(first);
+		for (const path of [root, second, sibling])
+			expect(readFileSync(join(path, "value"), "utf8")).toBe("before\n");
+		git(root, "worktree", "remove", second);
+		expect(git(root, "worktree", "list", "--porcelain")).not.toContain(second);
+	} finally {
+		core.close();
+		other.close();
+		rmSync(root, { recursive: true, force: true });
+		rmSync(clone, { recursive: true, force: true });
+	}
+});
+
 test("project memory follows the objective checkout across clients and setup retries", () => {
 	const root = fixture();
 	const core = new Kiros(root);

@@ -19,6 +19,8 @@ La méthode s’inspire de [Pstack](https://github.com/cursor/plugins/tree/398a4
 
 Le responsable planifie l’objectif et choisit quand déléguer. Un worker est une session liée. Un sous-agent peut vérifier une étape sans créer d’objectif. Sépare les objectifs si tu veux valider, isoler ou livrer les résultats indépendamment.
 
+Kiros crée les nouveaux worktrees des objectifs et des reviewers sous `$XDG_STATE_HOME/kiros/worktrees`, ou sous `~/.local/state/kiros/worktrees` par défaut. Chaque clone a son propre répertoire. Les worktrees existants reprennent à leur emplacement actuel. Utilise `git worktree list` pour voir les chemins enregistrés.
+
 Consulte le plan avec `kiros show ID`. Relie un terminal Herdr existant avec `kiros attach ID NAME herdr TERMINAL`. Cette commande enregistre la session. Le responsable garde la coordination des modifications.
 
 ## Étapes et plan d’exécution

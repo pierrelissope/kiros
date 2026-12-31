@@ -6,6 +6,11 @@ import { git, required, settings } from "./project";
 import { verifyCommit } from "./workspace";
 
 type Proof = { key: string; objective: string; review: number; head: string };
+type ScenarioEvidence = AcceptanceScenario & {
+	passed: boolean;
+	observed: string;
+	blockedBy?: string;
+};
 
 export class InitiativeQa {
 	constructor(
@@ -94,6 +99,7 @@ export class InitiativeQa {
 			proofs,
 			scenarios: plan.scenarios,
 			checks: plan.commands,
+			projectChecks: plan.projectChecks,
 		};
 	}
 
@@ -134,7 +140,8 @@ export class InitiativeQa {
 			if (!combined.some((scenario) => scenario.criterion === criterion))
 				missing.push(`Missing target evidence for: ${criterion}`);
 		const scenarios = [...memberScenarios, ...combined];
-		const projectChecks = settings(this.root).practices.checks;
+		const project = settings(this.root);
+		const projectChecks = project.configured ? project.practices.checks : [];
 		const commands = [
 			...new Set([
 				...projectChecks,
@@ -207,25 +214,32 @@ export class InitiativeQa {
 				checks: JSON.parse(row.checks) as ReturnType<typeof verifyCommit>,
 				passed: !!row.passed,
 				acceptance: row.acceptance
-					? (JSON.parse(row.acceptance) as (AcceptanceScenario & {
-							passed: boolean;
-							observed: string;
-						})[])
+					? (JSON.parse(row.acceptance) as ScenarioEvidence[])
 					: [],
 			}));
 		const latest = history[0];
 		if (!latest) return { closed: false, history };
 		try {
 			const active = this.active(id);
-			const closed =
-				latest.passed &&
+			const current =
 				latest.revision === active.revision &&
 				latest.commitHash === active.commit &&
 				JSON.stringify(latest.proofs) === JSON.stringify(active.proofs) &&
 				JSON.stringify(latest.checks.map(({ command }) => command)) ===
-					JSON.stringify(active.checks) &&
+					JSON.stringify(active.checks);
+			const closed =
+				current &&
+				latest.passed &&
 				latest.acceptance.length === active.scenarios.length;
-			return { closed, history };
+			const failed =
+				current && latest.checks.find((check) => check.prerequisiteFailed);
+			return {
+				closed,
+				history,
+				...(failed && {
+					reason: `Target QA blocked by ${failed.command}. ${failed.output.trim()}`,
+				}),
+			};
 		} catch (error) {
 			return {
 				closed: false,
@@ -252,14 +266,28 @@ export class InitiativeQa {
 			)
 				return state;
 		}
-		const results = verifyCommit(this.root, admission.commit, admission.checks);
-		const evidence = admission.scenarios.map((scenario) => {
+		const scenarioCommands = new Set(
+			admission.scenarios.map(({ command }) => command),
+		);
+		const prerequisites = new Set(
+			admission.projectChecks.filter(
+				(command) => !scenarioCommands.has(command),
+			),
+		);
+		const results = verifyCommit(
+			this.root,
+			admission.commit,
+			admission.checks,
+			{ prerequisites },
+		);
+		const evidence: ScenarioEvidence[] = admission.scenarios.map((scenario) => {
 			const result = results.find(
 				(check) => check.command === scenario.command,
 			);
 			return {
 				...scenario,
 				passed: result?.passed === true,
+				...(result?.blockedBy && { blockedBy: result.blockedBy }),
 				observed:
 					result?.output.trim() ||
 					(result?.passed
@@ -314,6 +342,15 @@ export class InitiativeQa {
 					!failed.checks.some((check) => !check.passed)
 				)
 					throw Error("Choose the latest failed QA attempt.");
+				if (
+					failed.checks.some((check) => check.prerequisiteFailed) &&
+					!failed.acceptance.some(
+						(scenario) => !scenario.passed && !scenario.blockedBy,
+					)
+				)
+					throw Error(
+						"Resolve the configured project check failure and rerun target QA before requesting a product correction.",
+					);
 				const member = failed.proofs.find((proof) => proof.key === key);
 				const [active] = this.initiatives.get(id).revisions;
 				if (
