@@ -21,7 +21,7 @@ Kiros is an open-source **software factory** that runs locally with Claude Code 
 </ol>
 </figure>
 
-In Kiros Web, choose **New request**. [Triage](routing.md) can surface an existing solution, start an investigation or propose work. For a single [objective](objectives.md), one agent owns the plan and works in a separate Git checkout.
+In Kiros Web, choose **New objective**. [Triage](routing.md) can surface an existing solution, start an investigation or propose work. For a single [objective](objectives.md), one agent owns the plan and works in a separate Git checkout.
 
 Answer a question in the [Inbox](web.md) or ask the agent for context before deciding. If the result needs more work, send a [follow-up](artifacts.md) on the latest review. Both versions stay available.
 

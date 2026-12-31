@@ -150,6 +150,7 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | --- | --- |
 | `request.submit` | id, text, [attachments], [requirements], [decisions], [fileIds] |
 | `request.list` | — |
+| `request.get` | id |
 | `request.launch` | id, [runtime], [authorizeWork] |
 | `initiative.propose` | id, request, [requestRevision], revision, graph |
 | `initiative.begin` | id, revision, [evidence], [runtime], [authorizeMembers], [authorizeReviews], [authorizeQa], [qaCommands] |
@@ -195,7 +196,7 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `inbox.resolve` | `ref`, `answer`, [`custom`], [`revision`], [`outcome`], [`commit`], [fileIds] |
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
-`web.overview` est propre au serveur web. Il renvoie `project` (le nom du répertoire du dépôt), `objectives` (les lignes de `objective.list` avec `includeSteps: true`) et `items` (les entrées de l’inbox du dépôt qui attendent une réponse). Pour un projet vide, les deux listes sont vides.
+`web.overview` renvoie le nom du projet et quatre tableaux. `objectives` contient les étapes, les prérequis et leurs preuves. `items` regroupe les entrées sans réponse. `requests` relie le texte d’origine au travail admis. `plans` indique les affectations proposées, actives ou remplacées et le verdict sur la branche cible (`verified`, `failed` ou `null`). Le navigateur relie ces données par identifiant. Utilise `request.get` et `initiative.get` pour lire le détail.
 
 `web.waitForInput` crée une décision bloquante. `web.clarify` renvoie `{answer}` depuis une copie temporaire de la session de l’agent principal. Utilise son jeton `owner.token` comme paramètre `owner`, et `[]` puis les dix derniers messages alternés comme `history`. Pour une décision, indique sa référence et sa révision. Si l’agent ou la décision change, rouvre la conversation. Le serveur refuse une modification des prérequis si `previous` diffère de la liste courante. `done` attend l’acceptation humaine, `merged` la fusion de la PR de la dernière revue vérifiée.
 

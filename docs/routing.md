@@ -1,6 +1,6 @@
 # Triage and playbook routing
 
-In **New request**, describe the outcome, constraints and decisions already made. Attach the spec if you have one. The triage agent checks the repository and current work before proposing a route.
+In **New objective**, describe the outcome, constraints and decisions already made. Attach the spec if you have one. The triage agent checks the repository and current work before proposing a route.
 
 <figure class="doc-flow">
 <figcaption>Triage routes by finding</figcaption>
