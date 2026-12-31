@@ -56,7 +56,16 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 	try {
 		mkdirSync(upstream);
 		const source = resolve(import.meta.dir, "..");
-		for (const f of ["install.sh", "src", "skills", "web", "vendor"])
+		for (const f of [
+			"install.sh",
+			"package.json",
+			"bun.lock",
+			"tsconfig.json",
+			"src",
+			"skills",
+			"web",
+			"vendor",
+		])
 			cpSync(join(source, f), join(upstream, f), { recursive: true });
 		const external = join(temp, "local-only");
 		mkdirSync(external);
@@ -96,6 +105,7 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		);
 		const initial = commit("Initial CLI");
 		run(upstream, "sh", "./install.sh");
+		expect(existsSync(join(upstream, "node_modules"))).toBe(false);
 		expect(readFileSync(marker, "utf8").trim()).toBe(initial);
 		for (const runtime of [".agents", ".claude"]) {
 			const review = "skills/kiros-feature-review/SKILL.md";
@@ -133,6 +143,9 @@ esac`,
 		const initialPage = readFileSync(index, "utf8");
 		expect(await (await fetch(address)).text()).toContain(
 			"<title>Factory · Kiros</title>",
+		);
+		expect(await (await fetch(new URL("react", address))).text()).toContain(
+			"/react.js",
 		);
 		const pageTitle = async () => {
 			try {
