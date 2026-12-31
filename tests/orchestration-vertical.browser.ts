@@ -112,9 +112,9 @@ try {
 	const request = (text: string) =>
 		requests().find((item) => item.text.startsWith(text));
 	const submit = async (text: string, runtime = "codex", auto = true) => {
-		await page.goto(new URL("#all", web.address).href);
+		await page.goto(new URL("#home", web.address).href);
 		await page
-			.locator("#rail")
+			.locator("#view")
 			.getByRole("button", { name: "New request", exact: true })
 			.click();
 		const form = page.locator("#factoryDialog form");
@@ -146,14 +146,15 @@ try {
 		}
 
 		await form.getByRole("button", { name: "Submit request" }).click();
-		await page.waitForURL("**/#initiatives");
-		await page
-			.getByRole("heading", { name: "Requests", exact: true })
-			.waitFor();
-		assert.equal(new URL(page.url()).hash, "#initiatives");
+		await page.waitForURL("**/#request/*");
+		await page.getByRole("heading", { name: text, exact: true }).waitFor();
+		const item = requests().find((request) => request.text.startsWith(text));
+		assert.ok(item);
+		assert.equal(new URL(page.url()).hash, `#request/${item.id}`);
 		assert.equal(await page.locator('#view textarea[name="text"]').count(), 0);
 	};
 	assert.deepEqual(requests(), []);
+	await page.setViewportSize({ width: 390, height: 844 });
 	await submit("Is the existing filter available?", "claude");
 	const existing = await until(
 		() => request("Is the existing filter available?"),
@@ -170,6 +171,24 @@ try {
 			exact: false,
 		})
 		.waitFor();
+	assert.ok(
+		await page
+			.locator("#view")
+			.evaluate((el) => el.scrollWidth <= el.clientWidth),
+	);
+	if (evidence)
+		await page.screenshot({
+			path: join(evidence, "mobile-request.png"),
+			animations: "disabled",
+		});
+	await page.reload();
+	await page
+		.getByRole("heading", {
+			name: "Is the existing filter available?",
+			exact: true,
+		})
+		.waitFor();
+	await page.setViewportSize({ width: 1440, height: 900 });
 	assert.ok(
 		checkedFiles().some(
 			(term) =>
@@ -204,6 +223,7 @@ try {
 			assert.equal(read().owner, null);
 		}
 		assert.match(read().intent, /Requirement: Preserve the label/);
+		await page.getByRole("link", { name: "Open objective" }).waitFor();
 	}
 
 	await submit("Please prototype the existing filter");
@@ -268,18 +288,76 @@ try {
 				history: { acceptance: { observed: string }[] }[];
 			};
 		};
-	await page
-		.getByRole("link", { name: "Inspect the exact graph revision" })
-		.click();
+	const requestHash = `#request/${intake.id}`;
+	const planHash = `#initiative/${intake.id}`;
+	await page.getByRole("link", { name: "Review plan", exact: true }).waitFor();
+	if (evidence) {
+		await page.evaluate(() => document.fonts.ready.then(() => undefined));
+		await page.screenshot({
+			path: join(evidence, "after-request.png"),
+			animations: "disabled",
+		});
+	}
+	await page.goto(new URL("#home", web.address).href);
+	const planFromHome = page.getByRole("link", {
+		name: "Review plan",
+		exact: true,
+	});
+	assert.equal(await planFromHome.getAttribute("href"), planHash);
+	await planFromHome.press("Enter");
 	await page
 		.getByRole("heading", { name: "Fixture dashboard initiative" })
 		.waitFor();
+	await page
+		.getByText("Awaiting approval · Revision 1", { exact: false })
+		.waitFor();
+	await page.getByRole("link", { name: "Back to request" }).click();
+	assert.equal(new URL(page.url()).hash, requestHash);
+	await page.goBack();
+	await page
+		.getByRole("heading", { name: "Fixture dashboard initiative" })
+		.waitFor();
+	if (evidence)
+		await page.screenshot({
+			path: join(evidence, "after-plan.png"),
+			animations: "disabled",
+		});
+
 	await page
 		.getByText("grep -qx green design.txt", { exact: true })
 		.first()
 		.waitFor();
 	assert.equal(initiative().members.length, 0);
-	await page.getByLabel("Coordinator runtime").selectOption(graphRuntime);
+	const qaAuthorize = page.getByLabel(
+		"Authorize these exact target QA commands",
+		{ exact: false },
+	);
+	assert.equal(await qaAuthorize.isChecked(), false);
+	assert.equal(
+		await page
+			.getByLabel("Authorize owners and corrections", { exact: false })
+			.isChecked(),
+		false,
+	);
+	assert.equal(
+		await page
+			.getByLabel("Authorize independent reviewer launches", { exact: false })
+			.isChecked(),
+		false,
+	);
+	if (evidence) {
+		await page
+			.getByRole("group", { name: "Target QA authorization" })
+			.scrollIntoViewIfNeeded();
+		await page.screenshot({
+			path: join(evidence, "authorization.png"),
+			animations: "disabled",
+		});
+	}
+	await page.locator("#plan-runtime > summary").click();
+	await page
+		.getByRole("combobox", { name: "Coordinator runtime" })
+		.selectOption(graphRuntime);
 	await page
 		.getByLabel("Approval evidence")
 		.fill("Approved the exact displayed workflow.");
@@ -335,6 +413,12 @@ try {
 	web.server.stop(true);
 	web = serveWeb(core);
 	await page.goto(new URL(`#initiative/${intake.id}`, web.address).href);
+	if (
+		await page
+			.locator("#plan-controls > summary")
+			.evaluate((el) => !el.parentElement?.hasAttribute("open"))
+	)
+		await page.locator("#plan-controls > summary").click();
 	await page
 		.getByRole("button", { name: "Start or resume coordinator" })
 		.click();
@@ -377,6 +461,93 @@ try {
 	await page.getByText("Verified on target", { exact: true }).waitFor();
 	if (evidence)
 		await page.screenshot({ path: join(evidence, "target-verified.png") });
+	let genuinelyFailed = false;
+	await page.route("**/api", async (route) => {
+		if (route.request().postDataJSON().method !== "initiative.get")
+			return route.continue();
+		const response = await route.fetch();
+		const json = await response.json();
+		const run = json.qa.history[0];
+		json.qa.closed = false;
+		run.passed = false;
+		run.checks = [
+			{ command: "prepare-test-data", passed: false, prerequisiteFailed: true },
+			{
+				command: "check-dashboard",
+				passed: false,
+				blockedBy: "prepare-test-data",
+			},
+		];
+		run.acceptance = run.acceptance.map((entry: object, index: number) => ({
+			...entry,
+			passed: false,
+			observed: "",
+			blockedBy:
+				genuinelyFailed && index === 0 ? undefined : "prepare-test-data",
+		}));
+		await route.fulfill({ response, json });
+	});
+	await page.reload();
+	await page
+		.getByText("Not run. Blocked by", { exact: false })
+		.first()
+		.waitFor();
+	assert.equal(
+		await page
+			.getByRole("button", { name: "Request and start target correction" })
+			.count(),
+		0,
+	);
+	await page.getByText("Checks and output", { exact: true }).click();
+	await page
+		.getByText("check-dashboard · Not run. Blocked by prepare-test-data.", {
+			exact: true,
+		})
+		.waitFor();
+	if (evidence)
+		await page.screenshot({
+			path: join(evidence, "qa-blocked.png"),
+			animations: "disabled",
+		});
+	genuinelyFailed = true;
+	await page.reload();
+	await page
+		.getByRole("button", { name: "Request and start target correction" })
+		.waitFor();
+	await page.unroute("**/api");
+	await page.reload();
+	await page.getByText("Verified on target", { exact: true }).waitFor();
+	await page.getByText("Revise proposal", { exact: true }).click();
+	await page.getByLabel("Initiative title").fill("Revised dashboard delivery");
+	await page
+		.getByRole("button", { name: "Save new proposal revision" })
+		.click();
+	await page
+		.getByRole("heading", { name: "Revised dashboard delivery" })
+		.waitFor();
+	await page
+		.getByText("Awaiting approval · Revision 2", { exact: false })
+		.waitFor();
+	assert.equal(
+		await page
+			.getByLabel("Authorize owners and corrections", { exact: false })
+			.isChecked(),
+		false,
+	);
+	assert.equal(
+		await page
+			.getByLabel("Authorize independent reviewer launches", { exact: false })
+			.isChecked(),
+		false,
+	);
+	assert.equal(
+		await page
+			.getByLabel("Authorize these exact target QA commands", { exact: false })
+			.isChecked(),
+		false,
+	);
+	await page.getByText("Plan revision history", { exact: true }).click();
+	await page.getByText("Revision 1 · Approved", { exact: true }).waitFor();
 	assert.deepEqual(pageErrors, []);
 	assert.ok(
 		checkedFiles().filter((term) =>

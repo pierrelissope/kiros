@@ -1,6 +1,6 @@
 # Initiatives et révisions du plan
 
-Une initiative regroupe des résultats à valider séparément avec une QA commune. Dans **Revise proposal**, vérifie la branche cible, les critères de chaque objectif, les dépendances et le scénario qui prouve que l’ensemble fonctionne.
+Une initiative regroupe des résultats à valider séparément avec une QA commune. Dans **Requests**, ouvre la demande, puis **Review plan**. Le plan affiche la branche cible, les objectifs et leurs dépendances. **Back to request** ramène à la demande d’origine.
 
 <figure class="doc-flow">
 <figcaption>Une initiative relie des objectifs autonomes</figcaption>
@@ -13,9 +13,9 @@ Une initiative regroupe des résultats à valider séparément avec une QA commu
 
 ## Approuver le plan et lancer les agents
 
-Une initiative attend toujours ton accord. Dans **Revise proposal**, vérifie les objectifs, leurs critères, les dépendances et les checks. Approuve la révision que tu viens de lire. Tu peux autoriser les responsables et les reviewers à se lancer pour cette révision.
+Une initiative attend toujours ton accord. Relis les objectifs, leurs critères, leurs dépendances et les commandes de **Target QA authorization**. Approuve la révision affichée en tête du plan. Tu peux autoriser les responsables et les reviewers à se lancer pour cette révision.
 
-**Le coordinateur s’est arrêté ?** Utilise **Start or resume coordinator**. Il reprend à partir du dernier événement enregistré sans recréer les responsables déjà actifs.
+**Le coordinateur s’est arrêté ?** Ouvre **Plan controls**, puis choisis **Start or resume coordinator**. Il reprend à partir du dernier événement enregistré sans recréer les responsables déjà actifs.
 
 **Un objectif reste en file ?** Vérifie ses prérequis, les autorisations et les places disponibles dans **Settings**. Par défaut, le projet prévoit deux places pour les responsables et une pour la review. Un coordinateur en attente ne prend pas de place de responsable.
 
@@ -23,7 +23,7 @@ Kiros attend une autorisation explicite quand il ne peut pas garantir l’absenc
 
 ## Réviser un plan en cours
 
-Si le contrat de l’API change, identifie ses consommateurs avant de valider le nouveau plan. Conserve les preuves des objectifs indépendants. Réexamine ensemble l’API et l’UI qui en dépend. L’approbation initiale reste liée à sa révision.
+Si le contrat de l’API change, identifie ses consommateurs avant de valider le nouveau plan. Conserve les preuves des objectifs indépendants. Réexamine ensemble l’API et l’UI qui en dépend. Enregistre le nouveau plan dans **Revise proposal** et retrouve les accords précédents dans **Plan revision history**. L’approbation initiale reste liée à sa révision.
 
 Avec `initiative.get`, consulte la révision et les autorisations. Passe la révision lue à `initiative.propose`. Après validation, vérifie les objectifs concernés et autorise les commandes de QA pour cette révision. Si la révision est obsolète, relis le plan.
 

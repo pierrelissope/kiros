@@ -54,7 +54,7 @@ Lance `kiros web` et ouvre l’adresse locale affichée. Laisse le terminal ouve
 
 Appuie sur `n` ou choisis **New request**. Décris la demande, les critères et les décisions déjà prises. Pour choisir Codex ou Claude pour le tri, ouvre **Advanced options**. Colle une capture avec Ctrl+V ou Cmd+V, ou utilise **Attach files**. [Limites et règles de partage](orchestration.md#joindre-des-fichiers-prives)
 
-Clique sur **Submit request**, puis retrouve la demande dans **Initiatives**. Décoche **Start work automatically after triage** si tu veux lancer toi-même l’agent après le tri. Pour passer directement à la file, ouvre **Advanced options**, choisis **Direct objective**, puis **Add to queue**. Dans l’objectif en file, ouvre **Objective actions** pour ajouter des prérequis. Choisis **Launch agent** quand l’objectif peut démarrer.
+Clique sur **Submit request**, pour ouvrir cette demande dans **Requests**. Si elle demande plusieurs objectifs, ouvre **Review plan** depuis la demande ou depuis **Home**. Décoche **Start work automatically after triage** si tu veux lancer toi-même l’agent après le tri. Pour passer directement à la file, ouvre **Advanced options**, choisis **Direct objective**, puis **Add to queue**. Dans l’objectif en file, ouvre **Objective actions** pour ajouter des prérequis. Choisis **Launch agent** quand l’objectif peut démarrer.
 
 ### Lire les décisions et les revues
 

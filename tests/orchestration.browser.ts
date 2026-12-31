@@ -68,27 +68,28 @@ const browser = await chromium.launch();
 try {
 	const call = (method: string, params = {}) => core.call({ method, params });
 	const id = "release";
+	const requestId = "dashboard-request";
 	call("project.configure", {
 		practices: { instructions: "", checks: [] },
 		storage: "local",
 	});
 	call("request.submit", {
-		id,
+		id: requestId,
 		text: "Build a dashboard with approved components.",
 	});
 	call("request.route", {
-		id,
+		id: requestId,
 		revision: 0,
 		route: {
 			kind: "initiative",
-			proposal: "Design, API and dashboard.",
+			proposal: "Dashboard release",
 			rationale: "Approve design and integrate API before dashboard starts.",
 			evidence: ["Independent owners can work on design and API."],
 		},
 	});
 	call("initiative.propose", {
 		id,
-		request: id,
+		request: requestId,
 		requestRevision: 1,
 		revision: 0,
 		graph: {
@@ -170,13 +171,41 @@ try {
 	const errors: Error[] = [];
 	page.on("pageerror", (error) => errors.push(error));
 	await page.goto(address);
-	await page.getByRole("link", { name: "Initiatives" }).click();
-	await page.getByRole("link", { name: "Dashboard release" }).click();
+	await page.goto(new URL("#initiatives", address).href);
+	await page.getByRole("heading", { name: "Requests", exact: true }).waitFor();
+	await page
+		.getByRole("link", { name: /Build a dashboard with approved components/ })
+		.click();
+	await page
+		.getByRole("heading", {
+			name: "Build a dashboard with approved components.",
+			exact: true,
+		})
+		.waitFor();
+	assert.equal(
+		await page.getByText("Dashboard release", { exact: true }).count(),
+		1,
+	);
+	await page.getByRole("link", { name: "Open plan", exact: true }).click();
 	await page.getByRole("heading", { name: "Dashboard release" }).waitFor();
+	assert.equal(new URL(page.url()).hash, "#initiative/release");
+	await page
+		.getByText("to be integrated into main", { exact: false })
+		.first()
+		.waitFor();
+	await page.getByRole("button", { name: "Open Plan controls" }).click();
+	await page
+		.getByRole("button", { name: "Start or resume coordinator" })
+		.waitFor();
+	await page.getByRole("link", { name: "Back to request" }).click();
+	assert.equal(new URL(page.url()).hash, "#request/dashboard-request");
+	await page.goBack();
 	await page.getByText("no passing result", { exact: false }).first().waitFor();
 	if (evidence)
 		await page.screenshot({ path: join(evidence, "initiative.png") });
-	await page.getByRole("link", { name: "Approve design components" }).click();
+	await page
+		.getByRole("link", { name: "Approve design components", exact: true })
+		.click();
 	await page.getByRole("link", { name: "Read with feedback" }).click();
 	const artifact = page.frameLocator("#artifact");
 	await artifact

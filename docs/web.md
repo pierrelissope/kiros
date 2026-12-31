@@ -6,6 +6,12 @@
 
 Use **New request** to describe the outcome and attach any context. Kiros starts triage when you submit. Keep **Start work automatically after triage** selected to authorize a single objective to start when it is eligible. Initiatives still require plan approval. Open **Advanced options** to choose a triage runtime or queue an objective directly.
 
+## Requests and plans
+
+Submitting a request opens that request in **Requests**. Return to it for an answer, a question, a linked objective, or a proposed plan. Use **Review plan** to read the objectives, dependencies, and acceptance criteria before approving a revision. Use **Back to request** to return to the original conversation.
+
+**Home** links to plans that need approval. After approval, the plan shows progress and the obstacles to the next action. Use **Plan controls** to start a coordinator for an approved plan or manage its launch and QA grants.
+
 ## Decisions and updates
 
 **Inbox** counts blocking decisions. Open a decision to see what it blocks and choose an answer. Open **Updates** for notifications or **Practice suggestions** to review proposed changes to project practices. On an objective, **Recorded decisions** and **Updates and suggestions** retain handled entries.

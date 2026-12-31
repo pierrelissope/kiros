@@ -17,7 +17,7 @@ For duplicate alerts, test the combined behavior on the target commit. Emit an a
 2. Confirm that the reviewed commits appear in the local target branch’s history. If a squash merge replaced a commit, verify a result that’s in that history.
 3. Select **Verify target commit** or let the authorized coordinator run the checks. Kiros records the exact commit, expected outcome and observed result.
 
-A failure keeps the initiative open. Request a focused correction, integrate the fix and run verification again.
+Open **Target QA history** to inspect the scenarios and **Checks and output** for command results. If a preparation command failed, skipped scenarios and checks show **Not run** with the blocking command. Fix preparation and run verification again. If a scenario ran and failed, request a focused correction, integrate the fix and verify again.
 
 ## Trace a failed check
 

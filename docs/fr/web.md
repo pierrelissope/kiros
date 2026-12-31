@@ -6,6 +6,12 @@
 
 Dans **New request**, décris le résultat attendu et joins le contexte. Kiros lance le tri dès l’envoi. Laisse **Start work automatically after triage** coché pour autoriser le démarrage d’un objectif unique dès que ses prérequis sont satisfaits. Les initiatives exigent toujours une validation du plan. Ouvre **Advanced options** pour choisir le runtime de tri ou ajouter un objectif directement à la file.
 
+## Demandes et plans
+
+L’envoi ouvre la demande correspondante dans **Requests**. Reviens à cette demande pour lire une réponse, trancher une question, ouvrir un objectif ou consulter un plan. Avec **Review plan**, relis les objectifs, leurs dépendances et leurs critères avant d’approuver la révision. **Back to request** ramène à la demande d’origine.
+
+**Home** donne accès aux plans à approuver. Après accord, le plan affiche la progression et les blocages. Ouvre **Plan controls** pour démarrer le coordinateur d’un plan approuvé ou gérer les autorisations de lancement et de QA.
+
 ## Décisions et mises à jour
 
 L’**Inbox** compte les décisions bloquantes. Ouvre une décision pour voir quelles étapes elle bloque et y répondre. Ouvre **Updates** pour consulter les notifications et **Practice suggestions** pour examiner les pratiques proposées. Sur un objectif, **Recorded decisions** et **Updates and suggestions** conservent les éléments traités.

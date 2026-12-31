@@ -17,7 +17,7 @@ Pour vérifier la déduplication sur le commit cible, émets deux fois la même 
 2. Vérifie que les commits relus figurent dans l’historique de la branche cible locale. Si un squash a remplacé un commit, fais vérifier le résultat présent dans cet historique.
 3. Clique sur **Verify target commit** ou laisse le coordinateur autorisé lancer les checks. Kiros conserve le commit, le résultat attendu et le résultat observé.
 
-En cas d’échec, le chantier reste ouvert. Demande une correction ciblée, intègre-la et relance la vérification.
+Ouvre **Target QA history** pour lire les scénarios, puis **Checks and output** pour les résultats des commandes. Si une commande de préparation échoue, les scénarios et les checks ignorés affichent **Not run** avec la commande qui les bloque. Corrige la préparation et relance la vérification. Si un scénario s’exécute et échoue, demande une correction ciblée, intègre-la et vérifie à nouveau.
 
 ## Retrouver un échec
 
