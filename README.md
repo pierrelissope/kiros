@@ -33,7 +33,7 @@ To let Kiros launch agents, install [Herdr Core](https://herdr.dev/core/) and si
 > [!IMPORTANT]
 > Kiros launches owners with runtime command confirmations disabled. Codex also runs without its sandbox. A Git worktree separates Git changes but does not restrict system access. Use an isolated environment to limit agent access.
 
-Run `kiros web`, open the local address it prints and choose **New request**. [Try a read-only report first](docs/get-started.md#get-your-first-result).
+Run `kiros web`, open the local address it prints and choose **New objective**. [Try a read-only report first](docs/get-started.md#get-your-first-result).
 
 ## Decide what counts as verified
 

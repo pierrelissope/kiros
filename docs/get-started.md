@@ -44,9 +44,9 @@ Run `kiros web` and open the printed loopback address. Keep the terminal open wh
 
 ### Send a request
 
-Press `n` or choose **New request**. Describe the request and include any requirements and earlier decisions. To choose Codex or Claude for triage, open **Advanced options**. Paste a screenshot with Ctrl+V or Cmd+V, or use **Attach files**. [File limits and sharing rules](orchestration.md#use-private-attachments)
+Press `n` or choose **New objective**. Describe the request and include any requirements and earlier decisions. To choose Codex or Claude for triage, open **Advanced options**. Paste a screenshot with Ctrl+V or Cmd+V, or use **Attach files**. [File limits and sharing rules](orchestration.md#use-private-attachments)
 
-Choose **Submit request**, to open that request in **Requests**. If it needs several objectives, choose **Review plan** from the request or from **Home**. Clear **Start work automatically after triage** if you want to launch a single objective yourself. To skip triage, choose **Advanced options**, then **Direct objective** and **Add to queue**. In the queued objective, open **Objective actions** to add prerequisites. Choose **Launch agent** when the objective is ready to start.
+Choose **Create objective**. Follow the work from its row in **Objectives**. If Kiros proposes several sub-objectives, review the plan on that same page. Clear **Start work automatically after triage** if you want to launch a single objective yourself. To skip triage, choose **Advanced options**, then **Direct objective** and **Add to queue**. In the queued objective, open **Objective actions** to add prerequisites. Choose **Launch agent** when the objective is ready to start.
 
 ### Read decisions and reviews
 

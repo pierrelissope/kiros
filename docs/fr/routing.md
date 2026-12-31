@@ -1,6 +1,6 @@
 # Triage et choix du playbook
 
-Dans **New request**, donne le résultat attendu, les contraintes et les décisions déjà prises. Joins ta spec si elle est prête. L’agent de triage examine le repo et les travaux en cours avant de proposer une suite.
+Dans **New objective**, donne le résultat attendu, les contraintes et les décisions déjà prises. Joins ta spec si elle est prête. L’agent de triage examine le repo et les travaux en cours avant de proposer une suite.
 
 <figure class="doc-flow">
 <figcaption>Orienter la demande selon le constat</figcaption>

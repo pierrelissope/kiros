@@ -64,7 +64,8 @@ export function bindObjectiveIntent(view) {
 	intentObserver.observe(intent);
 }
 
-function detailHeader(objective, review) {
+function detailHeader(objective, review, parent, request, activity) {
+	const intent = request?.text ?? objective.intent;
 	const pendingDecision = blockingDecisions(objective.inbox).length > 0;
 	const group = objectiveGroup(objective, pendingDecision);
 	const phase =
@@ -102,13 +103,14 @@ function detailHeader(objective, review) {
 		.filter(Boolean)
 		.join("");
 	return `<div class="detailHead">
-		<button class="back" data-action="queue">${icon("arrow-left")}Work queue</button>
+		${parent ? `<a class="back" href="${esc(parent.path)}">${icon("arrow-left")}${esc(parent.title)}</a>` : `<button class="back" data-action="queue">${icon("arrow-left")}Objectives</button>`}
 		<div class="topline"><span class="signal tone-${phaseState}">${statusIcon(phaseState)}${esc(phase)}</span>${pr ? `<span class="pr-status">${icon("git-branch")}${esc(pr)}</span>` : ""}</div>
 		<h1>${esc(objective.title)}</h1>
+${activity ? `<p class="fine">${esc(activity)}</p>` : ""}
 		${
-			objective.intent !== objective.title
+			intent !== objective.title
 				? `
-			<p class="objective-intent" id="${intentId}">${attachedMessage(objective.intent, objective.files)}</p>
+			<p class="objective-intent" id="${intentId}">${attachedMessage(intent, request?.files ?? objective.files)}</p>
 			<details class="objective-intent-disclosure" id="${intentId}-disclosure">
 				<summary aria-controls="${intentId}"><span class="intent-more">Show more</span><span class="intent-less">Show less</span></summary>
 			</details>`
@@ -339,15 +341,16 @@ export const conditions = {
 
 export function objectiveView(
 	objective,
-	{ filter, step, review, workerList, objectives },
+	{ filter, step, review, workerList, objectives, parent, request, activity },
 ) {
 	const steps = objective.plan?.steps ?? [];
 	const decisions = blockingDecisions(objective.inbox);
-	return `${detailHeader(objective, review)}
+	return `${detailHeader(objective, review, parent, request, activity)}
 		<div id="objective-body">
 			${decisions.length ? `<section class="objective-decisions" aria-labelledby="objective-decisions"><h2 id="objective-decisions">Blocking decisions</h2>${decisions.map((entry) => inboxItem(entry, objective, false)).join("")}</section>` : ""}
 			${savedReview(objective, review)}
-			${pipeline(steps, step)}
+			${request ? `<details id="objective-background" class="feed-details"><summary>Original request and triage</summary><p class="message-text">${attachedMessage(objective.intent, objective.files)}</p>${attachedFiles(objective.files)}<p>${esc(request.route?.rationale)}</p>${request.triage ? `<a href="#objective/${encodeURIComponent(request.triage.objective)}">Open triage session</a>` : ""}</details>` : ""}
+ ${pipeline(steps, step)}
 			<div class="split">${executionFeed(objective, objectives)}<aside class="inspector">${stepInspector(objective, steps, filter, step)}
 				<details id="worker-sessions"><summary>Worker sessions</summary>${workersPanel(workerList)}</details>
 			</aside></div>

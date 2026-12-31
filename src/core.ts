@@ -662,6 +662,26 @@ export class Kiros {
 			: this.runTicket(session.objective);
 	}
 
+	overview() {
+		return this.db
+			.transaction(() => {
+				const outcomes = this.initiativeQa.currentOutcomes();
+				return {
+					objectives: this.call({
+						method: "objective.list",
+						params: { includeSteps: true },
+					}),
+					items: openEntries(this.db),
+					requests: this.intake.summaries(),
+					plans: this.initiatives.summaries().map((plan) => ({
+						...plan,
+						verification: outcomes.get(plan.id) ?? null,
+					})),
+				};
+			})
+			.deferred();
+	}
+
 	private requestView(id: string) {
 		const request = this.intake.get({ id });
 		const session = this.workflowSessions.find("triage", id);
@@ -1841,6 +1861,10 @@ export class Kiros {
 								? { done: plan.done, total: plan.steps.length }
 								: null,
 							...(p.includeSteps === true && {
+								gate: {
+									waitsFor: gate.waitsFor,
+									proofs: gate.proofs.map(({ id, when }) => ({ id, when })),
+								},
 								createdOrder: row.createdOrder,
 								completedOrder:
 									row.status === "done" ? row.completedOrder : null,

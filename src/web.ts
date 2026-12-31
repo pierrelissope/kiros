@@ -19,6 +19,7 @@ import keyboard from "../web/keyboard.js" with { type: "text" };
 import messageEditor from "../web/message-editor.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
+import objectiveTree from "../web/objective-tree.js" with { type: "text" };
 import projectRules from "../web/project-rules.js" with { type: "text" };
 import proposalEditor from "../web/proposal.js" with { type: "text" };
 import readerCss from "../web/reader.css" with { type: "text" };
@@ -66,6 +67,7 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/message-editor.js", ["text/javascript", messageEditor]],
 	["/keyboard.js", ["text/javascript", keyboard]],
 	["/sounds.js", ["text/javascript", sounds]],
+	["/objective-tree.js", ["text/javascript", objectiveTree]],
 	["/ui.js", ["text/javascript", ui]],
 	["/xterm.js", ["text/javascript", xterm]],
 	["/fit.js", ["text/javascript", fit]],
@@ -137,6 +139,7 @@ const parameters = new Map<string, string[]>([
 		["id", "attempt", "member", "correction", "launch", "fileIds"],
 	],
 	["request.list", []],
+	["request.get", ["id"]],
 	[
 		"request.submit",
 		["id", "text", "attachments", "requirements", "decisions", "fileIds"],
@@ -383,15 +386,8 @@ export function serveWeb(core: Kiros, port = 0) {
 						return Response.json({ saved: true }, { headers });
 				}
 				if (method === "web.overview") {
-					const objectives = core.call({
-						method: "objective.list",
-						params: { includeSteps: true },
-					});
-					const { items } = core.call({ method: "inbox.list" }) as {
-						items: unknown[];
-					};
 					return Response.json(
-						{ project: basename(core.root), objectives, items },
+						{ project: basename(core.root), ...core.overview() },
 						{ headers: { ...headers, "X-Kiros-Web-Instance": instance } },
 					);
 				}

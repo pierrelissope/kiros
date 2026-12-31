@@ -36,18 +36,22 @@ export class InitiativeQa {
 		);`);
 	}
 
+	private targetCommit(target: string) {
+		return git(
+			this.root,
+			"rev-parse",
+			"--verify",
+			`refs/heads/${target}^{commit}`,
+		).trim();
+	}
+
 	private active(id: string) {
 		const initiative = this.initiatives.get(id);
 		const [revision] = initiative.revisions;
 		if (!revision?.approval)
 			throw Error("Approve the latest initiative revision before final QA.");
 		const target = revision.graph.target;
-		const commit = git(
-			this.root,
-			"rev-parse",
-			"--verify",
-			`refs/heads/${target}^{commit}`,
-		).trim();
+		const commit = this.targetCommit(target);
 		const proofs = revision.assignments.map(({ key, objective }) => {
 			if (decisions(this.db, objective).length)
 				throw Error(`${key}: waiting for a human decision.`);
@@ -187,8 +191,35 @@ export class InitiativeQa {
 			.immediate();
 	}
 
-	status(id: string) {
-		this.initiatives.get(id);
+	currentOutcomes() {
+		// Check only the latest attempt on the current revision. Never replay a plan's QA history for the queue.
+		const candidates = this.db
+			.query<{ initiative: string; target: string; commitHash: string }, []>(`
+			SELECT q.initiative, q.target, q.commitHash FROM initiative_qa q
+			WHERE q.number IN (SELECT max(number) FROM initiative_qa GROUP BY initiative)
+			AND q.revision=(SELECT max(revision) FROM initiative_revisions WHERE initiative=q.initiative)`)
+			.all();
+		const result = new Map<string, "verified" | "failed">();
+		const heads = new Map<string, string | null>();
+		for (const { initiative, target, commitHash } of candidates) {
+			if (!heads.has(target)) {
+				try {
+					heads.set(target, this.targetCommit(target));
+				} catch {
+					heads.set(target, null);
+				}
+			}
+			if (heads.get(target) !== commitHash) continue;
+			const outcome = this.status(initiative, "latest");
+			if (outcome.closed) result.set(initiative, "verified");
+			else if ("failed" in outcome && outcome.failed)
+				result.set(initiative, "failed");
+		}
+		return result;
+	}
+
+	status(id: string, scope: "history" | "latest" = "history") {
+		if (scope === "history") this.initiatives.get(id);
 		const history = this.db
 			.query<
 				{
@@ -201,13 +232,13 @@ export class InitiativeQa {
 					passed: number;
 					acceptance: string | null;
 				},
-				[string]
+				[string, number]
 			>(
 				`SELECT q.number,q.revision,q.target,q.commitHash,q.proofs,q.checks,q.passed,a.evidence AS acceptance
 					FROM initiative_qa q LEFT JOIN initiative_qa_acceptance a ON a.attempt=q.number
-					WHERE q.initiative=? ORDER BY q.number DESC`,
+					WHERE q.initiative=? ORDER BY q.number DESC LIMIT ?`,
 			)
-			.all(id)
+			.all(id, scope === "latest" ? 1 : -1)
 			.map((row) => ({
 				...row,
 				proofs: JSON.parse(row.proofs) as Proof[],
@@ -235,6 +266,7 @@ export class InitiativeQa {
 				current && latest.checks.find((check) => check.prerequisiteFailed);
 			return {
 				closed,
+				...(scope === "latest" && { failed: current && !latest.passed }),
 				history,
 				...(failed && {
 					reason: `Target QA blocked by ${failed.command}. ${failed.output.trim()}`,

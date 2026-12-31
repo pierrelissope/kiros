@@ -1,6 +1,6 @@
 # Initiatives and plan revisions
 
-An initiative groups outcomes that need separate acceptance and one final check. In **Requests**, open the request and choose **Review plan**. The plan shows its target branch, the objectives and their dependencies. **Back to request** returns to the original request.
+In Kiros Web, an initiative appears as a parent objective. Expand its row in **Objectives** to follow each part. Open the parent to see the original ask, target branch and dependencies, then approve the plan. Each part can be accepted separately. The combined result needs a final check.
 
 <figure class="doc-flow">
 <figcaption>An initiative connects independent objectives</figcaption>
