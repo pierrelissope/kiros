@@ -27,7 +27,7 @@ kiros complete ID REVIEW
 kiros show ID
 ```
 
-The first line now says `done` and the notes record the accepted review number. Open **Done** in `kiros web` to find the same report. If you need a change later, **Request follow-up** on that review reopens the objective. [Review commands](cli.md)
+The first line now says `done` and the notes record the accepted review number. Open **Objectives → Completed** in `kiros web` to find the same report. If you need a change later, **Request follow-up** on that review reopens the objective. [Review commands](cli.md)
 
 ## Deliver a PR and a benchmark
 

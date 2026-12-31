@@ -27,7 +27,7 @@ kiros complete ID REVUE
 kiros show ID
 ```
 
-La première ligne de la fiche indique `done` et les notes conservent le numéro accepté. Ouvre **Done** dans `kiros web` pour retrouver le même rapport. Si tu souhaites une correction, **Request follow-up** sur cette revue rouvre l’objectif. [Commandes de revue](cli.md)
+La première ligne de la fiche indique `done` et les notes conservent le numéro accepté. Ouvre **Objectives → Completed** dans `kiros web` pour retrouver le même rapport. Si tu souhaites une correction, **Request follow-up** sur cette revue rouvre l’objectif. [Commandes de revue](cli.md)
 
 ## Livrer une PR et un benchmark
 

@@ -1,8 +1,10 @@
 # Démarrer
 
-Installe Kiros, configure ton projet avec un agent et enregistre ton premier rapport. Il te faut Git, Bun et un dépôt avec au moins un commit, sur macOS ou Linux.
+Installe Kiros une fois sur macOS ou Linux. Configure ensuite chaque projet dans son propre dépôt Git. Il faut au moins un commit.
 
 ## Installer Kiros
+
+### Avec Bun
 
 ```sh title="Terminal"
 bun add --global github:pierrelissope/kiros
@@ -10,15 +12,33 @@ kiros install-skills
 kiros --version
 ```
 
-Si le terminal ne trouve pas `kiros`, ajoute au PATH le dossier indiqué par `bun pm bin -g`. Pour compiler un binaire autonome, clone Kiros et lance `./install.sh` dans ce clone.
+Si le terminal ne trouve pas `kiros`, ajoute le dossier indiqué par `bun pm bin -g` au PATH.
 
-`kiros install-skills` enregistre Kiros, le skill de revue et le routeur Pstack pour Claude Code et Codex. Ouvre une nouvelle session d’agent après l’installation pour qu’il charge les skills. `kiros playbook` et `kiros skill` listent le catalogue installé. `kiros playbook feature` affiche le chemin du fichier à lire.
+### Avec le binaire autonome
 
-Connecte-toi à Claude Code ou Codex pour configurer ton projet avec l’agent. Si tu veux aussi que Kiros lance des agents, installe [Herdr Core](https://herdr.dev/core/) et vérifie que `hc --version` fonctionne dans le même terminal. La configuration guidée, la file, l’Inbox et les revues fonctionnent sans Herdr.
+Utilise Bun ou Node.js avec npm et npx. Lance ces commandes en dehors de ton projet. Le script compile Kiros dans `~/.local/bin` et installe aussi les skills.
+
+```sh
+git clone https://github.com/pierrelissope/kiros.git
+(cd kiros && ./install.sh)
+export PATH="$HOME/.local/bin:$PATH"
+kiros --version
+```
+
+Pour garder ce chemin dans les prochains terminaux, ajoute la ligne `export` à la configuration de ton shell.
+
+### Choisir comment lancer les agents
+
+Les deux installations enregistrent les skills pour Codex et Claude Code. Vérifie que `kiros skill kiros` affiche un chemin, puis ouvre une nouvelle session dans **ton projet**.
+
+- **Avec un agent déjà ouvert**, tu peux configurer le projet, préparer un objectif et lire les revues sans Herdr.
+- **Pour lancer le tri et les agents depuis Kiros**, installe [Herdr Core](https://herdr.dev/core/). Vérifie `hc --version` dans le terminal qui lancera Kiros et connecte-toi au CLI de l’agent choisi.
+
+> **Accès des agents.** Kiros lance les agents responsables sans confirmation des commandes. Codex fonctionne aussi sans sandbox. Un worktree sépare les modifications Git. Pour limiter l’accès à la machine, utilise un environnement isolé.
 
 ## Configurer ton projet
 
-Ouvre une session d’agent dans le dépôt à configurer. Saisis la demande qui correspond à ton agent dans cette session.
+Dans la session de ton agent, saisis la demande correspondante.
 
 - Dans Claude Code, saisis `/kiros Configure Kiros pour ce projet.`
 - Dans Codex, saisis `$kiros Configure Kiros pour ce projet.`
@@ -31,7 +51,9 @@ Pour revoir la configuration, relance la même demande. L’agent repart de tes 
 
 ### Configurer à la main
 
-Lance `kiros setup` pour répondre aux questions de la CLI. Renseigne les checks que tu fais avant de fusionner, y compris l’installation des dépendances si le worktree part de zéro. Dans `.kiros/README.md`, mets les liens vers tes guides de tests et de préparation des données.
+Avec `kiros setup`, choisis le stockage, puis garde, remplace ou efface les commandes de vérification. Pour les remplacer, saisis `replace`, puis une commande par ligne dans l’ordre d’exécution. Termine par une ligne vide. Inclus l’installation des dépendances si nécessaire. Relis les consignes et les décisions que l’agent peut prendre seul avant de confirmer.
+
+Kiros enregistre les réglages dans `.kiros/factory.json` et crée `.kiros/README.md` si nécessaire. Tu peux y ajouter des liens vers tes guides. Les options `--local` et `--versioned` appliquent directement le mode de stockage sans ouvrir le questionnaire.
 
 - **Git** est le mode par défaut des nouveaux projets. Committe `.kiros/` pour partager les règles et les guides.
 - **Local** garde le dossier dans ce clone. Passe par `kiros setup --local` pour l’ignorer dans Git et en copier le contenu dans les prochains worktrees Kiros.
@@ -44,9 +66,12 @@ Lance `kiros web` et ouvre l’adresse locale affichée. Laisse le terminal ouve
 
 ### Envoyer une demande
 
-Appuie sur `n` ou choisis **New objective**. Décris la demande, les critères et les décisions déjà prises. Pour choisir Codex ou Claude pour le tri, ouvre **Advanced options**. Colle une capture avec Ctrl+V ou Cmd+V, ou utilise **Attach files**. [Limites et règles de partage](orchestration.md#joindre-des-fichiers-prives)
+Dans **Objectives**, choisis **New objective** ou appuie sur `n`. Décris le résultat attendu. Ajoute une capture avec **Attach files** ou colle-la avec Ctrl+V ou Cmd+V.
 
-Clique sur **Create objective**. Dans **Objectives**, ouvre la ligne pour suivre le travail. Si Kiros propose plusieurs sous-objectifs, valide le plan sur cette page. Décoche **Start work automatically after triage** si tu veux lancer toi-même l’agent après le tri. Pour passer directement à la file, ouvre **Advanced options**, choisis **Direct objective**, puis **Add to queue**. Dans l’objectif en file, ouvre **Objective actions** pour ajouter des prérequis. Choisis **Launch agent** quand l’objectif peut démarrer.
+- **Avec Herdr**, vérifie **Advanced options → Triage runtime**. Codex est présélectionné. Si tu utilises Claude Code, sélectionne **Claude**. Décoche **Start work automatically after triage** pour décider quand démarrer le travail. **Create objective** lance le tri dans les deux cas.
+- **Sans Herdr**, choisis **Advanced options → Direct objective → Add to queue**. [Prépare ensuite le travail avec ton agent](#obtenir-un-premier-resultat).
+
+Dans **Objectives**, déplie la ligne de ta demande pour voir les sous-objectifs et leurs dépendances. Ouvre le parent pour approuver le plan. **Needs you** regroupe les décisions et les vérifications en échec. **Waiting** indique ce qui bloque le travail.
 
 ### Lire les décisions et les revues
 
@@ -62,17 +87,20 @@ Ouvre **Objective actions** pour arrêter ou supprimer un objectif. **Stop objec
 
 ## Obtenir un premier résultat
 
-Ajoute un objectif direct avec cette demande.
+Dans **New objective**, saisis cette demande.
 
 > Trouve comment ce projet lance ses tests. Livre un rapport avec la commande et le fichier qui la définit.
 
-Choisis **Launch agent**, ou lance `kiros start ID` et reprends dans le worktree indiqué avec un agent déjà ouvert. Après livraison, ouvre la revue depuis la file. En terminal, retrouve l’identifiant avec `kiros list`, puis lance `kiros review ID` pour lire le rapport, le commit et les résultats des checks. [Faire le même exercice en terminal](examples.md#produire-un-rapport-en-terminal)
+Choisis **Advanced options → Direct objective → Add to queue**. Puis choisis comment démarrer.
 
-Si un prérequis manque dans le rapport, [demande une correction](artifacts.md) depuis cette version. Compare les deux rapports avant de choisir **Mark as done**.
+- **Avec Herdr**, ouvre l’objectif et clique sur **Launch agent**.
+- **Sans Herdr**, lance `kiros list` dans un autre terminal du projet. Remplace `ID` par l’identifiant affiché et lance `kiros start ID`. Cette commande prépare le dossier de travail. Dans ton agent, demande « Utilise le skill Kiros pour reprendre l’objectif ID dans le dossier indiqué et enregistrer le rapport. » [Exemple en terminal sans agent](examples.md#produire-un-rapport-en-terminal)
+
+Dans **Objectives → In review**, ouvre le rapport et vérifie la commande proposée. S’il manque un prérequis, [demande une correction](artifacts.md) sur cette version. **Mark as done** valide le résultat.
 
 ## Orienter les PR selon leur risque
 
-Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observation** consigne ce que Kiros ferait. **Automatic merge** autorise une tentative si la politique, les vérifications et l’état de la PR le permettent. [Commandes de politique et de fusion](cli.md#orienter-les-pr-selon-leur-risque)
+Dans **Workspace tools → Settings → Edit pull request risk policy**, choisis les niveaux éligibles et le mode. Par défaut, Kiros observe les tentatives et aucun niveau n’est éligible. [Configurer la fusion automatique](merge.md)
 
 ## Mettre Kiros à jour
 
@@ -86,7 +114,7 @@ Si ta version ne connaît pas `update`, relance l’installation d’origine. Po
 
 | Symptôme | À vérifier |
 | --- | --- |
-| Le terminal ne trouve pas Kiros | Compare le résultat de `bun pm bin -g` avec le PATH. Lance `kiros --version` depuis le terminal qui démarrera Web ou Herdr. |
+| Le terminal ne trouve pas Kiros | Vérifie que le PATH contient le dossier de `bun pm bin -g` ou `~/.local/bin`. Lance `kiros --version` depuis le terminal qui démarrera Web ou Herdr. |
 | L’agent ne propose pas le skill Kiros | Lance `kiros install-skills`, puis ouvre une nouvelle session. Vérifie la présence de `~/.claude/skills/kiros/SKILL.md` pour Claude Code ou de `~/.agents/skills/kiros/SKILL.md` pour Codex. |
 | Le sandbox bloque `project.inspect` | Autorise Kiros à initialiser ses métadonnées dans le répertoire commun de Git depuis la demande de permission de l’agent, si elle est disponible. Sans cet accès, la configuration s’arrête à l’exploration. |
 | L’objectif reste en file | Lis les prérequis avec `kiros show ID`. Vérifie Herdr et la connexion de l’agent choisi. Utilise `kiros start ID` si tu veux seulement préparer le worktree. |

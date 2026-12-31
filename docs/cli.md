@@ -16,7 +16,7 @@ To save a self-contained HTML page alongside the Markdown review, run `kiros fin
 
 The review panel displays the HTML and keeps the Markdown available. Use **Open full page** to read the page in its own tab, **Copy link** to copy the local URL, or **Download HTML** to save one file for offline reading. A copied URL points to one review version and requires the same local server address. Use a fixed port if you want to reuse the link after restarting the server.
 
-**In the browser**, open the objective in **In review**, read the latest passing review and choose **Mark as done** in the objective header. Confirm the review number. The objective moves to **Done** in the sidebar. **Request follow-up** is next to the saved review. [Open the factory](get-started.md#open-the-factory)
+**In the browser**, open the objective in **In review**, read the latest passing review and choose **Mark as done** in the objective header. Confirm the review number. Find it under **Objectives → Completed**. **Request follow-up** is next to the saved review. [Open the factory](get-started.md#open-the-factory)
 
 If acceptance fails, run `kiros show ID` and `kiros review ID`. Read the newer version if someone delivered another review. Resolve open decisions and finish outstanding steps. If checks failed or the verified checkout moved, fix the issue and save a fresh review with `kiros finish`. Repeating a successful acceptance of the same review leaves one acceptance note.
 
