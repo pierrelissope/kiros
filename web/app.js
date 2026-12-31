@@ -157,7 +157,7 @@ function restoreUpdatedView() {
 }
 
 async function api(method, params = {}) {
-	const response = await fetch("/api", {
+	const response = await fetch("api", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ method, params }),

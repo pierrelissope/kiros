@@ -15,10 +15,10 @@ const panel = document.querySelector("#reader-panel");
 const artifact = document.querySelector("#artifact");
 const confirmation = document.querySelector("#accept-review");
 const readPath = (number) =>
-	`/read?objective=${encodeURIComponent(id)}&number=${number}`;
+	`read?objective=${encodeURIComponent(id)}&number=${number}`;
 
 async function api(method, options = {}) {
-	const response = await fetch("/api", {
+	const response = await fetch("api", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ method, params: { id, ...options } }),
@@ -36,7 +36,7 @@ function composer(form, files) {
 
 function reviewerView({ objective, latest, round, independent }) {
 	return `
-		${independent.session?.terminal ? `<p><a href="/${objectiveHref(independent.session.objective)}">Open reviewer session</a></p>` : ""}
+		${independent.session?.terminal ? `<p><a href="./${objectiveHref(independent.session.objective)}">Open reviewer session</a></p>` : ""}
 		${
 			round
 				? `<p><strong>Verdict</strong> ${esc(round.verdict ?? "assigned")}</p>
@@ -131,7 +131,7 @@ async function setup() {
 
 	nav.innerHTML = `
 		<div class="reader-location">
-			<a class="reader-back" href="/${objectiveHref(id, result)}" aria-label="Back to objective">${icon("arrow-left")}<span>Objective</span></a>
+			<a class="reader-back" href="./${objectiveHref(id, result)}" aria-label="Back to objective">${icon("arrow-left")}<span>Objective</span></a>
 			<h1>${esc(objective.title)}</h1>
 			<label class="reader-version"><span>Review version</span><select aria-label="Review version"></select></label>
 		</div>

@@ -117,7 +117,7 @@ esac`,
 		);
 		run(upstream, exe, "add", "Terminal", "--id", "live");
 		run(upstream, exe, "attach", "live", "demo", "herdr", "t1");
-		const listener = Bun.spawn([exe, "web"], {
+		const listener = Bun.spawn([exe, "web", "--port", "0"], {
 			cwd: upstream,
 			env: { ...env, PATH: `${bin}:${process.env.PATH}` },
 			stdout: "pipe",
@@ -127,7 +127,8 @@ esac`,
 		const reader = listener.stdout.getReader();
 		const address = new TextDecoder()
 			.decode((await reader.read()).value)
-			.trim();
+			.trim()
+			.replace("kiros.localhost", "127.0.0.1");
 		reader.releaseLock();
 		const index = join(upstream, "web/index.html");
 		const initialPage = readFileSync(index, "utf8");
@@ -187,7 +188,7 @@ esac`,
 			`${original}\nUpdated feature playbook.\n`,
 		);
 		const socketUrl = new URL(
-			"/terminal?id=live&session=worker%3Ademo&address=t1",
+			"terminal?id=live&session=worker%3Ademo&address=t1",
 			address,
 		);
 		socketUrl.protocol = "ws:";
