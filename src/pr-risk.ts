@@ -107,15 +107,18 @@ const rawHeader =
 const numstat = /^(\d+|-)\t(\d+|-)\t(.*)$/u;
 const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+function gitBytes(root: string, args: string[], input?: string) {
+	return execFileSync("git", ["--no-replace-objects", ...args], {
+		cwd: root,
+		env: { ...process.env, GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" },
+		input,
+		stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+		maxBuffer: 8 * 1024 * 1024,
+	});
+}
+
 function readGit(root: string, ...args: string[]) {
-	return textDecoder.decode(
-		execFileSync("git", ["--no-replace-objects", ...args], {
-			cwd: root,
-			env: { ...process.env, GIT_ALLOW_PROTOCOL: "", GIT_NO_LAZY_FETCH: "1" },
-			stdio: ["ignore", "pipe", "pipe"],
-			maxBuffer: 8 * 1024 * 1024,
-		}),
-	);
+	return textDecoder.decode(gitBytes(root, args));
 }
 
 export function readRiskDiff(
@@ -278,12 +281,100 @@ function staticEdits(root: string, file: ChangedFile) {
 	);
 }
 
-function architectureSignal(root: string, file: ChangedFile) {
-	if (file.kind === "A" || file.kind === "C")
-		return sourcePath.test(file.path) ? "new source module" : null;
-	if (file.kind !== "M" || !inspectModule.test(file.path)) return null;
-	const before = readSmallText(root, file.beforeOid, moduleBlobLimit);
-	const after = readSmallText(root, file.afterOid, moduleBlobLimit);
+const moduleBatchLimit = 512;
+const batchContentLimit = 7 * 1024 * 1024;
+
+function moduleSizes(root: string, files: ChangedFile[]) {
+	const ids = [
+		...new Set(files.flatMap((file) => [file.beforeOid, file.afterOid])),
+	];
+	if (!ids.every((id) => fullOid.test(id)))
+		throw Error("Invalid module object ID.");
+	const output = gitBytes(
+		root,
+		["cat-file", "--batch-check"],
+		`${ids.join("\n")}\n`,
+	);
+	const lines = textDecoder.decode(output).split("\n");
+	if (lines.pop() !== "" || lines.length !== ids.length)
+		throw Error("Incomplete Git size response.");
+	const sizes = new Map<string, number>();
+	for (const [i, id] of ids.entries()) {
+		const match = /^([a-f0-9]+) blob (0|[1-9][0-9]*)$/.exec(lines[i]);
+		if (!match || match[1] !== id || !Number.isSafeInteger(Number(match[2])))
+			throw Error("Invalid Git blob size.");
+		sizes.set(id, Number(match[2]));
+	}
+	return sizes;
+}
+
+function moduleTexts(root: string, sizes: Map<string, number>) {
+	const texts = new Map<string, string | null>();
+	if (!sizes.size) return texts;
+	const raw = gitBytes(
+		root,
+		["cat-file", "--batch"],
+		`${[...sizes.keys()].join("\n")}\n`,
+	);
+	let offset = 0;
+	for (const [id, size] of sizes) {
+		const header = Buffer.from(`${id} blob ${size}\n`);
+		const start = offset + header.length;
+		const end = start + size;
+		if (!raw.subarray(offset, start).equals(header) || raw[end] !== 10)
+			throw Error("Invalid Git blob response.");
+		const text = textDecoder.decode(raw.subarray(start, end));
+		texts.set(id, binaryTextCharacters.test(text) ? null : text);
+		offset = end + 1;
+	}
+	if (offset !== raw.length) throw Error("Unexpected data after Git blobs.");
+	return texts;
+}
+
+function moduleSignals(root: string, files: ChangedFile[]) {
+	try {
+		const sizes = moduleSizes(root, files);
+		const signals = [];
+		let first = 0;
+		while (first < files.length) {
+			const batch = new Map<string, number>();
+			let bytes = 0;
+			let last = first;
+			while (
+				last < files.length &&
+				bytes <= batchContentLimit - 2 * moduleBlobLimit
+			) {
+				const file = files[last++];
+				for (const id of [file.beforeOid, file.afterOid]) {
+					const size = sizes.get(id);
+					if (size === undefined || size > moduleBlobLimit || batch.has(id))
+						continue;
+					batch.set(id, size);
+					bytes += size;
+				}
+			}
+			const texts = moduleTexts(root, batch);
+			for (const file of files.slice(first, last))
+				signals.push(
+					architectureSignal(
+						texts.get(file.beforeOid) ?? null,
+						texts.get(file.afterOid) ?? null,
+					),
+				);
+			first = last;
+		}
+		return signals;
+	} catch {
+		return files.map((file) =>
+			architectureSignal(
+				readSmallText(root, file.beforeOid, moduleBlobLimit),
+				readSmallText(root, file.afterOid, moduleBlobLimit),
+			),
+		);
+	}
+}
+
+function architectureSignal(before: string | null, after: string | null) {
 	if (before === null || after === null)
 		return "module declarations could not be compared";
 	const oldExports = [...before.matchAll(publicDeclaration)]
@@ -346,11 +437,17 @@ export function assessRisk(
 				lowRiskPaths.has(file.path) && (file.kind === "A" || file.kind === "M"),
 		).length;
 		const reasons: string[] = [];
+		const modules: (ChangedFile & { reasonIndex: number })[] = [];
 		const staticChanges: { path: string; edits: number }[] = [];
 		let level: Level = 1;
-		const record = (floor: Level, path: string, reason: string) => {
+		const record = (
+			floor: Level,
+			path: string,
+			reason: string,
+			index = reasons.length,
+		) => {
 			if (floor > level) level = floor;
-			reasons.push(`Level ${floor}: ${path} (${reason}).`);
+			reasons[index] = `Level ${floor}: ${path} (${reason}).`;
 		};
 		for (const file of files) {
 			const { path, previousPath, kind, beforeMode, afterMode, addedLines } =
@@ -416,10 +513,20 @@ export function assessRisk(
 				staticChanges.push({ path, edits });
 				continue;
 			}
-			const signal = architectureSignal(root, file);
-			if (signal) record(4, path, signal);
-			else
-				record(3, path, "change outside the low-risk content and test rules");
+			if (kind === "A" && sourcePath.test(path)) {
+				record(4, path, "new source module");
+				continue;
+			}
+			if (kind === "M" && inspectModule.test(path))
+				modules.push({ ...file, reasonIndex: reasons.length });
+			record(3, path, "change outside the low-risk content and test rules");
+		}
+		for (let i = 0; i < modules.length; i += moduleBatchLimit) {
+			const chunk = modules.slice(i, i + moduleBatchLimit);
+			const signals = moduleSignals(root, chunk);
+			for (const [j, signal] of signals.entries()) {
+				if (signal) record(4, chunk[j].path, signal, chunk[j].reasonIndex);
+			}
 		}
 		const withinStaticBudget =
 			staticChanges.reduce((sum, { edits }) => sum + edits, 0) <=
