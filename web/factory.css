@@ -1344,7 +1344,13 @@ a {
 	text-overflow: ellipsis;
 }
 
+.nav + .nav {
+	margin-block-start: 4px;
+}
 #nav {
+	margin-block-start: 11px;
+	margin-inline: -1px;
+	padding: 1px;
 	min-height: 0;
 	overflow: auto;
 	overscroll-behavior: none;

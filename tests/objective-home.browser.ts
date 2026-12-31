@@ -43,6 +43,20 @@ try {
 	await page.getByText("No work in progress.").waitFor();
 	await page.getByText("No accepted results yet.").waitFor();
 
+	const checkSidebar = async () => {
+		const controls = page.locator("#rail > button, #nav > a");
+		const boxes = await controls.evaluateAll((links) =>
+			links.map((link) => link.getBoundingClientRect()),
+		);
+		assert.ok(boxes.length >= 3);
+		for (const [i, box] of boxes.slice(1).entries())
+			assert.ok(
+				box.top > boxes[i].bottom,
+				"Sidebar buttons need a visible gap",
+			);
+	};
+	await checkSidebar();
+
 	const add = (id: string, intent: string, phase = "queued") => {
 		call("objective.add", { id, intent });
 		if (phase !== "queued") call("objective.start", { id });
@@ -305,6 +319,10 @@ try {
 	await page.goto(new URL("#home", address).href);
 	await homeTitle.waitFor();
 	assert.ok(await home.evaluate((el) => el.scrollWidth <= el.clientWidth));
+
+	await page.locator("#menu").click();
+	await checkSidebar();
+	await page.locator("#menu").click();
 
 	await home.getByRole("button", { name: "New request" }).press("Enter");
 	await dialog
