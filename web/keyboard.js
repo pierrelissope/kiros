@@ -135,7 +135,8 @@ export function installKeyboard({
 		}
 		if (
 			event.target.isContentEditable ||
-			event.target.closest("input, textarea, select, [role=textbox]")
+			(event.target.closest("input, textarea, select, [role=textbox]") &&
+				!(event.target.id === "project-select" && modified))
 		)
 			return;
 		if (modified && key.toLowerCase() === "k" && !event.shiftKey) {

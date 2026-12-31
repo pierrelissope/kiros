@@ -89,7 +89,8 @@
 			color 90ms;
 	}
 	#factoryDialog[open],
-	#message:not(:empty) {
+	#message:not(:empty),
+	.queue-loading {
 		animation: factory-appear 120ms ease-out;
 	}
 }
@@ -303,4 +304,18 @@
 			translate: 0 3px;
 		}
 	}
+}
+
+.local select {
+	min-width: 0;
+	flex: 1;
+	border: 1px solid var(--control-border);
+	border-radius: 5px;
+	padding: 4px;
+	background: var(--paper);
+}
+
+.switching :is(#nav, #view, #path, #network, #message),
+:root:has(script[src$="/react.js"]) #view > .empty:has(.inline-spinner) {
+	visibility: hidden;
 }

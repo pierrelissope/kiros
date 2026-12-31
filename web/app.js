@@ -104,19 +104,69 @@ let interactions;
 const modal = $("dialog");
 loadSoundPreference();
 
-// Keep this snapshot on the current history entry only, for one reload.
+function savedView(path) {
+	try {
+		return JSON.parse(sessionStorage.getItem(`kiros:view:${path}`));
+	} catch {
+		return null;
+	}
+}
+
+export function projectLink(path) {
+	const hash = savedView(path)?.hash;
+	return path + (hash?.startsWith("#") ? hash : "#all");
+}
+
+export function switchProject(url) {
+	try {
+		sessionStorage.setItem(
+			"kiros:switch",
+			new URL(url, location.href).pathname,
+		);
+	} catch {}
+	document.body.classList.add("switching");
+	location.assign(url);
+}
+
 let updateView = history.state?.kirosUpdate;
+const updated = Boolean(updateView);
+if (updated) history.replaceState(null, "");
+export let restoreProjectFocus = false;
+if ($("#rail [data-react]")) {
+	const saved = savedView(location.pathname);
+	if (saved?.hash === (location.hash || "#all")) updateView ??= saved;
+	restoreProjectFocus =
+		performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+	try {
+		restoreProjectFocus ||=
+			sessionStorage.getItem("kiros:switch") === location.pathname;
+		sessionStorage.removeItem("kiros:switch");
+	} catch {}
+	window.addEventListener("pagehide", (event) => {
+		if (event.persisted) document.body.classList.add("switching");
+		if (!overview.project) return;
+		try {
+			sessionStorage.setItem(
+				`kiros:view:${location.pathname}`,
+				JSON.stringify(snapshot()),
+			);
+		} catch {}
+	});
+	window.addEventListener("pageshow", (event) => {
+		if (event.persisted) location.reload();
+	});
+}
 if (updateView) {
-	history.replaceState(null, "");
 	query = updateView.query;
 	agent = updateView.agent;
 	selectedStep = updateView.selectedStep;
 	stepFilter = updateView.stepFilter;
 	for (const path of updateView.openParents ?? []) openParents.add(path);
+	for (const path of updateView.foldedMatches ?? []) foldedMatches.add(path);
 	for (const key of updateView.collapsed) collapsedGroups.add(key);
 	for (const id of updateView.recent) rememberObjective(id);
 }
-function reloadForUpdate() {
+function snapshot() {
 	const scroll = [
 		"#view",
 		"#rows",
@@ -124,25 +174,27 @@ function reloadForUpdate() {
 		".detailHead",
 		"#nav",
 	].map((selector) => [selector, $(selector)?.scrollTop]);
-	history.replaceState(
-		{
-			kirosUpdate: {
-				query,
-				agent,
-				selectedStep,
-				stepFilter,
-				collapsed: [...collapsedGroups],
-				openParents: [...openParents],
-				recent: [...recent.keys()],
-				scroll,
-				expanded: Array.from(
-					document.querySelectorAll("#view details[open][id]"),
-					(el) => el.id,
-				),
-			},
-		},
-		"",
-	);
+	return {
+		hash: location.hash || "#all",
+		query,
+		agent,
+		selectedStep,
+		stepFilter,
+		collapsed: [...collapsedGroups],
+		openParents: [...openParents],
+		foldedMatches: [...foldedMatches],
+		recent: [...recent.keys()],
+		scroll,
+		expanded: Array.from(
+			document.querySelectorAll(
+				"#view details[open][id], #nav details[open][id]",
+			),
+			(el) => el.id,
+		),
+	};
+}
+function reloadForUpdate() {
+	history.replaceState({ kirosUpdate: snapshot() }, "");
 	location.reload();
 }
 function restoreUpdatedView() {
@@ -154,7 +206,7 @@ function restoreUpdatedView() {
 	for (const [selector, top] of updateView.scroll)
 		if (top) $(selector)?.scrollTo(0, top);
 	updateView = null;
-	tell("Kiros updated.");
+	if (updated) tell("Kiros updated.");
 }
 
 async function api(method, params = {}) {
@@ -771,6 +823,7 @@ async function refresh(soundsOnly = false) {
 	const { screen, planId, review: pinnedReview } = page;
 	reading = true;
 	try {
+		if (!soundsOnly) interactions?.projects(refreshCommands);
 		const factory = await api("web.overview");
 		if (version !== requestVersion) return;
 		observeEscalations(factory.items);
@@ -1357,6 +1410,12 @@ function objectiveAction(action, retry, index) {
 		);
 	}
 }
+let updateCommands;
+function refreshCommands() {
+	if (!modal.open || modal.dataset.mode !== "search") return;
+	updateCommands();
+	$(".command").refresh();
+}
 function search() {
 	dialogAttachments?.dispose();
 	dialogAttachments = null;
@@ -1373,7 +1432,7 @@ function search() {
 		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
 		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives">${interactions ? "<div data-commands></div>" : `<button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New objective" data-keep-command-open>${icon("plus")}<span>New objective</span><span class="return-key" aria-hidden="true">↵</span></button>`}${hits.join("")}</div>
 		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
-	interactions?.commands($("[data-commands]"));
+	updateCommands = interactions?.commands($("[data-commands]"));
 	openDialog("Search objectives", "search");
 	$(".command-close").onclick = () => modal.close();
 	$("#lookup").focus();
@@ -1753,7 +1812,10 @@ export function start(components) {
 	if (components) {
 		const placeholder = document.createElement("div");
 		$("#view").replaceChildren(placeholder);
-		components.loading(placeholder);
+		setTimeout(() => {
+			if (placeholder.isConnected && $("#network").hidden)
+				components.loading(placeholder);
+		}, 180);
 	}
 	refresh();
 }

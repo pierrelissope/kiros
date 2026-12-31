@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 
 type Command = { label: string; icon: string } & (
 	| { action: "new" }
-	| { href: string }
+	| { href: string; switchProject?: (url: string) => void }
 );
 const commands: Command[] = [
 	{ label: "New objective", icon: "plus", action: "new" },
@@ -13,8 +13,8 @@ const commands: Command[] = [
 	{ label: "Go to Settings", icon: "sliders", href: "#settings" },
 ];
 
-function CommandActions() {
-	return commands.map((command) => {
+function CommandActions({ projects }: { projects: Command[] }) {
+	return [...commands, ...projects].map((command) => {
 		const props = {
 			className: "hit",
 			role: "option",
@@ -33,7 +33,22 @@ function CommandActions() {
 			</>
 		);
 		return "href" in command ? (
-			<a {...props} key={command.href} href={command.href}>
+			<a
+				{...props}
+				key={command.href}
+				href={command.href}
+				onClick={(event) => {
+					if (
+						!command.switchProject ||
+						event.metaKey ||
+						event.ctrlKey ||
+						event.shiftKey
+					)
+						return;
+					event.preventDefault();
+					command.switchProject(command.href);
+				}}
+			>
 				{content}
 			</a>
 		) : (
@@ -298,12 +313,15 @@ function slot(host: Element | null) {
 	return (content: ReactNode) => flushSync(() => root.render(content));
 }
 
-export function interactions() {
+export function interactions(projects: () => Command[]) {
 	const toast = slot(document.getElementById("message"));
 	const network = slot(document.getElementById("network"));
 	return {
 		commands(host: Element) {
-			slot(host)(<CommandActions />);
+			const render = slot(host);
+			const update = () => render(<CommandActions projects={projects()} />);
+			update();
+			return update;
 		},
 		empty(host: Element, filtered: boolean, clear: () => void) {
 			slot(host)(<EmptyState filtered={filtered} clear={clear} />);
