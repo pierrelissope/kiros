@@ -52,9 +52,9 @@ Lance `kiros web` et ouvre l’adresse locale affichée. Laisse le terminal ouve
 
 ### Envoyer une demande
 
-Appuie sur `n` ou choisis **New request**. Décris la demande, les critères et les décisions déjà prises, puis choisis Codex ou Claude. Colle une capture avec Ctrl+V ou Cmd+V, ou utilise **Attach files**. [Limites et règles de partage](orchestration.md#joindre-des-fichiers-prives)
+Appuie sur `n` ou choisis **New request**. Décris la demande, les critères et les décisions déjà prises. Pour choisir Codex ou Claude pour le tri, ouvre **Advanced options**. Colle une capture avec Ctrl+V ou Cmd+V, ou utilise **Attach files**. [Limites et règles de partage](orchestration.md#joindre-des-fichiers-prives)
 
-Clique sur **Submit and start triage**, puis retrouve la demande dans **Initiatives**. Décoche **Start work automatically after triage** si tu veux lancer toi-même l’agent après le tri. Pour passer directement à la file, ouvre **Advanced options**, choisis **Direct objective**, puis **Add to queue**. Dans l’objectif en file, tu peux ajouter des prérequis ou choisir **Launch agent**.
+Clique sur **Submit request**, puis retrouve la demande dans **Initiatives**. Décoche **Start work automatically after triage** si tu veux lancer toi-même l’agent après le tri. Pour passer directement à la file, ouvre **Advanced options**, choisis **Direct objective**, puis **Add to queue**. Dans l’objectif en file, ouvre **Objective actions** pour ajouter des prérequis. Choisis **Launch agent** quand l’objectif peut démarrer.
 
 ### Lire les décisions et les revues
 
@@ -64,9 +64,9 @@ Dans une revue, tu peux lire le HTML ou le Markdown, examiner les résultats des
 
 ### Retrouver ou arrêter un objectif
 
-**⌘K** sur macOS ou **Ctrl+K** ouvre la recherche. **?** affiche les raccourcis. Le panneau **Workers** donne accès aux sessions déclarées et aux terminaux Herdr. Fermer la vue du terminal laisse l’agent tourner. Dans **Settings**, tu peux gérer les **Private practices** et activer un son pour les nouvelles demandes de décision.
+**⌘K** sur macOS ou **Ctrl+K** ouvre la recherche. **?** affiche les raccourcis. Sur un objectif, ouvre **Worker sessions** pour retrouver les sessions déclarées et les terminaux Herdr. Fermer la vue du terminal laisse l’agent tourner. Ouvre **Workspace tools**, puis **Settings**, pour gérer les **Private practices** ou activer un son pour les nouvelles demandes de décision.
 
-**Stop objective** arrête le travail de l’agent et garde l’objectif consultable. Cet arrêt est définitif. **Delete objective** retire l’objectif et ses revues de Kiros. Les deux actions conservent le worktree Git.
+Ouvre **Objective actions** pour arrêter ou supprimer un objectif. **Stop objective** arrête le travail de l’agent et garde l’objectif consultable. Cet arrêt est définitif. **Delete objective** retire l’objectif et ses revues de Kiros. Les deux actions conservent le worktree Git.
 
 ## Obtenir un premier résultat
 

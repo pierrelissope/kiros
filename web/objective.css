@@ -267,3 +267,24 @@
 .prerequisite p {
 	margin: 4px 0 0;
 }
+
+.pr-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--soft);
+	font-size: 12px;
+}
+#objective-actions .respond {
+	flex-wrap: wrap;
+	margin-top: 6px;
+}
+#objective-body > :is(.saved-review, .objective-decisions) {
+	padding-inline: 24px;
+}
+.objective-decisions {
+	padding-block: 12px;
+}
+#worker-sessions {
+	margin-top: 16px;
+}

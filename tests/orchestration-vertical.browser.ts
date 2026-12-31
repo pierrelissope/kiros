@@ -119,6 +119,7 @@ try {
 			.click();
 		const form = page.locator("#factoryDialog form");
 		await form.getByRole("textbox", { name: "Request" }).fill(text);
+		await form.getByText("Advanced options", { exact: true }).click();
 		await form.getByRole("combobox", { name: "Triage runtime" }).click();
 		await page
 			.getByRole("option", {
@@ -144,7 +145,7 @@ try {
 			});
 		}
 
-		await form.getByRole("button", { name: "Submit and start triage" }).click();
+		await form.getByRole("button", { name: "Submit request" }).click();
 		await page.waitForURL("**/#initiatives");
 		await page
 			.getByRole("heading", { name: "Requests", exact: true })

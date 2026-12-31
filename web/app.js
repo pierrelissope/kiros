@@ -3,7 +3,7 @@ import {
 	attachedMessage,
 	attachmentPicker,
 } from "./attachments.js";
-import { inboxAction, inboxView, needsAttention } from "./inbox.js";
+import { blockingDecisions, inboxAction, inboxView } from "./inbox.js";
 import { installKeyboard } from "./keyboard.js";
 import { messageTitle } from "./message-editor.js";
 import {
@@ -25,6 +25,7 @@ import {
 } from "./sounds.js";
 import {
 	esc,
+	objectiveHref as href,
 	icon,
 	installDialogMenus,
 	newestFirst,
@@ -40,6 +41,7 @@ installDialogMenus();
 const $ = (selector) => document.querySelector(selector);
 const groups = {
 	decision: "Needs you",
+	failed: "Verification failures",
 	running: "In progress",
 	review: "In review",
 	waiting: "Waiting",
@@ -47,10 +49,11 @@ const groups = {
 	"pr-open": "Open PRs",
 	"pr-attention": "PR attention",
 	merged: "Merged",
-	done: "Done",
+	done: "Completed",
 	stopped: "Stopped",
 };
 const pages = {
+	home: "Home",
 	inbox: "Inbox",
 	settings: "Settings",
 	initiatives: "Initiatives",
@@ -63,7 +66,7 @@ let orchestration = null;
 let submittedRequest = null;
 let review = null;
 let workerList = { sessions: [], available: true };
-let reviewNumber = null;
+let focusedDecision = null;
 let reviewReadAt = 0;
 let selectedStep = "";
 let stepFilter = "";
@@ -101,7 +104,6 @@ if (updateView) {
 	agent = updateView.agent;
 	selectedStep = updateView.selectedStep;
 	stepFilter = updateView.stepFilter;
-	reviewNumber = updateView.reviewNumber;
 	for (const key of updateView.collapsed) collapsedGroups.add(key);
 	for (const id of updateView.recent) rememberObjective(id);
 }
@@ -120,7 +122,6 @@ function reloadForUpdate() {
 				agent,
 				selectedStep,
 				stepFilter,
-				reviewNumber,
 				collapsed: [...collapsedGroups],
 				recent: [...recent.keys()],
 				scroll,
@@ -167,18 +168,26 @@ async function api(method, params = {}) {
 	return result;
 }
 function route() {
-	const hash = location.hash.slice(1);
+	const [hash, search] = location.hash.slice(1).split("?", 2);
+	const params = new URLSearchParams(search);
 	if (hash.startsWith("initiative/"))
 		return { screen: "initiatives", id: decodeURIComponent(hash.slice(11)) };
 	if (hash.startsWith("objective/"))
-		return { screen: "objective", id: hash.slice(10) };
+		return {
+			screen: "objective",
+			id: hash.slice(10),
+			review: Number(params.get("review")),
+		};
+	if (hash === "inbox")
+		return { screen: "inbox", decision: params.get("decision") };
 	return {
 		screen:
-			Object.hasOwn(groups, hash) || Object.hasOwn(pages, hash) ? hash : "all",
+			hash === "all" ||
+			Object.hasOwn(groups, hash) ||
+			Object.hasOwn(pages, hash)
+				? hash
+				: "home",
 	};
-}
-function href(id) {
-	return `#objective/${encodeURIComponent(id)}`;
 }
 function question(job) {
 	return overview.items.find(
@@ -187,6 +196,7 @@ function question(job) {
 }
 function group(job) {
 	const category = objectiveGroup(job, question(job));
+	if (category === "review" && job.phase === "needs_attention") return "failed";
 	if (category !== "done" || !job.pullRequest) return category;
 	if (job.pullRequest.stale) return "pr-attention";
 	if (job.pullRequest.state === "merged") return "merged";
@@ -194,7 +204,9 @@ function group(job) {
 }
 function signal(job) {
 	if (job.status === "done")
-		return pullRequestLabel(job.pullRequest) || "Review accepted";
+		return ["Review accepted", pullRequestLabel(job.pullRequest)]
+			.filter(Boolean)
+			.join(" · ");
 	if (job.status === "stopped") return "Objective stopped";
 	const decision = question(job);
 	if (decision) return decision.text;
@@ -206,8 +218,8 @@ function signal(job) {
 			.join(" · ");
 	if (job.phase === "needs_attention") return "Verification failed";
 	if (job.phase === "routing") return "Selecting a playbook";
-	const running = job.steps.filter((s) => s.state === "running");
-	if (running.length) return running.map((s) => s.title).join(" · ");
+	const running = runningActivity(job);
+	if (running) return running;
 	if (job.phase === "framing") return "Framing the objective";
 	if (job.phase === "queued") return "Waiting to start";
 	if (job.progress?.total && job.progress.done === job.progress.total)
@@ -220,16 +232,6 @@ function navLink(key, label, glyph, count) {
    ${glyph}<span>${label}</span>${count === undefined ? "" : `<small>${count}</small>`}</a>`;
 }
 function updateNav() {
-	const counts = Object.fromEntries(Object.keys(groups).map((key) => [key, 0]));
-	for (const job of overview.objectives) counts[group(job)]++;
-	const sections = Object.entries(groups).filter(
-		([key]) =>
-			!["waiting", "stopped", "pr-open", "pr-attention", "merged"].includes(
-				key,
-			) ||
-			counts[key] ||
-			route().screen === key,
-	);
 	const recentJobs = [...recent.keys()]
 		.reverse()
 		.map((id) => overview.objectives.find((j) => j.id === id))
@@ -240,19 +242,26 @@ function updateNav() {
 		) => `<a class="nav${route().id === j.id ? " active" : ""}" ${route().id === j.id ? 'aria-current="page"' : ""} href="${href(j.id)}" title="${esc(j.title)}">
    ${icon("clock-counter-clockwise")}<span>${esc(j.title)}</span></a>`,
 	);
-	const html = `<div class="label">Workspace</div>
+	const html = `
+   ${navLink("home", pages.home, icon("stack"))}
    ${navLink("all", "All objectives", icon("stack"), overview.objectives.length)}
-   ${navLink("inbox", pages.inbox, icon("tray"), overview.items.filter(needsAttention).length)}
+   ${navLink("inbox", pages.inbox, icon("tray"), blockingDecisions(overview.items).length)}
    ${navLink("initiatives", pages.initiatives, icon("stack"))}
-   ${navLink("settings", pages.settings, icon("sliders"))}
-   <div class="label">Work queue</div>
-   ${sections.map(([key, label]) => navLink(key, label, statusIcon(key), counts[key])).join("")}
-   ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}`;
+   ${recentLinks.length ? '<div class="label">Recently opened</div>' : ""}${recentLinks.join("")}
+   <details id="workspace-tools" class="nav-tools"><summary>Workspace tools</summary>
+    ${navLink("settings", pages.settings, icon("sliders"))}
+   </details>`;
 	if (lastNav !== html) {
 		const focusHref =
 			$("#nav").contains(document.activeElement) &&
 			document.activeElement.getAttribute("href");
+		const toolsOpen = $("#workspace-tools")?.open;
+		const toolsFocused =
+			document.activeElement === $("#workspace-tools summary");
 		$("#nav").innerHTML = html;
+		$("#workspace-tools").open = toolsOpen || route().screen === "settings";
+		if (toolsFocused)
+			$("#workspace-tools summary").focus({ preventScroll: true });
 		if (focusHref)
 			[...$("#nav").querySelectorAll("a")]
 				.find((link) => link.getAttribute("href") === focusHref)
@@ -260,6 +269,116 @@ function updateNav() {
 		lastNav = html;
 	}
 	$("#projectName").textContent = overview.project || "Local factory";
+}
+function homeSection(key, title, items, empty, links) {
+	return `<section class="home-section home-${key}" aria-labelledby="home-${key}">
+		<header>${statusIcon(key)}<h2 id="home-${key}">${title}</h2><span>${items.length}</span></header>
+		${
+			items.length
+				? `<ul class="home-items">${items
+						.slice(0, 3)
+						.map(
+							({ path, title, subtitle }) =>
+								`<li><a class="home-result" href="${esc(path)}"><span><strong>${esc(title)}</strong><small>${esc(subtitle)}</small></span>${icon("arrow-right")}</a></li>`,
+						)
+						.join("")}</ul>`
+				: `<p>${empty}</p>`
+		}
+		${links.length ? `<footer>${links.map(([to, label]) => `<a class="home-more" href="#${to}">${label} ${icon("arrow-right")}</a>`).join("")}</footer>` : ""}
+	</section>`;
+}
+
+function homeView() {
+	const jobs = overview.objectives;
+	const byId = new Map(jobs.map((job) => [job.id, job]));
+	const recentJobs = (key, matches) =>
+		jobs.filter(matches).sort((a, b) => newestFirst(a, b, key));
+	const decisions = blockingDecisions(overview.items).map((entry) => ({
+		path: `#inbox?decision=${encodeURIComponent(entry.ref)}`,
+		title: entry.text,
+		subtitle: byId.get(entry.objective)?.title ?? entry.objective,
+	}));
+	const failed = recentJobs(
+		"review",
+		(job) => job.phase === "needs_attention",
+	).map((job) => ({
+		path: href(job.id),
+		title: job.title,
+		subtitle: "Verification failed",
+	}));
+	const reviews = recentJobs("review", (job) => job.phase === "ready").map(
+		(job) => ({
+			path: href(job.id, job.reviewOrder),
+			title: job.title,
+			subtitle:
+				[
+					job.reviewOrder && `Review ${job.reviewOrder}`,
+					pullRequestLabel(job.pullRequest),
+				]
+					.filter(Boolean)
+					.join(" · ") || "Ready for review",
+		}),
+	);
+	const running = recentJobs("running", isInProgress).map((job) => ({
+		path: href(job.id),
+		title: job.title,
+		subtitle: runningActivity(job) || signal(job),
+	}));
+	const completed = recentJobs("done", (job) => job.status === "done").map(
+		(job) => ({
+			path: href(job.id, job.reviewOrder),
+			title: job.title,
+			subtitle: signal(job),
+		}),
+	);
+	const count = (amount, label) =>
+		`${amount} ${label}${amount === 1 ? "" : "s"}`;
+	const attentionLinks = [];
+	if (decisions.length) attentionLinks.push(["inbox", "Open inbox"]);
+	if (failed.length)
+		attentionLinks.push(["failed", `Verification failures (${failed.length})`]);
+	const newButton = `<button type="button" class="btn primary" data-action="new">${icon("plus")}New request</button>`;
+	const summary = [
+		count(decisions.length, "blocking decision"),
+		`${count(reviews.length, "result")} awaiting review`,
+	];
+	if (failed.length) summary.push(count(failed.length, "verification failure"));
+	return `<div class="home">
+		${
+			jobs.length
+				? `<div class="home-overview">
+			<div><h1>Overview</h1><p>${summary.join(" · ")}</p></div>
+			${newButton}
+		</div>`
+				: `<div class="home-intro">
+			<h1>From objectives to verified software.</h1>
+			<p>Submit work, make decisions, review results. Kiros handles the execution.</p>
+			${newButton}
+		</div>`
+		}
+		<div class="home-grid">
+			${homeSection("decision", "Needs you", [...decisions, ...failed], "No decisions or verification failures.", attentionLinks)}
+			${homeSection("review", "Ready for review", reviews, "No results awaiting review.", reviews.length ? [["review", "Browse reviews"]] : [])}
+			${homeSection("running", "In progress", running, "No work in progress.", running.length ? [["running", "Browse work in progress"]] : [])}
+			${homeSection("done", "Completed", completed, "No accepted results yet.", completed.length ? [["done", "Browse completed objectives"]] : [])}
+		</div>
+		<a class="home-more" href="#all">All objectives ${icon("arrow-right")}</a>
+	</div>`;
+}
+
+function runningActivity(job) {
+	return job.steps
+		.filter((step) => step.state === "running")
+		.map((step) => step.title)
+		.join(" · ");
+}
+
+function isInProgress(job) {
+	const category = group(job);
+	return (
+		category === "running" ||
+		(category === "decision" && Boolean(runningActivity(job)))
+	);
 }
 function miniProgress(job) {
 	if (!job.steps.length)
@@ -288,15 +407,14 @@ function toolbar(screen) {
  <div class="columns"><span>Objective</span><span>Current activity</span><span>Agent</span><span>Steps</span></div><div id="rows"></div>`;
 }
 
-function activityState(job) {
-	const category = group(job);
-	return category === "review" && job.phase === "needs_attention"
-		? "failed"
-		: category;
+function queueSignal(job, screen) {
+	if (screen === "running") return runningActivity(job) || signal(job);
+	return screen === "failed" ? "Verification failed" : signal(job);
 }
-function queueRow(job) {
-	const text = esc(signal(job));
-	const state = activityState(job);
+function queueRow(job, screen) {
+	const text = esc(queueSignal(job, screen));
+	const state =
+		screen === "running" || screen === "failed" ? screen : group(job);
 	const runtime = job.ownerRuntime
 		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
 		: "—";
@@ -307,20 +425,27 @@ function queueRow(job) {
 function updateRows() {
 	const { screen } = route();
 	const needle = query.trim().toLocaleLowerCase();
+	const focusedGroup = ["running", "failed"].includes(screen);
 	const visible = overview.objectives.filter(
 		(j) =>
-			(screen === "all" || group(j) === screen) &&
+			(screen === "all" ||
+				group(j) === screen ||
+				(screen === "done" && j.status === "done") ||
+				(screen === "running" && isInProgress(j)) ||
+				(screen === "failed" && j.phase === "needs_attention")) &&
 			(!agent || j.ownerRuntime === agent) &&
-			`${j.id} ${j.title} ${signal(j)}`.toLocaleLowerCase().includes(needle),
+			`${j.id} ${j.title} ${queueSignal(j, screen)}`
+				.toLocaleLowerCase()
+				.includes(needle),
 	);
 	$("#count").textContent = visible.length;
 	const sections = Object.entries(groups).map(([key, label]) => {
 		const jobs = visible
-			.filter((j) => group(j) === key)
+			.filter((j) => (focusedGroup ? key === screen : group(j) === key))
 			.sort((a, b) => newestFirst(a, b, key));
 		if (!jobs.length) return "";
 		const heading = `${statusIcon(key)}${label}<small>${jobs.length}</small>`;
-		const rows = jobs.map(queueRow).join("");
+		const rows = jobs.map((job) => queueRow(job, screen)).join("");
 		if (screen !== "all")
 			return `<div class="group ${key}">${heading}</div>${rows}`;
 		return `<details data-objective-group="${key}"${collapsedGroups.has(key) ? "" : " open"}>
@@ -579,7 +704,7 @@ function initiativeView(data) {
 		}</section>`;
 }
 function render() {
-	const { screen, id } = route();
+	const { screen, id, decision } = route();
 	const view = $("#view");
 	const rowsBefore = $("#rows");
 	const queueOffset = lastContent && rowsBefore?.scrollTop;
@@ -622,6 +747,8 @@ function render() {
 		html = initiativeView(orchestration);
 	} else if (screen === "inbox") {
 		html = inboxView(overview.items, overview.objectives);
+	} else if (screen === "home") {
+		html = homeView();
 	} else if (screen === "settings") {
 		html = settingsView() + projectRulesView(projectRules);
 	} else {
@@ -702,6 +829,16 @@ function render() {
 		}
 	}
 	if (screen === "settings") $("#escalation-sounds").checked = soundsEnabled;
+	if (decision && focusedDecision !== decision) {
+		const entry = document.getElementById(`entry-${decision}`);
+		if (entry) {
+			focusedDecision = decision;
+			const heading = entry.querySelector("h3");
+			heading.tabIndex = -1;
+			heading.focus();
+			heading.scrollIntoView({ block: "nearest" });
+		}
+	}
 	const rows = $("#rows");
 	if (rows) {
 		updateRows();
@@ -727,7 +864,7 @@ function render() {
 // A navigation or a more recent read supersedes every older response.
 async function refresh(soundsOnly = false) {
 	const version = ++requestVersion;
-	const { screen, id } = route();
+	const { screen, id, review: pinnedReview } = route();
 	reading = true;
 	try {
 		const overviewRead = api("web.overview").then((factory) => {
@@ -762,7 +899,11 @@ async function refresh(soundsOnly = false) {
 			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
-		const number = reviewNumber ?? latest;
+		const number = detail?.results.some(
+			(result) => result.number === pinnedReview,
+		)
+			? pinnedReview
+			: latest;
 		let saved =
 			number === review?.number && id === objective?.id ? review : null;
 		if (
@@ -975,7 +1116,7 @@ function newRequest() {
 					},
 					...fields,
 				],
-				submit: direct ? "Add to queue" : "Submit and start triage",
+				submit: direct ? "Add to queue" : "Submit request",
 			},
 			async ({ parent, condition, runtime, fileIds }, data) => {
 				const text = String(data.get("text") ?? "");
@@ -1013,6 +1154,10 @@ function newRequest() {
 			"beforeend",
 			`${authorization}${direct ? "" : '<p class="fine">Applies to single objectives. Initiatives still need plan approval.</p>'}${options}`,
 		);
+		if (!direct)
+			$(".request-options summary").after(
+				$("#select-runtime").closest(".field"),
+			);
 		$("#field-text").dataset.placeholder =
 			"Describe an issue, idea, or complete spec";
 		$("#switch-request-mode").onclick = () => {
@@ -1158,7 +1303,7 @@ function objectiveAction(action, retry, index) {
 		form(
 			{
 				title: "Mark objective as done?",
-				description: `Accept review ${number} and move this objective to Done. Its review and deliverables will stay available.`,
+				description: `Accept review ${number} and mark the objective complete. Publishing and merging the pull request are separate actions.`,
 				fields: [],
 				submit: "Mark as done",
 			},
@@ -1279,7 +1424,7 @@ function search() {
 	dialogAttachments = null;
 	submitForm = null;
 	const hits = overview.objectives.map((job) => {
-		const state = activityState(job);
+		const state = group(job);
 		const label = state === "failed" ? "Verification failed" : groups[state];
 		return `<a class="hit" role="option" aria-selected="false" href="${href(job.id)}" data-filter="${esc(`${job.title} ${job.id}`)}">${statusIcon(state)}<span>${esc(job.title)}<small>${esc(job.id)} · ${label}</small></span><span class="return-key" aria-hidden="true">↵</span></a>`;
 	});
@@ -1599,7 +1744,7 @@ document.addEventListener("click", (event) => {
 				.getElementById(`step-${id}`)
 				?.scrollIntoView({ block: "nearest" });
 		} else if (action === "review") {
-			reviewNumber = Number(id);
+			history.pushState(null, "", href(objective.id, Number(id)));
 			refresh();
 		} else if (action === "copy-review-link" && review?.htmlPath) {
 			navigator.clipboard
@@ -1615,7 +1760,7 @@ window.addEventListener("hashchange", () => {
 	if (modal.open && modal.dataset.mode === "terminal") modal.close();
 	stepFilter = "";
 	selectedStep = "";
-	reviewNumber = null;
+	focusedDecision = null;
 	objective = null;
 	review = null;
 	orchestration = null;
@@ -1624,7 +1769,7 @@ window.addEventListener("hashchange", () => {
 	agent = "";
 	toggleMenu(false);
 	render();
-	$("#view").scrollTo(0, 0);
+	if (!route().decision) $("#view").scrollTo(0, 0);
 	refresh();
 });
 window.addEventListener("storage", () => {

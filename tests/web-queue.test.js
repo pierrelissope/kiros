@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { chatAttachments } from "../web/attachments.js";
-import { inboxView, needsAttention } from "../web/inbox.js";
+import { blockingDecisions, inboxView } from "../web/inbox.js";
 import { newestFirst } from "../web/ui.js";
 
 const sortedIds = (group, jobs) =>
@@ -76,21 +76,24 @@ test("Needs you uses creation order even when an objective has a review", () => 
 	).toEqual(["newer", "older"]);
 });
 
-test("ordinary notices stay accessible outside the action count", () => {
+test("updates and practice suggestions stay accessible outside the decision count", () => {
 	const notice = { kind: "notice", priority: "normal", text: "Update" };
 	const critical = { ...notice, priority: "critical", text: "Urgent" };
-	expect(
-		[notice, critical, { kind: "decision" }, { kind: "improvement" }].filter(
-			needsAttention,
-		),
-	).toHaveLength(3);
-	const html = inboxView([notice, critical], []);
+	const decision = { kind: "decision", text: "Approve scope" };
+	const suggestion = { kind: "improvement", text: "Share a fixture" };
+	const items = [notice, critical, decision, suggestion];
+	expect(blockingDecisions(items)).toEqual([decision]);
+	const html = inboxView(items, []);
 	expect(html).toContain('class="total">1');
-	expect(html.indexOf("Urgent")).toBeLessThan(
+	expect(html.indexOf("Approve scope")).toBeLessThan(
 		html.indexOf('id="notifications"'),
 	);
-	expect(html).toContain("Notifications (1)");
-	expect(html).toContain("Update");
+	expect(html.indexOf("Urgent")).toBeGreaterThan(
+		html.indexOf('id="notifications"'),
+	);
+	expect(html.indexOf("Share a fixture")).toBeGreaterThan(
+		html.indexOf('id="practice-suggestions"'),
+	);
 });
 
 test("chat carries recent attachments within budget and reserves room for the current turn", () => {

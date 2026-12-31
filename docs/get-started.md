@@ -52,9 +52,9 @@ Run `kiros web` and open the printed loopback address. Keep the terminal open wh
 
 ### Send a request
 
-Press `n` or choose **New request**. Describe the request, include any requirements and earlier decisions, and choose Codex or Claude. Paste a screenshot with Ctrl+V or Cmd+V, or use **Attach files**. [File limits and sharing rules](orchestration.md#use-private-attachments)
+Press `n` or choose **New request**. Describe the request and include any requirements and earlier decisions. To choose Codex or Claude for triage, open **Advanced options**. Paste a screenshot with Ctrl+V or Cmd+V, or use **Attach files**. [File limits and sharing rules](orchestration.md#use-private-attachments)
 
-Choose **Submit and start triage**, then follow the request in **Initiatives**. Clear **Start work automatically after triage** if you want to launch a single objective yourself. To skip triage, choose **Advanced options**, then **Direct objective** and **Add to queue**. Open the queued item to set prerequisites or choose **Launch agent**.
+Choose **Submit request**, then follow the request in **Initiatives**. Clear **Start work automatically after triage** if you want to launch a single objective yourself. To skip triage, choose **Advanced options**, then **Direct objective** and **Add to queue**. In the queued objective, open **Objective actions** to add prerequisites. Choose **Launch agent** when the objective is ready to start.
 
 ### Read decisions and reviews
 
@@ -64,9 +64,9 @@ Open a saved review to read the HTML or Markdown, inspect check output or downlo
 
 ### Find or stop work
 
-Use **⌘K** on macOS or **Ctrl+K** to search and `?` for keyboard shortcuts. **Workers** links to registered sessions and Herdr terminals. Closing the terminal view leaves the worker running. In **Settings**, you can manage **Private practices** or enable a sound for new escalations.
+Use **⌘K** on macOS or **Ctrl+K** to search and `?` for keyboard shortcuts. On an objective, expand **Worker sessions** to see registered sessions and Herdr terminals. Closing the terminal view leaves the worker running. Open **Workspace tools**, then **Settings**, to manage **Private practices** or enable a sound for new escalations.
 
-Use **Stop objective** to end a Kiros owner’s work and keep the objective readable. Stopping is final. **Delete objective** removes the objective and reviews from Kiros. Both operations preserve its Git checkout.
+Open **Objective actions** to stop or delete an objective. Use **Stop objective** to end a Kiros owner’s work and keep the objective readable. Stopping is final. **Delete objective** removes the objective and reviews from Kiros. Both operations preserve its Git checkout.
 
 ## Get your first result
 

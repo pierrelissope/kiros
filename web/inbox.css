@@ -69,3 +69,29 @@
 	padding: 13px 15px;
 	margin-bottom: 12px;
 }
+
+.inbox-layout {
+	display: grid;
+	gap: 16px;
+	max-width: 920px;
+	padding-block: 20px;
+}
+.inbox-layout > :is(section, details) {
+	padding: 14px 16px;
+	border: 1px solid var(--edge);
+	border-radius: 9px;
+}
+.inbox-layout :is(h2, summary) .total {
+	margin-inline-start: 5px;
+}
+.inbox-layout > details > summary {
+	font-weight: 600;
+}
+.inbox-layout .inbox-entry:last-child {
+	border-bottom: 0;
+	padding-bottom: 0;
+}
+.inbox-empty {
+	margin: 8px 0 0;
+	color: var(--soft);
+}
