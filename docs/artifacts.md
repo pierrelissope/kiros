@@ -1,6 +1,6 @@
 # Review artifacts and follow-ups
 
-Read the full-width HTML artifact from top to bottom. Open a conversation as needed. Asking about a pending decision leaves it open. Dictate or type several notes as you read. Edit the summary, move optional suggestions out of scope and submit requested changes together. Visual annotations remain optional.
+Read the HTML artifact and open the action you need. Private questions, correction drafts, and acceptance each apply to the selected review version.
 
 <figure class="doc-flow">
 <figcaption>Three review versions preserve the evidence</figcaption>
@@ -17,9 +17,11 @@ Keep each version fully readable. A change summary collects responses, differenc
 
 Open **Read with feedback** or **Review result and feedback**.
 
-- **Conversation** opens a private chat with the owner’s context. Asking a question leaves the decision pending.
-- **Organize notes** uses a read-only fork to sort your notes into three editable fields. Save a draft and refine it before the single submission. Only submitted change requests enter the correction workflow.
-- **Download HTML** exports the review without private feedback. Earlier versions remain available in Kiros.
+- Select text and choose **Comment**, or open a figure and use its comment action. **Ask privately** opens the conversation with the quoted passage. Sending a question uses the owner's private fork and leaves any pending decision open. Choose the quote to return to the passage.
+- Use **Add to change draft** to copy a quote and your note into **Request changes**. You can do this without a connected agent. Choose **Save draft** to keep it or **Submit feedback** to request a correction for the selected review.
+- In **Request changes**, start with **Requested changes** and attach files there. Expand **Answered questions and future work** for optional fields, or **Organize notes** to sort notes privately with a connected owner. The draft stays in place when you close the panel or switch actions.
+- Choose **Mark as done** and confirm the review number shown in the dialog. Pull request publication and merge are separate actions.
+- Open **More** for **Standalone HTML**, **Download HTML**, and independent review when it does not need immediate attention. The HTML export excludes private feedback. Use **Review version** to revisit earlier results.
 
 Set the independent review policy in **Settings**. The reviewer inspects the exact commit in an isolated worktree. A blocking finding sends an authorized correction to the owner. The new result gets a fresh verdict.
 

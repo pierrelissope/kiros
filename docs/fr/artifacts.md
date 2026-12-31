@@ -1,6 +1,6 @@
 # Artefacts de review et follow-ups
 
-Lire l’artefact HTML en pleine largeur, de haut en bas. Ouvrir la conversation au besoin. Une question sur une décision en attente ne la valide pas. Dicter ou saisir plusieurs notes pendant la lecture. À la fin, relire la synthèse, déplacer une suggestion hors du périmètre et soumettre les corrections en une fois. Les annotations visuelles restent facultatives.
+Lis le rapport HTML et ouvre l’action dont tu as besoin. Les questions privées, les brouillons de correction et l’acceptation portent sur la version de revue sélectionnée.
 
 <figure class="doc-flow">
 <figcaption>Les preuves restent consultables sur trois versions</figcaption>
@@ -17,9 +17,11 @@ Chaque version reste lisible en entier. La vue des différences rassemble les ch
 
 Ouvre **Read with feedback** ou **Review result and feedback**.
 
-- **Conversation** ouvre une discussion privée avec le contexte du responsable. Une question laisse la décision en attente.
-- **Organize notes** propose une répartition de tes notes dans les trois champs via une copie en lecture seule. Enregistre ton brouillon et ajuste-le avant l’envoi unique. Seules les demandes de changement soumises déclenchent une correction.
-- **Download HTML** exporte la review sans tes retours privés. Les versions précédentes restent consultables dans Kiros.
+- Sélectionne un passage, puis choisis **Commenter**. Tu peux aussi ouvrir une figure et utiliser son bouton de commentaire. **Ask privately** ouvre la discussion avec le passage cité. L’envoi d’une question utilise un fork privé du responsable et laisse les décisions en attente. Clique sur la citation pour retrouver le passage.
+- Choisis **Add to change draft** pour copier la citation et ta remarque dans **Request changes**, même sans agent connecté. **Save draft** conserve le brouillon. **Submit feedback** demande une correction pour la revue sélectionnée.
+- Dans **Request changes**, commence par le champ **Requested changes** et joins tes fichiers. Ouvre **Answered questions and future work** pour les champs facultatifs ou **Organize notes** pour trier les notes en privé avec un responsable connecté. Le brouillon reste en place quand tu changes d’action ou fermes le panneau.
+- Choisis **Mark as done**, puis confirme le numéro de revue indiqué. La publication et la fusion de la PR se gèrent séparément.
+- Ouvre **More** pour **Standalone HTML**, **Download HTML** et la revue indépendante quand elle n’exige pas d’intervention immédiate. L’export HTML exclut les retours privés. **Review version** permet de retrouver les résultats précédents.
 
 La politique de review indépendante se règle dans **Settings**. Le reviewer travaille sur le commit exact dans un worktree isolé. Si une remarque bloque la livraison, le responsable reçoit la correction autorisée. La nouvelle version passe à nouveau en review.
 

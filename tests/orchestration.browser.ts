@@ -208,12 +208,60 @@ try {
 		.click();
 	await page.getByRole("link", { name: "Read with feedback" }).click();
 	const artifact = page.frameLocator("#artifact");
+	const citePassage = async () => {
+		const passage = artifact.getByText(
+			"Verified keyboard focus in this fixture.",
+			{ exact: true },
+		);
+		await passage.evaluate((el) => {
+			const range = document.createRange();
+			range.selectNodeContents(el);
+			const selection = window.getSelection();
+			selection?.removeAllRanges();
+			selection?.addRange(range);
+		});
+		await artifact.locator(".report-comment").click();
+	};
 	await artifact
 		.getByRole("heading", { name: "Review the design components" })
 		.waitFor();
 	assert.equal((await page.locator("#artifact").boundingBox())?.width, 1440);
 	if (evidence) await page.screenshot({ path: join(evidence, "reader.png") });
-	await page.getByRole("button", { name: "Conversation" }).click();
+	await page.setViewportSize({ width: 1280, height: 820 });
+	await page.getByRole("button", { name: "Ask privately" }).click();
+	const reportBox = await page.locator("#artifact").boundingBox();
+	const panelBox = await page.locator("#reader-panel").boundingBox();
+	assert.ok(reportBox && panelBox);
+	assert.ok(
+		reportBox.x + reportBox.width <= panelBox.x,
+		"Desktop report and panel never overlap",
+	);
+	await page.keyboard.press("Escape");
+	assert.equal(await page.locator("#reader-panel").isVisible(), false);
+	assert.ok(
+		await page
+			.getByRole("button", { name: "Ask privately" })
+			.evaluate((el) => el === document.activeElement),
+	);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	let releaseQuestion = () => {};
+	const pendingQuestion = new Promise<void>((resolve) => {
+		releaseQuestion = resolve;
+	});
+	const sentQuestions: string[] = [];
+	await page.route("**/api", async (route) => {
+		const call = route.request().postDataJSON();
+		if (
+			call.method === "web.clarify" &&
+			call.params.question.includes("Should I hold this decision?")
+		) {
+			sentQuestions.push(call.params.question);
+			await pendingQuestion;
+		}
+		return route.continue();
+	});
+	await citePassage();
+	assert.deepEqual(sentQuestions, []);
 	await page
 		.getByRole("textbox", { name: "Question", exact: true })
 		.fill("Should I hold this decision?");
@@ -222,10 +270,32 @@ try {
 		mimeType: "image/png",
 		buffer: png,
 	});
-	await page.getByRole("button", { name: "Ask worker" }).click();
+	await page.getByRole("button", { name: "Send question" }).click();
+	await page
+		.getByText("Waiting for a private reply…", { exact: true })
+		.waitFor();
+	await page
+		.getByRole("button", { name: "Request changes", exact: true })
+		.click();
+	assert.equal(
+		await page
+			.getByRole("textbox", { name: "Question", exact: true })
+			.isVisible(),
+		false,
+	);
+	await page
+		.getByRole("textbox", { name: "Requested changes", exact: true })
+		.fill("Keep keyboard access.");
+	await page.getByRole("button", { name: "Ask privately" }).click();
+	releaseQuestion();
+
 	await page
 		.getByText("Keep the delivery decision open while we discuss the evidence.")
 		.waitFor();
+	assert.match(
+		sentQuestions[0],
+		/Passage in review \d+: Verified keyboard focus in this fixture\.[\s\S]*Question: Should I hold this decision\?/,
+	);
 	await page
 		.locator(".reader-transcript")
 		.getByRole("img", { name: "chat-example.png" })
@@ -233,14 +303,25 @@ try {
 	await page
 		.getByRole("textbox", { name: "Question", exact: true })
 		.fill("Should I hold this decision? Refer to the previous image.");
-	await page.getByRole("button", { name: "Ask worker" }).click();
+	await page.getByRole("button", { name: "Send question" }).click();
 	await page
 		.getByText("Keep the delivery decision open while we discuss the evidence.")
 		.nth(1)
 		.waitFor();
 	await page
-		.getByRole("textbox", { name: "Requested changes", exact: true })
-		.fill("Keep keyboard access.");
+		.getByRole("button", { name: "Request changes", exact: true })
+		.click();
+	assert.equal(
+		await page
+			.getByRole("textbox", { name: "Requested changes", exact: true })
+			.textContent(),
+		"Keep keyboard access.",
+	);
+	assert.equal(
+		await page.getByRole("textbox", { name: "Answered questions" }).isVisible(),
+		false,
+	);
+	await page.locator("#reader-organizer > summary").click();
 	await page
 		.getByRole("textbox", { name: "Free-form notes", exact: true })
 		.fill("Fix focus. Maybe shortcuts later.");
@@ -252,6 +333,9 @@ try {
 			.textContent(),
 		"Keep keyboard access.\nFix focus.",
 	);
+	await page
+		.getByText("Answered questions and future work", { exact: true })
+		.click();
 	assert.equal(
 		await page
 			.getByRole("textbox", { name: "Optional future work", exact: true })
@@ -276,7 +360,7 @@ try {
 	await page
 		.getByRole("textbox", { name: "Requested changes", exact: true })
 		.fill("Private change draft.");
-	await page.locator('#feedback input[type="file"]').setInputFiles({
+	await page.locator('#feedback-files input[type="file"]').setInputFiles({
 		name: "private-feedback.png",
 		mimeType: "image/png",
 		buffer: png,
@@ -284,7 +368,9 @@ try {
 	await page.getByRole("button", { name: "Save draft" }).click();
 	await page.getByText("Draft saved.").waitFor();
 	await page.reload();
-	await page.getByRole("button", { name: "Conversation" }).click();
+	await page
+		.getByRole("heading", { name: "Request changes", exact: true })
+		.waitFor();
 	const saved = call("feedback.get", {
 		...objective,
 		result: first.number,
@@ -307,15 +393,19 @@ try {
 		.getByRole("textbox", { name: "Requested changes", exact: true })
 		.fill("Correct the private focus issue.");
 	await page
+		.getByText("Answered questions and future work", { exact: true })
+		.click();
+	await page
 		.getByRole("textbox", { name: "Optional future work", exact: true })
 		.fill("Private suggestion for a mobile audit.");
-	await page.locator('#feedback input[type="file"]').setInputFiles({
+	await page.locator('#feedback-files input[type="file"]').setInputFiles({
 		name: "private-feedback.png",
 		mimeType: "image/png",
 		buffer: png,
 	});
 	if (evidence)
 		await page.screenshot({ path: join(evidence, "reader-feedback.png") });
+	await page.locator(".reader-more > summary").click();
 	const [download] = await Promise.all([
 		page.waitForEvent("download"),
 		page.getByRole("link", { name: "Download HTML" }).click(),
@@ -372,17 +462,138 @@ try {
 		deliverables: ["artifact"],
 	}) as { number: number };
 	await page.reload();
-	await page.getByRole("button", { name: "Conversation" }).click();
 	await page
 		.getByRole("link", { name: `Read response in review ${next.number}` })
 		.click();
-	await page.getByRole("button", { name: "Conversation" }).click();
 	await page
 		.getByRole("link", { name: `review ${first.number}`, exact: true })
 		.waitFor();
+	const local = { id: "reader-no-session" };
+	call("objective.add", {
+		...local,
+		intent: "Review without an owner session",
+	});
+	call("objective.start", local);
+	const localReview = call("objective.finish", {
+		...local,
+		body: "Local report",
+		html,
+		deliverables: ["artifact"],
+	}) as { number: number };
+	await page.setViewportSize({ width: 390, height: 820 });
+	await page.goto(
+		new URL(
+			`read?objective=${local.id}&number=${localReview.number}#conversation`,
+			address,
+		).href,
+	);
+	await page
+		.getByRole("heading", { name: "Private conversation", exact: true })
+		.waitFor();
+	assert.ok(
+		await page.getByRole("button", { name: "Send question" }).isDisabled(),
+	);
+	await page.getByRole("button", { name: "Close panel" }).click();
+	await citePassage();
+	const menu = await page.getByLabel("More review actions").boundingBox();
+	const location = await page
+		.getByRole("combobox", { name: "Review version" })
+		.boundingBox();
+	assert.ok(menu && location);
+	assert.ok(
+		Math.abs(menu.y - location.y) < 6,
+		"More stays in the top row on mobile",
+	);
+	await page
+		.getByRole("textbox", { name: "Question", exact: true })
+		.fill("Add a keyboard example.");
+	await page
+		.getByRole("button", { name: "Add to change draft", exact: true })
+		.click();
+	const changes = page.getByRole("textbox", {
+		name: "Requested changes",
+		exact: true,
+	});
+	assert.match(
+		(await changes.textContent()) ?? "",
+		/Verified keyboard focus[\s\S]*Add a keyboard example/,
+	);
+	const unsaved = call("feedback.get", {
+		...local,
+		result: localReview.number,
+	}) as { changes?: string };
+	assert.ok(!unsaved.changes);
+	await page.getByRole("button", { name: "Save draft" }).click();
+	await page.getByText("Draft saved.", { exact: true }).waitFor();
+	const savedNote = call("feedback.get", {
+		...local,
+		result: localReview.number,
+	}) as { changes: string; submitted: boolean };
+	assert.match(
+		savedNote.changes,
+		/Verified keyboard focus[\s\S]*Add a keyboard example/,
+	);
+	assert.ok(!savedNote.submitted);
+	if (evidence)
+		await page.screenshot({
+			path: join(evidence, "reader-mobile-draft.png"),
+			animations: "disabled",
+		});
+	await page.getByRole("button", { name: "Ask privately" }).click();
+	await page
+		.getByRole("button", { name: /Report passage.*Verified keyboard focus/ })
+		.click();
+	assert.equal(await page.locator("#reader-panel").isVisible(), false);
+	await artifact.locator("[data-quoted]").waitFor();
+
+	await page.getByRole("button", { name: "Ask privately" }).click();
+	await page
+		.getByRole("button", { name: "Remove passage", exact: true })
+		.click();
+	await artifact.locator("[data-quoted]").waitFor({ state: "detached" });
+	await page.keyboard.press("Escape");
+
+	await page.getByRole("button", { name: "Mark as done", exact: true }).click();
+	const dialog = page.getByRole("dialog");
+	await dialog
+		.getByText(`Accept review ${localReview.number}`, { exact: false })
+		.waitFor();
+	await page.keyboard.press("Escape");
+	assert.equal(await dialog.isVisible(), false);
+	assert.equal(
+		(call("objective.get", local) as { status: string }).status,
+		"ready",
+	);
+	await page.getByRole("button", { name: "Mark as done", exact: true }).click();
+	await dialog
+		.getByRole("button", { name: "Mark as done", exact: true })
+		.click();
+	await page
+		.getByText(`Review ${localReview.number} accepted.`, { exact: true })
+		.waitFor();
+	assert.equal(
+		(call("objective.get", local) as { status: string }).status,
+		"done",
+	);
+	const markdown = { id: "markdown-reader" };
+	call("objective.add", { ...markdown, intent: "Review plain text" });
+	call("objective.start", markdown);
+	const textReview = call("objective.finish", {
+		...markdown,
+		body: "## Plain Markdown report",
+		deliverables: ["report"],
+	}) as { number: number };
+	await page.goto(
+		new URL(
+			`read?objective=${markdown.id}&number=${textReview.number}`,
+			address,
+		).href,
+	);
+	await page.getByRole("heading", { name: "Plain Markdown report" }).waitFor();
+	assert.equal(await page.locator("#artifact").count(), 0);
 	assert.deepEqual(errors, []);
 	console.log(
-		"Verified initiative dependencies, full-width reader, pending decision isolation, saved draft, single submission, linked response and private-free download.",
+		"Verified the reader layout, quote sharing, no-owner draft, private replies, exact acceptance confirmation, linked reviews and private-free downloads.",
 	);
 } finally {
 	await browser.close();
