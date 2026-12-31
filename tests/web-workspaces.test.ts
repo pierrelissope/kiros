@@ -70,13 +70,13 @@ function launch(temp: string, cwd: string, port: number) {
 	);
 }
 
-async function projectUrl(child: ReturnType<typeof launch>, port: number) {
+async function projectUrl(child: ReturnType<typeof launch>, port?: number) {
 	const reader = child.stdout.getReader();
 	const { value, done } = await reader.read();
 	reader.releaseLock();
 	if (done) throw Error(await new Response(child.stderr).text());
 	const url = new URL(new TextDecoder().decode(value).trim());
-	expect(url.origin).toBe(`http://kiros.localhost:${port}`);
+	expect(url.origin).toBe(`http://kiros.localhost:${port ?? url.port}`);
 	expect(url.pathname).toMatch(/^\/p\/[^/]+\/$/);
 	url.hostname = "127.0.0.1";
 	return url;
@@ -267,6 +267,72 @@ test("an unrelated listener on the requested port produces an error and no URL",
 		expect(await new Response(child.stdout).text()).toBe("");
 	} finally {
 		await server.stop(true);
+		rmSync(temp, { recursive: true, force: true });
+	}
+}, 20000);
+
+test("guide writes stay in the selected Git worktree across listener restarts", async () => {
+	const temp = mkdtempSync(join(tmpdir(), "kiros-guides-"));
+	const main = join(temp, "main");
+	const linked = join(temp, "linked");
+	const other = join(temp, "other");
+	let server: ReturnType<typeof launch> | undefined;
+	try {
+		for (const root of [main, other]) {
+			mkdirSync(root);
+			git(root, "init", "-q");
+		}
+		git(
+			main,
+			"-c",
+			"user.name=Tester",
+			"-c",
+			"user.email=test@example.com",
+			"commit",
+			"--allow-empty",
+			"-qm",
+			"Initial",
+		);
+		git(main, "worktree", "add", "--detach", linked, "HEAD");
+		server = launch(temp, main, 0);
+		const primary = await projectUrl(server);
+		const port = Number(primary.port);
+		const registration = launch(temp, linked, port);
+		const secondary = await projectUrl(registration, port);
+		expect(await registration.exited).toBe(0);
+		async function save(
+			url: URL,
+			root: string,
+			otherRoot: string,
+			path: string,
+		) {
+			const body = "Checkout guide\n";
+			expect(
+				(
+					await post(url, "web.saveProjectGuide", {
+						path,
+						body,
+						revision: null,
+					})
+				).status,
+			).toBe(200);
+			expect(await Bun.file(join(otherRoot, ".kiros", path)).exists()).toBe(
+				false,
+			);
+			expect(await Bun.file(join(root, ".kiros", path)).text()).toBe(body);
+		}
+		await save(primary, main, linked, "before.md");
+		await save(secondary, linked, main, "linked-before.md");
+		server.kill();
+		await server.exited;
+		server = launch(temp, other, port);
+		await projectUrl(server, port);
+		await save(primary, main, linked, "after.md");
+		await save(secondary, linked, main, "linked.md");
+		expect(secondary.pathname).not.toBe(primary.pathname);
+	} finally {
+		if (server?.exitCode === null) server.kill();
+		await server?.exited;
 		rmSync(temp, { recursive: true, force: true });
 	}
 }, 20000);

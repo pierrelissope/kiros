@@ -13,9 +13,12 @@ import { Kiros } from "./core";
 import { project } from "./project";
 import { serveWeb } from "./web";
 
-function projectId(state: string) {
+function projectId({ root, state }: Pick<Kiros, "root" | "state">) {
 	const { dev, ino } = statSync(state, { bigint: true });
-	return createHash("sha256").update(`${dev}:${ino}:${state}`).digest("hex");
+	const checkout = statSync(root, { bigint: true });
+	return createHash("sha256")
+		.update(`${dev}:${ino}:${state}\0${checkout.dev}:${checkout.ino}:${root}`)
+		.digest("hex");
 }
 
 function directory(port: number) {
@@ -23,6 +26,7 @@ function directory(port: number) {
 		process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
 		"kiros",
 		"web",
+		"checkouts",
 		String(port),
 	);
 }
@@ -45,7 +49,7 @@ export class WebProjects {
 	register(port: number, owner: boolean) {
 		this.dir = directory(port);
 		mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-		const id = projectId(this.initial.state);
+		const id = projectId(this.initial);
 		publish(join(this.dir, id), this.initial.root);
 		if (owner) {
 			this.active.set(id, this.initial);
@@ -68,15 +72,10 @@ export class WebProjects {
 		if (!validId.test(id)) return;
 		try {
 			const cached = this.active.get(id);
-			if (
-				cached &&
-				projectId(cached.state) === id &&
-				statSync(cached.root).isDirectory()
-			)
-				return cached;
+			if (cached && projectId(cached) === id) return cached;
 			const root = readFileSync(join(this.dir, id), "utf8");
 			const ref = project(root);
-			if (ref.root !== root || projectId(ref.state) !== id) return;
+			if (ref.root !== root || projectId(ref) !== id) return;
 			const core = new Kiros(root);
 			this.active.set(id, core);
 			return core;
