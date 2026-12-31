@@ -100,6 +100,7 @@ let submitForm;
 let busy = false;
 let sidebarAfterSubmit = false;
 let toastTimer;
+let interactions;
 const modal = $("dialog");
 loadSoundPreference();
 
@@ -444,10 +445,28 @@ function updateRows() {
 	});
 	const html =
 		sections.join("") ||
-		`<p class="empty">${roots.length ? "No objectives match this view." : "Choose New objective to get started."}</p>`;
+		(interactions
+			? `<div data-empty-queue="${Boolean(roots.length)}"></div>`
+			: `<p class="empty">${roots.length ? "No objectives match this view." : "Choose New objective to get started."}</p>`);
 	if (html !== lastRows || !$("#rows").childElementCount) {
 		$("#rows").innerHTML = html;
 		lastRows = html;
+		const empty = $("[data-empty-queue]");
+		if (empty)
+			interactions.empty(empty, Boolean(roots.length), () => {
+				query = "";
+				agent = "";
+				lastContent = "";
+				if (location.hash !== "#all") {
+					window.addEventListener("hashchange", () => $("#query")?.focus(), {
+						once: true,
+					});
+					location.hash = "#all";
+				} else {
+					render();
+					$("#query").focus();
+				}
+			});
 	}
 }
 function focusSelector(element) {
@@ -832,9 +851,11 @@ async function refresh(soundsOnly = false) {
 		objective = detail;
 		workerList = sessions;
 		review = saved;
+		const retried = $("#network").contains(document.activeElement);
 		$("#network").hidden = true;
 		render();
 		restoreUpdatedView();
+		if (retried) $("#view").focus({ preventScroll: true });
 	} catch (error) {
 		if (soundsOnly || version !== requestVersion) return;
 		if (screen === "objective" && error.message === "Unknown objective.") {
@@ -843,7 +864,10 @@ async function refresh(soundsOnly = false) {
 			tell("This objective is no longer available.");
 			return;
 		}
-		$("#network").textContent = `Couldn’t refresh · ${error.message}`;
+		const message = `Couldn’t refresh · ${error.message}`;
+		if (interactions) interactions.error(message, () => refresh());
+		else $("#network").textContent = message;
+		$("#view .queue-loading")?.remove();
 		$("#network").hidden = false;
 		if (screen === "objective" && !objective)
 			$("#view").innerHTML =
@@ -852,16 +876,22 @@ async function refresh(soundsOnly = false) {
 		if (version === requestVersion) reading = false;
 	}
 }
-function tell(text) {
+export function tell(text) {
 	clearTimeout(toastTimer);
-	$("#message").textContent = text;
-	toastTimer = setTimeout(() => ($("#message").textContent = ""), 7500);
+	function show(message) {
+		if (interactions) interactions.toast(message);
+		else $("#message").textContent = message;
+	}
+	show(text);
+	toastTimer = setTimeout(() => show(""), 7500);
 }
-function openDialog(title, mode, description = "") {
+function openDialog(title, mode, description = "", destructive = false) {
 	modal.dataset.mode = mode;
 	modal.setAttribute("role", mode === "confirm" ? "alertdialog" : "dialog");
 	$("#modalTitle").textContent = title;
-	$("#description").textContent = description;
+	if (interactions && destructive)
+		interactions.confirm($("#description"), description);
+	else $("#description").textContent = description;
 	$("#description").hidden = !description;
 	if (description) modal.setAttribute("aria-describedby", "description");
 	else modal.removeAttribute("aria-describedby");
@@ -930,6 +960,7 @@ function form(config, callback) {
 		config.title,
 		confirmation ? "confirm" : "form",
 		config.description,
+		config.destructive,
 	);
 	fitOpenTextareas();
 	const first = $("#fields").querySelector(
@@ -1188,6 +1219,7 @@ function objectiveAction(action, retry, index) {
 		const deleting = action === "delete";
 		form(
 			{
+				destructive: true,
 				title: deleting ? "Delete objective?" : "Stop objective?",
 				description: deleting
 					? `Remove "${objective.title}" and its history from Kiros. This cannot be undone. Kiros ends any remaining owner session and keeps the checkout on disk.`
@@ -1339,8 +1371,9 @@ function search() {
 		`<div class="command"><header class="command-search">${icon("magnifying-glass")}
 		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title, ID, or command">
 		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
-		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives"><button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New objective" data-keep-command-open>${icon("plus")}<span>New objective</span><span class="return-key" aria-hidden="true">↵</span></button>${hits.join("")}</div>
+		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives">${interactions ? "<div data-commands></div>" : `<button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New objective" data-keep-command-open>${icon("plus")}<span>New objective</span><span class="return-key" aria-hidden="true">↵</span></button>`}${hits.join("")}</div>
 		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
+	interactions?.commands($("[data-commands]"));
 	openDialog("Search objectives", "search");
 	$(".command-close").onclick = () => modal.close();
 	$("#lookup").focus();
@@ -1715,4 +1748,13 @@ setInterval(() => {
 	if (!document.hidden && !busy && !modal.open) refresh();
 	else if (soundsEnabled) refresh(true);
 }, 6000);
-refresh();
+export function start(components) {
+	interactions = components;
+	if (components) {
+		const placeholder = document.createElement("div");
+		$("#view").replaceChildren(placeholder);
+		components.loading(placeholder);
+	}
+	refresh();
+}
+if (!$("#rail [data-react]")) start();

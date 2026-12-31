@@ -206,3 +206,101 @@
 .attachment-items[hidden] {
 	display: none;
 }
+
+[role="tooltip"] {
+	position: fixed;
+	z-index: 6;
+	padding: 5px 8px;
+	border-radius: 5px;
+	color: var(--paper);
+	background: var(--ink);
+	font-size: 12px;
+}
+[role="tooltip"]::before {
+	content: "";
+	position: absolute;
+	inset: -6px 0 100%;
+}
+
+.objective-menu {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	padding: 4px;
+	min-width: 10rem;
+	border: 1px solid var(--control-border);
+	border-radius: 8px;
+	box-shadow: 0 4px 12px rgb(22 24 30 / 10%);
+	background: var(--paper);
+}
+
+.objective-menu button {
+	display: block;
+	width: 100%;
+	text-align: left;
+	padding: 6px 9px;
+	border-radius: 4px;
+}
+
+.objective-menu button:is(:hover, :focus-visible) {
+	background: var(--muted);
+}
+
+.queue-empty,
+:root:has([data-react]) #network:not([hidden]) {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+#network .btn {
+	margin-left: auto;
+}
+.destructive {
+	color: var(--danger);
+	font-weight: 500;
+}
+#factoryDialog:has(.destructive) #ok:not(:focus-visible) {
+	background: var(--danger);
+	border-color: var(--danger);
+}
+
+.queue-loading {
+	padding-top: 76px;
+}
+.queue-loading i {
+	height: 10px;
+	width: 70%;
+	background: var(--chrome);
+	border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root:has([data-react]) #factoryDialog[open] {
+		animation: none;
+	}
+	:root:has([data-react]) #status-views a {
+		transition:
+			color 90ms,
+			border-color 110ms;
+	}
+	.objective-menu button {
+		transition: background-color 90ms;
+	}
+	.objective-menu,
+	:root:has([data-react]) #factoryDialog .dialog-panel,
+	[role="tooltip"] {
+		transition:
+			opacity 110ms ease-out,
+			translate 120ms ease-out;
+	}
+	@starting-style {
+		.objective-menu:popover-open,
+		:root:has([data-react]) #factoryDialog[open] .dialog-panel,
+		[role="tooltip"]:not([hidden]) {
+			opacity: 0;
+			translate: 0 3px;
+		}
+	}
+}
