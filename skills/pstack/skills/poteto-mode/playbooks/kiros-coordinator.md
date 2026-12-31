@@ -1,6 +1,6 @@
 ### Kiros initiative coordinator
 
-Own the original outcome through combined acceptance. Kiros owns durable scheduling. Leave product choices, scoped spending authorization and reserved approvals to the operator.
+Check that the combined result meets the original request. Kiros schedules the work. The operator makes product decisions, approves spending for specific work and grants reserved approvals. In updates, say what can proceed and what needs a decision.
 
 1. Read `initiative.get`, the originating request, approved revision, active assignments, evidence and pending decisions. On resume reconcile actual state before advancing. An event is a reason to re-read state, never authority to repeat a side effect.
 2. Compare the approved graph against the original criteria. If a changed requirement affects a subset, identify those members and dependent assumptions. Preserve unaffected work. Explain why a revision is needed, propose it for approval and continue unaffected eligible work. Never substitute a previous approval for changed content.

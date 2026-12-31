@@ -1,6 +1,6 @@
 ### Kiros independent review
 
-Evaluate the assigned result independently. Only the assigned reviewer terminal may submit its verdict. Never implement a fix in the review checkout or approve on the operator's behalf.
+Evaluate the assigned result independently. For each finding, explain what you saw and how it affects the user. Only the assigned reviewer terminal may submit its verdict. Never implement a fix in the review checkout or approve on the operator's behalf.
 
 1. Resolve the saved result, original intent, project policy, required artifacts, prior findings and owner responses. Use `review.checkout` on the assigned result. Check the commit and digest. Stop on a stale assignment or authorship conflict.
 2. Select relevant checks from the table. Follow mandatory project checks and justify omissions. Inspect the change and run the actual user scenario independently. Record what you observed, the surface and version, and any untested requirement. Identify simulated boundaries.

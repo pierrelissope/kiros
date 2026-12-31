@@ -22,6 +22,8 @@ local shell when the plugin is unavailable.
 
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
+For every Kiros playbook and skill, follow the writing standard in `kiros skill kiros`. Write in the reader's language. Pass the standard to workers.
+
 ## Kiros role assignments
 
 For an explicit Kiros runtime assignment, read its live record and open the assigned playbook before any generic routing. A pasted task or missing native slash-command expansion still requires reading the file. Use the same assignment on resume. The kickoff specifies the record, revision and permitted operations.

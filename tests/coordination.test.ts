@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { Kiros } from "../src/core";
 import type { PrivatePractice } from "../src/private-practices";
 import { git } from "../src/project";
+import { plainLanguage } from "../src/writing";
 
 function fixture() {
 	const temp = mkdtempSync(join(tmpdir(), "kiros-flow-"));
@@ -649,6 +650,7 @@ test("owner launch and handoff requests survive retries and uncertain responses"
 		expect(rows[0].argv.at(-1)).toStartWith("/poteto-mode ");
 		expect(rows[0].argv.at(-1)).toContain("kiros skill poteto-mode");
 		expect(rows[1].argv.at(-1)).toStartWith("$poteto-mode ");
+		for (const row of rows) expect(row.argv.at(-1)).toContain(plainLanguage);
 		expect(rows[0]).toMatchObject({
 			state: "finished",
 			argv: [
@@ -1427,6 +1429,7 @@ test("each review follow-up explicitly reroutes before work, including same-play
 		expect(terminals()[0].messages).toHaveLength(1);
 		expect(terminals()[0].messages[0]).toStartWith("/poteto-mode ");
 		expect(terminals()[0].messages[0]).toContain(follow.text);
+		expect(terminals()[0].messages[0]).toContain(plainLanguage);
 		expect(terminals()[0].messages[0]).toContain(
 			"Plan a PR by default for repository changes to integrate.",
 		);

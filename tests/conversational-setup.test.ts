@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { plainLanguage } from "../src/writing";
 
 test("the guided setup can inspect, configure and revisit a project through the installed entry points", () => {
 	const temp = mkdtempSync(join(tmpdir(), "kiros-guided-setup-"));
@@ -67,6 +68,7 @@ test("the guided setup can inspect, configure and revisit a project through the 
 
 		const installed = run(root, [process.execPath, cli, "install-skills"]);
 		const skill = run(root, [process.execPath, cli, "skill", "kiros"]);
+		expect(readFileSync(skill, "utf8")).toContain(plainLanguage);
 		for (const runtime of [".agents", ".claude"]) {
 			const path = join(home, runtime, "skills/kiros/SKILL.md");
 			expect(installed.split("\n")).toContain(path);

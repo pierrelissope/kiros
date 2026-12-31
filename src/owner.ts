@@ -9,6 +9,7 @@ import {
 	routingPrompt,
 } from "./follow-up";
 import { readPlan } from "./plan";
+import { writingInstructions } from "./writing";
 
 const prDeliveryInstructions =
 	"Plan a PR by default for repository changes to integrate. Honor explicit alternate delivery instructions, such as import only or no PR. Record a default PR in deliverables only. If there is no patch, remove any default PR from the plan before finishing. Give the PR deliverable a short, descriptive title that follows repository conventions. Call result.publish without asking again only after objective.finish saves a passing review with a PR deliverable and a non-empty patch. Follow the repository's merge policy separately.";
@@ -136,7 +137,7 @@ export function notifyDecision(
 			.get(...key);
 		return previous ?? { state: "unavailable" };
 	}
-	const message = `Kiros decision ${item.ref} changed. Read kiros show ${item.objective}, apply the recorded outcome and continue available work. Respect remaining blockers.`;
+	const message = `Kiros decision ${item.ref} changed. Run kiros show ${item.objective}. Follow the recorded decision. Resume only work that is no longer blocked.`;
 	const receipt = sendTurn(db, item.objective, session, message);
 	if (receipt.state === "sent")
 		db.query(
@@ -217,7 +218,7 @@ export function dispatchFollowUp(db: Database, f: FollowUp, workspace: string) {
 				db,
 				f.objective,
 				session,
-				`${routingPrompt(session.runtime, f)}\n\n${prDeliveryInstructions}`,
+				`${routingPrompt(session.runtime, f)}\n\n${prDeliveryInstructions} ${writingInstructions}`,
 			);
 			state =
 				sent.state === "unavailable"
@@ -411,7 +412,7 @@ export function launch(
 								},
 							}),
 						]),
-				kickoff ?? prompt,
+				`${kickoff ?? prompt} ${writingInstructions}`,
 			]);
 			if (term?.state !== "live" || !/^t[a-z0-9]+$/i.test(term.address))
 				throw Error(
