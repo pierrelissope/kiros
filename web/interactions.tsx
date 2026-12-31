@@ -329,6 +329,14 @@ export function interactions(projects: () => Command[]) {
 		loading(host: Element) {
 			slot(host)(<Loading />);
 		},
+		switchError(host: Element, retry: () => void) {
+			slot(host)(
+				<Retry
+					message="Couldn’t switch projects. Your current project is still open."
+					retry={retry}
+				/>,
+			);
+		},
 		error(message: string, retry: () => void) {
 			network(<Retry message={message} retry={retry} />);
 		},

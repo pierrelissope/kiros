@@ -44,6 +44,87 @@ async function holdOverview(page: Page, address: URL) {
 	return { pending, release: release.resolve };
 }
 
+async function documentSwitch(
+	page: Page,
+	project: URL,
+	docs: URL,
+	mode: "slow" | "stop" | "empty",
+) {
+	await page.goto(new URL("react#all", project).href);
+	const selector = page.getByRole("combobox", { name: "Switch project" });
+	await selector.waitFor();
+	const original = page.getByText("Review release notes", { exact: true });
+	await original.waitFor();
+	const search = await page.locator("#search").boundingBox();
+	assert(search);
+	const target = new URL("react", docs).href;
+	const client = await page.context().newCDPSession(page);
+	await page.route(
+		target,
+		async (route) => {
+			await Bun.sleep(950);
+			if (mode === "empty") await route.fulfill({ status: 204 });
+			else if (!route.request().failure()) await route.continue();
+		},
+		{ times: 1 },
+	);
+	await selector.focus();
+	const sample = page.evaluate(async () => {
+		await new Promise((resolve) =>
+			document.addEventListener("change", resolve, { once: true }),
+		);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		const visible = (selector: string) =>
+			!!document
+				.querySelector(selector)
+				?.checkVisibility({ visibilityProperty: true });
+		return {
+			loading: visible(".queue-loading"),
+			dialog: visible("dialog[open]"),
+			oldRows: visible("#rows"),
+		};
+	});
+	const started = page.waitForRequest(target);
+	await page.keyboard.press("d");
+	await started;
+	await Bun.sleep(100);
+	if (mode === "empty") await page.mouse.click(search.x + 5, search.y + 5);
+	else await page.keyboard.press("Control+k");
+	const observed = await Promise.race([
+		sample,
+		Bun.sleep(1400).then(() => null),
+	]);
+	assert.deepEqual(observed, { loading: true, dialog: false, oldRows: false });
+	if (mode === "stop") {
+		await Bun.sleep(100);
+		await client.send("Page.stopLoading");
+	}
+	if (mode !== "slow") {
+		const retry = page.getByRole("button", { name: "Retry" });
+		await retry.waitFor();
+		await original.waitFor();
+		assert.equal(page.url(), new URL("react#all", project).href);
+		assert(await retry.evaluate((el) => el === document.activeElement));
+		await page.keyboard.press("Control+k");
+		await page.getByRole("option", { name: /Review release notes/ }).waitFor();
+		await page.keyboard.press("Escape");
+		if (mode === "empty") {
+			await page.route(
+				target,
+				async (route) => {
+					await Bun.sleep(2000);
+					await route.continue();
+				},
+				{ times: 1 },
+			);
+		}
+		await retry.click();
+	}
+	await page.getByText("Check the manual", { exact: true }).waitFor();
+	assert.equal(await original.count(), 0);
+	await page.close();
+}
+
 await withCompiledWeb(async (browser, project, register) => {
 	const docs = register("docs", "Check the manual");
 	assert.equal(project.origin, docs.origin);
@@ -54,6 +135,8 @@ await withCompiledWeb(async (browser, project, register) => {
 	context.on("page", (tab) =>
 		tab.on("pageerror", (error) => errors.push(error.message)),
 	);
+	for (const mode of ["slow", "stop", "empty"] as const)
+		await documentSwitch(await context.newPage(), project, docs, mode);
 	const page = await context.newPage();
 	const queue = new URL("react#all", project);
 	await page.goto(queue.href);

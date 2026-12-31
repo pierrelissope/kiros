@@ -117,15 +117,67 @@ export function projectLink(path) {
 	return path + (hash?.startsWith("#") ? hash : "#all");
 }
 
-export function switchProject(url) {
+const loadingDelay = 180;
+export function switchProject(url, timeoutMs = 1800) {
+	const shell = $(".shell");
+	if (shell.inert) return;
+	modal.close();
+	$(".objective-menu:popover-open")?.hidePopover();
+	$("#switch-feedback")?.remove();
+	shell.inert = true;
+	document.body.classList.add("switching");
+	const feedback = document.createElement("div");
+	feedback.id = "switch-feedback";
+	document.body.append(feedback);
+	const attempt = new AbortController();
+	const { signal } = attempt;
+	const loading = setTimeout(
+		() => interactions.loading(feedback),
+		loadingDelay,
+	);
+	const timeout = setTimeout(() => {
+		window.stop();
+		recover();
+	}, timeoutMs);
+	function finish() {
+		attempt.abort();
+		clearTimeout(loading);
+		clearTimeout(timeout);
+		feedback.remove();
+	}
+	function recover() {
+		if (signal.aborted) return;
+		finish();
+		shell.inert = false;
+		document.body.classList.remove("switching");
+		try {
+			sessionStorage.removeItem("kiros:switch");
+		} catch {}
+		const error = document.createElement("div");
+		error.id = "switch-feedback";
+		error.setAttribute("role", "alert");
+		$("#view").before(error);
+		interactions.switchError(error, () => switchProject(url, 10000));
+		error.querySelector("button").focus({ preventScroll: true });
+	}
+	window.addEventListener(
+		"keydown",
+		(event) => event.stopImmediatePropagation(),
+		{ capture: true, signal },
+	);
+	window.addEventListener("pagehide", finish, { signal });
+	window.navigation?.addEventListener("navigateerror", recover, { signal });
 	try {
 		sessionStorage.setItem(
 			"kiros:switch",
 			new URL(url, location.href).pathname,
 		);
 	} catch {}
-	document.body.classList.add("switching");
-	location.assign(url);
+	try {
+		location.assign(url);
+	} catch {
+		recover();
+	}
 }
 
 let updateView = history.state?.kirosUpdate;
@@ -1815,7 +1867,7 @@ export function start(components) {
 		setTimeout(() => {
 			if (placeholder.isConnected && $("#network").hidden)
 				components.loading(placeholder);
-		}, 180);
+		}, loadingDelay);
 	}
 	refresh();
 }
