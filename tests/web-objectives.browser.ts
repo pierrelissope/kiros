@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import { withCompiledWeb } from "./fixtures/compiled-web";
 import { isolateBrowserTest } from "./fixtures/isolated-path";
 
@@ -29,6 +29,42 @@ async function checkDetailKeys(page: Page) {
 			),
 			`${keys.join("")} should focus ${target}`,
 		);
+	}
+}
+
+async function checkDetailScroll(context: BrowserContext, address: URL) {
+	for (const [height, selector] of [
+		[540, "#objective-body"],
+		[320, "#panel-content"],
+	] as const) {
+		const page = await context.newPage();
+		await page.setViewportSize({ width: 390, height });
+		await page.goto(new URL("react#objective/release", address).href);
+		await page.locator("#objective-body").waitFor();
+		await page.evaluate(async () => {
+			await document.fonts.ready;
+		});
+		const pane = page.locator(selector);
+		const offset = () => pane.evaluate((el) => el.scrollTop);
+		assert(await pane.evaluate((el) => el.scrollHeight > el.clientHeight));
+		for (const focus of ["body", "#panel-close"]) {
+			if (focus === "#panel-close") await page.keyboard.press("j");
+			assert(
+				await page.evaluate(
+					(selector) => document.activeElement?.matches(selector),
+					focus,
+				),
+			);
+			await page.keyboard.press("Control+d");
+			const down = await offset();
+			assert(down > 0, `Ctrl+D from ${focus} should scroll ${selector}`);
+			await page.keyboard.press("Control+u");
+			assert(
+				(await offset()) < down,
+				`Ctrl+U from ${focus} should scroll ${selector} back up`,
+			);
+		}
+		await page.close();
 	}
 }
 
@@ -262,6 +298,7 @@ await withCompiledWeb(async (browser, address, register) => {
 				document.getElementById("objective-panel")?.clientWidth === expected,
 			resized,
 		);
+		await checkDetailScroll(context, address);
 		const other = await context.newPage();
 		await other.setViewportSize(narrow);
 		await other.goto(new URL("react#objective/release", second).href);

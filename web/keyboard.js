@@ -38,7 +38,7 @@ function moveFocus(motion) {
 
 function canScrollVertically(pane) {
 	return (
-		pane &&
+		pane?.checkVisibility() &&
 		pane.scrollHeight > pane.clientHeight &&
 		["auto", "scroll"].includes(getComputedStyle(pane).overflowY)
 	);
@@ -48,9 +48,12 @@ function scrollHalfPage(direction) {
 	const view = document.getElementById("view");
 	let pane = document.activeElement;
 	while (pane && !canScrollVertically(pane)) pane = pane.parentElement;
-	pane ??= [view.querySelector("#rows, #objective-body"), view].find(
-		canScrollVertically,
-	);
+	pane ??= [
+		view.querySelector("#rows"),
+		view.querySelector("#objective-body"),
+		view.querySelector("#panel-content"),
+		view,
+	].find(canScrollVertically);
 	if (pane) pane.scrollBy(0, (direction * pane.clientHeight) / 2);
 }
 
