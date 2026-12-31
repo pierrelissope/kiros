@@ -35,13 +35,27 @@ try {
 		viewport: { width: 1440, height: 980 },
 	});
 	await page.goto(address);
-	await page
-		.getByRole("heading", { name: "From objectives to verified software." })
-		.waitFor();
-	await page.getByText("No decisions or verification failures.").waitFor();
-	await page.getByText("No results awaiting review.").waitFor();
-	await page.getByText("No work in progress.").waitFor();
-	await page.getByText("No accepted results yet.").waitFor();
+	const main = page.getByRole("main");
+	const title = main.getByRole("heading", { name: "Objectives", exact: true });
+	await title.waitFor();
+	await main.getByText("Choose New objective to get started.").waitFor();
+	assert.equal(
+		await page.locator('#nav a[href="#home"],#nav a[href="#requests"]').count(),
+		0,
+	);
+	const checkSidebar = async () => {
+		const controls = page.locator("#rail > button, #nav > a");
+		const boxes = await controls.evaluateAll((links) =>
+			links.map((link) => link.getBoundingClientRect()),
+		);
+		assert.ok(boxes.length >= 3);
+		for (const [i, box] of boxes.slice(1).entries())
+			assert.ok(
+				box.top > boxes[i].bottom,
+				"Sidebar buttons need a visible gap",
+			);
+	};
+	await checkSidebar();
 
 	const add = (id: string, intent: string, phase = "queued") => {
 		call("objective.add", { id, intent });
@@ -138,45 +152,47 @@ try {
 	});
 	await page.reload();
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
-	const home = page.getByRole("main");
-	const homeTitle = home.getByRole("heading", {
-		name: "Overview",
-	});
-	await homeTitle.waitFor();
+	await title.waitFor();
+	const tabs = main.getByRole("navigation", { name: "Objective status" });
+	const choose = async (name: string) => {
+		const tab = tabs.getByRole("link", { name: new RegExp(`^${name}\\b`) });
+		await tab.click();
+		await tab.and(tabs.locator('[aria-current="page"]')).waitFor();
+	};
+	await main
+		.getByRole("link", { name: /Document keyboard shortcuts.*Review accepted/ })
+		.waitFor();
 	assert.equal(
 		await page.getByRole("link", { name: "Settings" }).isVisible(),
 		false,
 	);
-	await home
-		.getByRole("link", { name: /Keep CSV as the default format/ })
-		.waitFor();
-	await home.getByRole("link", { name: /Include archived records/ }).waitFor();
-	const reviews = home.getByRole("region", { name: "Ready for review" });
-	const reviewLink = reviews.getByRole("link", {
-		name: /Verify the release installer.*PR merged/,
-	});
-	assert.equal(
-		await reviewLink.getAttribute("href"),
-		`#objective/release?review=${latest}`,
-	);
-	const running = home.getByRole("region", { name: "In progress" });
-	await running
+	await choose("In progress");
+	await main
 		.getByRole("link", { name: /Decide the format.*Document export options/ })
 		.waitFor();
-	const completed = home.getByRole("region", { name: "Completed" });
-	await completed
-		.getByRole("link", { name: /Document keyboard shortcuts.*Review accepted/ })
+	const search = main.getByRole("searchbox", { name: "Filter objectives" });
+	await search.fill("scheduled exports");
+	await choose("Needs you");
+	assert.equal(await search.inputValue(), "scheduled exports");
+	await main
+		.getByRole("link", { name: /Keep CSV as the default format/ })
 		.waitFor();
-	assert.equal(
-		await completed.getByText("Verify the release installer").count(),
-		0,
-	);
-	assert.equal(
-		await home
-			.getByText("Queued maintenance request", { exact: false })
-			.count(),
-		0,
-	);
+	assert.equal(await main.locator("#rows a").count(), 1);
+	await search.clear();
+	await main
+		.getByRole("link", {
+			name: /Verify audit export timestamps.*Verification failed/,
+		})
+		.waitFor();
+	await choose("Completed");
+	await main
+		.getByRole("link", { name: /Document keyboard shortcuts/ })
+		.waitFor();
+	assert.equal(await main.locator("#rows a").count(), 1);
+	await choose("All");
+	await main
+		.getByRole("link", { name: /Queued maintenance request 44/ })
+		.waitFor();
 	if (evidence) {
 		await page.screenshot({
 			path: join(evidence, "after.png"),
@@ -193,62 +209,50 @@ try {
 		await page.setViewportSize({ width: 1440, height: 980 });
 	}
 
-	const attention = home.getByRole("region", { name: "Needs you" });
-	assert.equal(
-		await attention.getByText("Verify audit export timestamps").count(),
-		0,
-	);
-	await attention
-		.getByRole("link", { name: "Verification failures (1)" })
-		.press("Enter");
-	await home.getByRole("heading", { name: "Verification failures" }).waitFor();
-	await home
-		.getByRole("link", {
-			name: /Verify audit export timestamps.*Verification failed/,
-		})
-		.waitFor();
-	await page.getByRole("link", { name: "Kiros home" }).click();
-	await homeTitle.waitFor();
-
+	await choose("In review");
+	const reviewLink = main.getByRole("link", {
+		name: /Verify the release installer.*PR merged/,
+	});
+	await reviewLink.waitFor();
+	assert.equal(await main.locator("#rows a").count(), 1);
 	await reviewLink.press("Enter");
-	await home.getByText("Revised installer evidence").waitFor();
+	await main.getByText("Revised installer evidence").waitFor();
 	assert.equal(
-		await home.getByRole("region", { name: "Workers" }).isVisible(),
+		await main.getByRole("region", { name: "Workers" }).isVisible(),
 		false,
 	);
-	await home.getByText("Worker sessions", { exact: true }).click();
-	await home.getByRole("region", { name: "Workers" }).waitFor();
-	await home
+	await main.getByText("Worker sessions", { exact: true }).click();
+	await main.getByRole("region", { name: "Workers" }).waitFor();
+	await main
 		.getByRole("button", { name: `Review ${first}`, exact: true })
 		.click();
-	await home.getByText("Initial installer evidence").waitFor();
+	await main.getByText("Initial installer evidence").waitFor();
 	assert.equal(
-		await home.getByRole("button", { name: "Mark as done" }).count(),
+		await main.getByRole("button", { name: "Mark as done" }).count(),
 		0,
 	);
 	await page.reload();
-	await home.getByText("Initial installer evidence").waitFor();
-	await home.getByRole("link", { name: "Review result and feedback" }).click();
+	await main.getByText("Initial installer evidence").waitFor();
+	await main.getByRole("link", { name: "Review result and feedback" }).click();
 	await page.getByText("Initial installer evidence").waitFor();
 	await page.getByRole("link", { name: "Back to objective" }).click();
-	await home.getByText("Initial installer evidence").waitFor();
+	await main.getByText("Initial installer evidence").waitFor();
 	assert.equal(new URL(page.url()).hash, `#objective/release?review=${first}`);
 
-	await home
+	await main
 		.getByRole("button", { name: `Review ${latest}`, exact: true })
 		.click();
-	await home.getByRole("button", { name: "Mark as done" }).click();
+	await main.getByRole("button", { name: "Mark as done" }).click();
 	await page
 		.getByRole("alertdialog")
 		.getByRole("button", { name: "Mark as done" })
 		.click();
-	await home.getByText("Review accepted", { exact: true }).waitFor();
+	await main.getByText("Review accepted", { exact: true }).waitFor();
 
-	await page.getByRole("link", { name: "Kiros home" }).click();
-	await home
-		.getByRole("link", { name: /Keep CSV as the default format/ })
-		.press("Enter");
-	const decisionHeading = home.getByRole("heading", {
+	await page.goto(
+		new URL(`#inbox?decision=${encodeURIComponent(format.ref)}`, address).href,
+	);
+	const decisionHeading = main.getByRole("heading", {
 		name: "Keep CSV as the default format?",
 	});
 	await decisionHeading.waitFor();
@@ -256,13 +260,13 @@ try {
 		await decisionHeading.evaluate((el) => el === document.activeElement),
 	);
 	assert.equal(
-		await home
+		await main
 			.getByText("Synthetic activity update 1", { exact: true })
 			.isVisible(),
 		false,
 	);
 	assert.equal(
-		await home
+		await main
 			.getByText("Keep one reusable synthetic audit fixture.", { exact: true })
 			.isVisible(),
 		false,
@@ -273,40 +277,43 @@ try {
 			animations: "disabled",
 		});
 	}
-	const decision = home.locator(`[id="entry-${format.ref}"]`);
+	const decision = main.locator(`[id="entry-${format.ref}"]`);
 	await decision.getByRole("button", { name: "Choose an option" }).click();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByRole("combobox", { name: "Answer" }).click();
 	await dialog.getByRole("option", { name: "Keep it" }).click();
 	await dialog.getByRole("button", { name: "Resolve decision" }).click();
 	await decision.waitFor({ state: "detached" });
-	await home
+	await main
 		.getByRole("heading", {
 			name: "Include archived records in scheduled exports?",
 		})
 		.waitFor();
-	await home.locator("#notifications > summary").click();
-	await home
+	await main.locator("#notifications > summary").click();
+	await main
 		.getByText("Synthetic activity update 1", { exact: true })
 		.waitFor();
-	await home.locator("#practice-suggestions > summary").click();
-	await home
+	await main.locator("#practice-suggestions > summary").click();
+	await main
 		.getByText("Keep one reusable synthetic audit fixture.", { exact: true })
 		.waitFor();
 	await page.goto(new URL("#objective/export-format", address).href);
-	await home.getByText("Recorded decisions", { exact: false }).click();
-	await home.getByText("Keep it", { exact: true }).waitFor();
+	await main.getByText("Recorded decisions", { exact: false }).click();
+	await main.getByText("Keep it", { exact: true }).waitFor();
 
 	await page.goto(new URL("#all", address).href);
-	await home
+	await main
 		.getByRole("link", { name: /Queued maintenance request 44/ })
 		.waitFor();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(new URL("#home", address).href);
-	await homeTitle.waitFor();
-	assert.ok(await home.evaluate((el) => el.scrollWidth <= el.clientWidth));
+	await title.waitFor();
+	assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth));
 
-	await home.getByRole("button", { name: "New request" }).press("Enter");
+	await page.locator("#menu").click();
+	await checkSidebar();
+	await page.locator("#menu").click();
+	await main.getByRole("button", { name: "New objective" }).press("Enter");
 	await dialog
 		.getByRole("textbox", { name: "Request" })
 		.fill("Check mobile navigation on the release build.");
@@ -321,7 +328,7 @@ try {
 		"Check mobile navigation on the release build.",
 	);
 	await dialog.getByRole("button", { name: "Add to queue" }).click();
-	await home
+	await main
 		.getByRole("heading", {
 			name: "Check mobile navigation on the release build.",
 		})

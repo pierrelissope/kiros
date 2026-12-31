@@ -131,7 +131,7 @@ try {
 	await showMore.waitFor();
 	assert.ok(await isClamped());
 	await page.setViewportSize({ width: 1280, height: 720 });
-	await page.getByRole("button", { name: "Work queue" }).focus();
+	await page.getByRole("button", { name: "Objectives", exact: true }).focus();
 	const review = page.locator(".saved-review > .review-text");
 	for (
 		let i = 0;
@@ -280,6 +280,7 @@ try {
 	await focusSidebar();
 	assert.equal(await owners.getAttribute("aria-expanded"), "false");
 
+	await filter.clear();
 	for (let index = 1; index <= 24; index++) {
 		core.call({
 			method: "objective.add",
@@ -292,14 +293,14 @@ try {
 	for (const { route, heading, width, height, count } of [
 		{
 			route: "#queued",
-			heading: "Queued",
+			heading: "Objectives",
 			width: 1100,
 			height: 360,
 			count: 24,
 		},
 		{
 			route: "#all",
-			heading: "All objectives",
+			heading: "Objectives",
 			width: 390,
 			height: 320,
 			count: 25,
@@ -308,6 +309,9 @@ try {
 		await page.setViewportSize({ width, height });
 		await page.goto(new URL(route, address).href);
 		await page.getByRole("heading", { name: heading }).waitFor();
+		await page
+			.locator(`#status-views [href="${route}"][aria-current="page"]`)
+			.waitFor();
 		await page.locator("#view").focus();
 		const first = rows.getByRole("link").first();
 		await first.waitFor();
@@ -527,7 +531,7 @@ try {
 	await queue
 		.getByRole("searchbox", { name: "Filter objectives" })
 		.fill("CI fixture");
-	assert.equal(await queue.locator("#count").textContent(), "1");
+	assert.equal(await queue.locator("#count-all").textContent(), "1");
 	assert.equal(await ci.isVisible(), false);
 	await openPrs.press("Space");
 	await ci.waitFor();
@@ -569,7 +573,7 @@ try {
 	});
 	assert.ok(queueOffset > 0);
 	await updating
-		.getByRole("button", { name: "New request", exact: true })
+		.getByRole("button", { name: "New objective", exact: true })
 		.click();
 	const draft = updating.getByRole("textbox", { name: "Request" });
 	await draft.fill("Keep my draft");
@@ -592,7 +596,7 @@ try {
 
 	await updating.keyboard.press("Control+k");
 	await updating
-		.getByRole("option", { name: "New request", exact: true })
+		.getByRole("option", { name: "New objective", exact: true })
 		.waitFor();
 	await updating.keyboard.press("Enter");
 	const requestText = "Keep the typed request when switching modes.";

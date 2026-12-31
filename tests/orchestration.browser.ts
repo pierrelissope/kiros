@@ -172,23 +172,75 @@ try {
 	page.on("pageerror", (error) => errors.push(error));
 	await page.goto(address);
 	await page.goto(new URL("#initiatives", address).href);
-	await page.getByRole("heading", { name: "Requests", exact: true }).waitFor();
 	await page
-		.getByRole("link", { name: /Build a dashboard with approved components/ })
-		.click();
-	await page
-		.getByRole("heading", {
-			name: "Build a dashboard with approved components.",
-			exact: true,
+		.getByRole("heading", { name: "Objectives", exact: true })
+		.waitFor();
+	const rows = page.locator("#rows");
+	const parent = rows.getByRole("link", { name: /Dashboard release/ });
+	await parent.waitFor();
+	assert.equal(await rows.getByRole("link").count(), 1);
+	const toggle = rows.getByRole("button", {
+		name: "Sub-objectives of Dashboard release",
+	});
+	await parent.press("ArrowRight");
+	assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+	await parent.press("ArrowLeft");
+	assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+	await toggle.press("Enter");
+	const parts = rows.getByRole("group", {
+		name: "Dashboard release",
+		exact: true,
+	});
+	assert.equal(await parts.getByRole("link").count(), 3);
+	await parts
+		.getByRole("link", {
+			name: /Build the dashboard.*Waiting for.*Approve design components/,
 		})
 		.waitFor();
-	assert.equal(
-		await page.getByText("Dashboard release", { exact: true }).count(),
-		1,
-	);
-	await page.getByRole("link", { name: "Open plan", exact: true }).click();
+	await parts
+		.getByRole("link", {
+			name: /^Approve design components.*Approve the candidate/,
+		})
+		.click();
+	await page
+		.getByRole("main")
+		.getByRole("link", { name: "Dashboard release", exact: true })
+		.click();
+	assert.equal(new URL(page.url()).hash, "#request/dashboard-request");
+	await page
+		.getByRole("main")
+		.getByText("Build a dashboard with approved components.", { exact: true })
+		.waitFor();
+	await page
+		.getByRole("main")
+		.getByRole("link", { name: "Objectives", exact: true })
+		.click();
+	await parts.waitFor();
+	if (evidence) await page.screenshot({ path: join(evidence, "tree.png") });
+	await toggle.press("Space");
+	assert.equal(await parts.isVisible(), false);
+	const query = page.getByRole("searchbox", { name: "Filter objectives" });
+	await query.fill("Integrate the dashboard API");
+	await parts.waitFor();
+	await query.clear();
+	await parts.waitFor({ state: "hidden" });
+	await page.locator('#status-views [href="#waiting"]').click();
+	await parts.waitFor();
+	assert.equal(await parts.getByRole("link").count(), 1);
+	await parts
+		.getByRole("link", { name: /Build the dashboard.*Waiting for/ })
+		.waitFor();
+	await page.locator('#status-views [href="#all"]').click();
+	await parts.waitFor({ state: "hidden" });
+	await page.setViewportSize({ width: 390, height: 844 });
+	await toggle.click();
+	assert.ok(await rows.evaluate((el) => el.scrollWidth <= el.clientWidth));
+	if (evidence)
+		await page.screenshot({ path: join(evidence, "tree-mobile.png") });
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await parent.click();
 	await page.getByRole("heading", { name: "Dashboard release" }).waitFor();
-	assert.equal(new URL(page.url()).hash, "#initiative/release");
+	assert.equal(new URL(page.url()).hash, "#request/dashboard-request");
 	await page
 		.getByText("to be integrated into main", { exact: false })
 		.first()
@@ -197,10 +249,13 @@ try {
 	await page
 		.getByRole("button", { name: "Start or resume coordinator" })
 		.waitFor();
-	await page.getByRole("link", { name: "Back to request" }).click();
-	assert.equal(new URL(page.url()).hash, "#request/dashboard-request");
-	await page.goBack();
-	await page.getByText("no passing result", { exact: false }).first().waitFor();
+	await page.goto(new URL("#initiative/release", address).href);
+	await page.getByRole("heading", { name: "Dashboard release" }).waitFor();
+	await page
+		.locator("#sub-objectives")
+		.getByText("Waiting for", { exact: false })
+		.first()
+		.waitFor();
 	if (evidence)
 		await page.screenshot({ path: join(evidence, "initiative.png") });
 	await page

@@ -114,8 +114,7 @@ try {
 	const submit = async (text: string, runtime = "codex", auto = true) => {
 		await page.goto(new URL("#home", web.address).href);
 		await page
-			.locator("#view")
-			.getByRole("button", { name: "New request", exact: true })
+			.getByRole("button", { name: "New objective", exact: true })
 			.click();
 		const form = page.locator("#factoryDialog form");
 		await form.getByRole("textbox", { name: "Request" }).fill(text);
@@ -145,9 +144,9 @@ try {
 			});
 		}
 
-		await form.getByRole("button", { name: "Submit request" }).click();
+		await form.getByRole("button", { name: "Create objective" }).click();
 		await page.waitForURL("**/#request/*");
-		await page.getByRole("heading", { name: text, exact: true }).waitFor();
+		await page.getByRole("main").getByRole("heading", { level: 1 }).waitFor();
 		const item = requests().find((request) => request.text.startsWith(text));
 		assert.ok(item);
 		assert.equal(new URL(page.url()).hash, `#request/${item.id}`);
@@ -205,6 +204,7 @@ try {
 			(value) => !!value?.objective,
 			"simple admission",
 		);
+		assert.ok(item);
 		const id = item?.objective;
 		const read = () =>
 			core.call({ method: "objective.get", params: { id } }) as {
@@ -223,7 +223,20 @@ try {
 			assert.equal(read().owner, null);
 		}
 		assert.match(read().intent, /Requirement: Preserve the label/);
-		await page.getByRole("link", { name: "Open objective" }).waitFor();
+		await page.locator("#objective-body").waitFor();
+		assert.equal(new URL(page.url()).hash, `#request/${item.id}`);
+		await page
+			.getByRole("main")
+			.getByRole("heading", { level: 1, name: text })
+			.waitFor();
+		await page.goto(new URL("#all", web.address).href);
+		assert.equal(
+			await page
+				.locator("#rows")
+				.getByRole("link", { name: new RegExp(text) })
+				.count(),
+			1,
+		);
 	}
 
 	await submit("Please prototype the existing filter");
@@ -289,8 +302,8 @@ try {
 			};
 		};
 	const requestHash = `#request/${intake.id}`;
-	const planHash = `#initiative/${intake.id}`;
-	await page.getByRole("link", { name: "Review plan", exact: true }).waitFor();
+
+	await page.locator("#sub-objectives").waitFor();
 	if (evidence) {
 		await page.evaluate(() => document.fonts.ready.then(() => undefined));
 		await page.screenshot({
@@ -299,21 +312,28 @@ try {
 		});
 	}
 	await page.goto(new URL("#home", web.address).href);
-	const planFromHome = page.getByRole("link", {
-		name: "Review plan",
-		exact: true,
+	await page.locator('#status-views a[href="#decision"]').click();
+	const proposal = page.locator("#rows").getByRole("link", {
+		name: /Fixture dashboard initiative.*Plan awaiting approval/,
 	});
-	assert.equal(await planFromHome.getAttribute("href"), planHash);
-	await planFromHome.press("Enter");
+	await proposal.waitFor();
+	assert.equal(await proposal.getAttribute("href"), requestHash);
+	await proposal.press("Enter");
 	await page
 		.getByRole("heading", { name: "Fixture dashboard initiative" })
 		.waitFor();
 	await page
 		.getByText("Awaiting approval · Revision 1", { exact: false })
 		.waitFor();
-	await page.getByRole("link", { name: "Back to request" }).click();
+	await page
+		.getByRole("main")
+		.getByText("An initiative to deliver a design, API and dashboard", {
+			exact: false,
+		})
+		.first()
+		.waitFor();
 	assert.equal(new URL(page.url()).hash, requestHash);
-	await page.goBack();
+	await page.goto(new URL(`#initiative/${intake.id}`, web.address).href);
 	await page
 		.getByRole("heading", { name: "Fixture dashboard initiative" })
 		.waitFor();
@@ -518,7 +538,7 @@ try {
 	await page.reload();
 	await page.getByText("Verified on target", { exact: true }).waitFor();
 	await page.getByText("Revise proposal", { exact: true }).click();
-	await page.getByLabel("Initiative title").fill("Revised dashboard delivery");
+	await page.getByLabel("Objective title").fill("Revised dashboard delivery");
 	await page
 		.getByRole("button", { name: "Save new proposal revision" })
 		.click();

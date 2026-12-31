@@ -7,8 +7,8 @@ function moveFocus(motion) {
 	const nav = document.getElementById("nav");
 	const root = active.closest("#rail") ? nav : document.getElementById("view");
 	const rows = root.querySelector("#rows");
-	const queue = [...(rows?.querySelectorAll(".queueRow") ?? [])];
-	const visible = queue.filter((item) => !item.closest("details:not([open])"));
+	const queue = [...(rows?.querySelectorAll("a.queueRow") ?? [])];
+	const visible = queue.filter((item) => item.checkVisibility());
 	const targets = queue.length
 		? visible.length
 			? visible
@@ -151,6 +151,25 @@ export function installKeyboard({
 		if (event.ctrlKey && !event.shiftKey && (key === "d" || key === "u")) {
 			event.preventDefault();
 			scrollHalfPage(key === "d" ? 1 : -1);
+			return;
+		}
+		if (!modified && (key === "ArrowRight" || key === "ArrowLeft")) {
+			const branch = event.target.closest(".objective-branch");
+			const toggle = branch?.querySelector(".branch-toggle");
+			if (
+				toggle &&
+				(key === "ArrowRight") !==
+					(toggle.getAttribute("aria-expanded") === "true")
+			) {
+				event.preventDefault();
+				toggle.click();
+			} else if (key === "ArrowLeft" && event.target.closest(".child-rows")) {
+				event.preventDefault();
+				event.target
+					.closest(".child-rows")
+					.previousElementSibling.querySelector("a")
+					.focus();
+			}
 			return;
 		}
 		if (modified || !enabled) return;
