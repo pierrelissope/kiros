@@ -13,6 +13,7 @@ import { markdown, type Review, reviewPath } from "./review";
 import { serve } from "./server";
 import { checkForAutomaticUpdate, followWebUpdates, update } from "./update";
 import { serveWeb, webPort } from "./web";
+import { bugFixGuide, canShareBugFix, shareBugFix } from "./workflows";
 
 const workflowMethods = new Set([
 	"request.submit",
@@ -59,7 +60,7 @@ const workflowMethods = new Set([
 const help = `Kiros · a local software factory
 
   kiros update [--auto | --no-auto]  Update Kiros or toggle automatic updates for the CLI and web server (alias: upgrade)
-  kiros setup [--local | --versioned]  Configure practices or choose how to store .kiros/
+  kiros setup [--local | --versioned | --share-bug-fix]  Configure project practices
   kiros private-practice list
   kiros private-practice add "TEXT"
   kiros private-practice update ID REVISION "TEXT"
@@ -110,7 +111,7 @@ const help = `Kiros · a local software factory
   kiros serve                   Serve the same API on a local Unix socket
   kiros web [--port PORT]       Open a local HTTP server for the factory web client
   kiros skill [NAME]             List bundled skills or print a skill file path
-  kiros playbook [NAME]          List bundled playbooks or print a playbook file path
+  kiros playbook [NAME]          List playbooks or print the resolved file path
   kiros install-skills          Enable the Kiros skills for Codex and Claude Code`;
 
 // Shared by every command that takes `--flag value` pairs.
@@ -174,6 +175,16 @@ async function setup(core: Kiros, flag?: string) {
 		practices: Practices;
 		storage: string;
 	};
+	if (flag === "--share-bug-fix") {
+		if (storage !== "git" || !(await shareBugFix(root)))
+			throw Error(
+				`Cannot create .kiros/${bugFixGuide}. Use Git storage and a new, unignored file.`,
+			);
+		console.log(
+			`Created .kiros/${bugFixGuide}. Commit it to share the playbook.`,
+		);
+		return;
+	}
 	if (flag) {
 		const mode = flag === "--local" ? "local" : "git";
 		core.call({
@@ -248,6 +259,21 @@ async function setup(core: Kiros, flag?: string) {
 				params: { practices: proposed, previous: practices, storage: mode },
 			});
 			console.log(storageMessage(mode));
+			if (
+				mode === "git" &&
+				canShareBugFix(root) &&
+				(
+					await ask(
+						`Copy the bundled bug-fix method to .kiros/${bugFixGuide} for Git sharing? (y/n)`,
+						"n",
+					)
+				).toLowerCase() === "y" &&
+				(await shareBugFix(root))
+			) {
+				console.log(
+					`Created .kiros/${bugFixGuide}. Commit it to share the playbook.`,
+				);
+			}
 		}
 	} finally {
 		input.close();
@@ -304,8 +330,13 @@ async function main() {
 	try {
 		if (cmd === "setup" || !cmd) {
 			if (args.length) {
-				if (args.length !== 1 || !["--local", "--versioned"].includes(args[0]))
-					throw Error("Usage: kiros setup [--local | --versioned]");
+				if (
+					args.length !== 1 ||
+					!["--local", "--versioned", "--share-bug-fix"].includes(args[0])
+				)
+					throw Error(
+						"Usage: kiros setup [--local | --versioned | --share-bug-fix]",
+					);
 				return await setup(core, args[0]);
 			}
 			if (!process.stdin.isTTY) {

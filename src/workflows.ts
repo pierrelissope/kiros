@@ -14,6 +14,39 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { git } from "./project";
+import { saveGuide } from "./project-memory";
+
+export const bugFixGuide = "playbooks/bug-fix.md";
+
+function projectBugFix(root: string) {
+	const memory = join(root, ".kiros");
+	const guides = join(memory, "playbooks");
+	for (const path of [memory, guides]) {
+		const stat = lstatSync(path, { throwIfNoEntry: false });
+		if (stat && !stat.isDirectory()) return null;
+	}
+	const file = join(memory, bugFixGuide);
+	try {
+		git(root, "check-ignore", "--no-index", "--quiet", "--", file);
+		return null;
+	} catch (error) {
+		if ((error as { status?: number }).status !== 1) throw error;
+	}
+	return { file, stat: lstatSync(file, { throwIfNoEntry: false }) };
+}
+
+export function canShareBugFix(root: string) {
+	const guide = projectBugFix(root);
+	return guide !== null && !guide.stat;
+}
+
+export async function shareBugFix(root: string) {
+	const bundled = await workflows("playbook", ["bug-fix"], null);
+	if (!canShareBugFix(root)) return false;
+	saveGuide(root, bugFixGuide, readFileSync(bundled, "utf8"), null);
+	return true;
+}
 
 async function workflowRoot() {
 	if (!Bun.main.startsWith("/$bunfs/"))
@@ -48,7 +81,11 @@ async function workflowRoot() {
 	return root;
 }
 
-export async function workflows(kind: "skill" | "playbook", args: string[]) {
+export async function workflows(
+	kind: "skill" | "playbook",
+	args: string[],
+	cwd: string | null = process.cwd(),
+) {
 	const root = await workflowRoot();
 	const skills = join(root, "pstack/skills");
 	const playbooks = join(skills, "poteto-mode/playbooks");
@@ -73,6 +110,16 @@ export async function workflows(kind: "skill" | "playbook", args: string[]) {
 		throw Error(
 			`Unknown ${kind}: ${args[0]}. Run kiros ${kind} to list names.`,
 		);
+	if (kind === "playbook" && args[0] === "bug-fix" && cwd !== null) {
+		let projectRoot: string;
+		try {
+			projectRoot = git(cwd, "rev-parse", "--show-toplevel").trim();
+		} catch {
+			return path;
+		}
+		const guide = projectBugFix(projectRoot);
+		if (guide?.stat?.isFile()) return guide.file;
+	}
 	return path;
 }
 
