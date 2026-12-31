@@ -292,19 +292,19 @@ kbd {
 	overscroll-behavior: none;
 }
 @media (min-height: 18rem) and (min-width: 22.5rem), (min-height: 21rem) {
-	#view:has(> #rows) > :not(#rows) {
+	:is(#view, #objective-queue):has(> #rows) > :not(#rows) {
 		flex-shrink: 0;
 	}
-	#view:has(> #rows) {
+	:is(#view, #objective-queue):has(> #rows) {
 		display: flex;
 		flex-direction: column;
 		overflow: clip;
 	}
-	#view:has(> #rows) > .columns,
+	:is(#view, #objective-queue):has(> #rows) > .columns,
 	#rows {
 		scrollbar-gutter: stable;
 	}
-	#view:has(> #rows) > .columns {
+	:is(#view, #objective-queue):has(> #rows) > .columns {
 		overflow-y: hidden;
 	}
 	#rows {
@@ -2008,5 +2008,136 @@ button.hit {
 @media (max-width: 780px) {
 	#status-views {
 		padding-inline: 14px;
+	}
+}
+
+#view:has(> #objective-queue) {
+	display: flex;
+	overflow: clip;
+	container: objectives / inline-size;
+}
+#objective-queue {
+	flex: 1;
+	min-width: 0;
+	overflow: auto;
+}
+#objective-queue:has(+ #objective-panel) {
+	container: queue / inline-size;
+}
+#objective-panel {
+	padding: 0;
+	position: relative;
+	flex: none;
+	border-left: 1px solid var(--edge);
+	background: var(--paper);
+}
+#panel-content {
+	height: 100%;
+	overflow: auto;
+	container: panel / size;
+}
+@media (min-height: 32rem) {
+	#panel-content:has(> #objective-body) {
+		display: flex;
+		flex-direction: column;
+		overflow: clip;
+	}
+}
+#panel-controls hr {
+	position: absolute;
+	inset: 0 auto 0 -6px;
+	width: 11px;
+	border: 0;
+	margin: 0;
+	cursor: col-resize;
+	touch-action: none;
+	z-index: 1;
+}
+#panel-controls hr::after {
+	content: "";
+	position: absolute;
+	inset: calc(50% - 20px) 4px;
+	background: var(--control-border);
+	border-radius: 2px;
+}
+#panel-controls hr:is(:hover, :focus-visible, :active)::after {
+	background: var(--blue);
+}
+#panel-close {
+	position: absolute;
+	top: 12px;
+	right: 14px;
+	padding: 6px;
+	z-index: 1;
+}
+#panel-content .back {
+	max-width: calc(100% - 40px);
+	overflow-wrap: anywhere;
+}
+@container objectives (width < 720px) {
+	#objective-queue:has(+ #objective-panel),
+	#panel-controls hr {
+		display: none;
+	}
+	#objective-panel {
+		min-width: 100%;
+		max-width: 100%;
+		border: 0;
+	}
+}
+@container panel (width < 670px) {
+	#panel-content .split {
+		display: flex;
+		flex-direction: column-reverse;
+		align-items: stretch;
+	}
+	#panel-content .inspector {
+		position: static;
+		max-height: none;
+		border: 0;
+		border-bottom: 1px solid var(--edge);
+	}
+}
+@container queue (width < 660px) {
+	.head {
+		flex-wrap: wrap;
+		padding-bottom: 8px;
+	}
+	.toolbar {
+		flex: 1 1 280px;
+	}
+	.toolbar .lookup {
+		min-width: 0;
+		flex: 1;
+	}
+	.toolbar .lookup input {
+		width: 100%;
+	}
+	.columns,
+	.queueRow {
+		grid-template-columns: minmax(0, 1fr) 70px;
+		gap: 2px 6px;
+	}
+	.queueRow {
+		padding-block: 8px;
+	}
+	.columns span:nth-child(2),
+	.columns span:nth-child(3) {
+		display: none;
+	}
+	.queueRow .signal {
+		grid-column: 1;
+		grid-row: 2;
+		padding-left: 24px;
+		overflow-wrap: anywhere;
+	}
+	.queueRow .agent {
+		grid-column: 2;
+		grid-row: 2;
+		display: flex;
+	}
+	.queueRow .mini {
+		grid-column: 2;
+		grid-row: 1;
 	}
 }

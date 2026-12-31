@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 
 import { interactions, Overlays } from "./interactions";
 
+import { objectives } from "./objectives";
+
 type Project = { id: string; name: string };
 let projects: Project[] = [];
 let selectedPath = location.pathname;
@@ -97,8 +99,14 @@ async function loadProjects(refreshCommands: () => void) {
 	refreshCommands();
 }
 start({
-	...interactions(() =>
-		projects
+	...objectives,
+	...interactions(() => [
+		{
+			label: "Open legacy interface",
+			icon: "list",
+			href: `./${location.hash}`,
+		},
+		...projects
 			.filter(({ id }) => path(id) !== location.pathname)
 			.map(({ id, name }) => ({
 				label: `Switch to ${name}`,
@@ -106,7 +114,7 @@ start({
 				href: projectLink(path(id)),
 				switchProject,
 			})),
-	),
+	]),
 	projects: loadProjects,
 	projectChanged(target = location.pathname) {
 		selectedPath = target;

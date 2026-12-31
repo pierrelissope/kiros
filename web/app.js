@@ -39,6 +39,7 @@ import {
 	pullRequestLabel,
 	selectControl,
 	statusIcon,
+	statusSymbols,
 } from "./ui.js";
 
 import { openWorkerTerminal } from "./workers.js";
@@ -94,6 +95,9 @@ function rememberObjective(id) {
 }
 let lastContent = "";
 let lastRows = "";
+let queueHash = "#all";
+let disposePanel;
+let returnTo;
 let lastNav = "";
 let requestVersion = 0;
 let reading = false;
@@ -230,6 +234,7 @@ if ($("#rail [data-react]")) {
 }
 applyView(updateView);
 function applyView(view) {
+	queueHash = view?.queueHash ?? "#all";
 	query = view?.query ?? "";
 	agent = view?.agent ?? "";
 	selectedStep = view?.selectedStep ?? "";
@@ -254,6 +259,7 @@ function snapshot() {
 	].map((selector) => [selector, $(selector)?.scrollTop]);
 	return {
 		hash: project.hash || "#all",
+		queueHash,
 		query,
 		agent,
 		selectedStep,
@@ -311,8 +317,8 @@ async function request(signal, method, params = {}) {
 	if (!response.ok) throw Error(result.error || "The factory is unavailable.");
 	return result;
 }
-function route() {
-	const [hash, search] = location.hash.slice(1).split("?", 2);
+function route(fragment = location.hash) {
+	const [hash, search] = fragment.slice(1).split("?", 2);
 	const params = new URLSearchParams(search);
 	if (hash.startsWith("initiative/"))
 		return { screen: "requests", planId: decodeURIComponent(hash.slice(11)) };
@@ -458,12 +464,12 @@ function matchesView(job, key) {
 		return group(job) === "failed" || job.phase === "needs_attention";
 	return group(job) === key;
 }
-function toolbar(screen) {
+function agentFilter() {
 	const runtimes = [
 		...new Set(overview.objectives.map((j) => j.ownerRuntime).filter(Boolean)),
 	].sort();
 	if (agent && !runtimes.includes(agent)) runtimes.push(agent);
-	const ownerSelect = selectControl({
+	return selectControl({
 		name: "owner",
 		label: "Filter by agent",
 		value: agent,
@@ -472,6 +478,10 @@ function toolbar(screen) {
 			...runtimes.map((value) => ({ value, label: names[value] || value })),
 		],
 	});
+}
+
+function toolbar(screen) {
+	const ownerSelect = agentFilter();
 	const tabs = views.map(
 		(key) =>
 			`<a href="#${key}" ${screen === key ? 'aria-current="page"' : ""}>${key === "all" ? "All" : groups[key]}<span id="count-${key}"></span></a>`,
@@ -490,28 +500,50 @@ function queueSignal(job, screen) {
 		return runningActivity(job) || signal(job);
 	return signal(job);
 }
-function queueRow(job, screen, child = false) {
-	const text = esc(queueSignal(job, screen));
+function queueRow(job, screen) {
 	const state =
 		!job.children && (screen === "running" || screen === "failed")
 			? screen
 			: group(job);
-	const runtime = job.ownerRuntime
-		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
-		: "";
-	const content = `<span class="queueTitle">${statusIcon(state, "activity-icon")}<b>${esc(job.title)}</b></span>
- <span class="signal" title="${text}">${text}</span><span class="agent">${runtime}</span><span class="mini">${job.children ? icon("git-branch") + (job.plan.assignments.length || job.plan.proposed.length) : miniProgress(job)}</span>`;
+	return {
+		path: job.path,
+		title: job.title,
+		state,
+		symbol: statusSymbols[state],
+		signal: queueSignal(job, screen),
+		agent: names[job.ownerRuntime] || job.ownerRuntime,
+		active: Boolean(job.ownerRuntime && isInProgress(job)),
+		progress: job.progress,
+		steps: job.steps?.map((step, position) => ({ ...step, position })),
+		branch: job.children && {
+			id: `children-${encodeURIComponent(job.request.id)}`,
+			count: job.plan.assignments.length || job.plan.proposed.length,
+			expanded:
+				openParents.has(job.path) ||
+				(Boolean(screen !== "all" || query.trim() || agent) &&
+					!foldedMatches.has(job.path)),
+			rows: job.children.map((part) =>
+				queueRow(
+					part,
+					screen === "running" && isInProgress(part) ? "running" : "all",
+				),
+			),
+		},
+	};
+}
+
+function legacyRow(job, child = false) {
+	const text = esc(job.signal);
+	const runtime = job.agent ? icon("terminal") + esc(job.agent) : "";
+	const content = `<span class="queueTitle">${statusIcon(job.state, "activity-icon")}<b>${esc(job.title)}</b></span>
+ <span class="signal" title="${text}">${text}</span><span class="agent">${runtime}</span><span class="mini">${job.branch ? icon("git-branch") + job.branch.count : miniProgress(job)}</span>`;
 	const css = `queueRow${child ? " child-row" : ""}`;
 	if (!job.path) return `<div class="${css}">${content}</div>`;
 	const link = `<a class="${css}" href="${esc(job.path)}">${content}</a>`;
-	if (!job.children?.length) return link;
-	const expanded =
-		openParents.has(job.path) ||
-		(Boolean(screen !== "all" || query.trim() || agent) &&
-			!foldedMatches.has(job.path));
-	const id = `children-${encodeURIComponent(job.request.id)}`;
+	if (!job.branch?.rows.length) return link;
+	const { expanded, id, rows } = job.branch;
 	return `<div class="objective-branch"><button type="button" class="branch-toggle" data-action="branch" data-id="${esc(job.path)}" aria-label="Sub-objectives of ${esc(job.title)}" aria-expanded="${expanded}" aria-controls="${id}">${icon("caret-right")}</button>${link}</div>
- <div role="group" aria-label="${esc(job.title)}" class="child-rows" id="${id}" ${expanded ? "" : "hidden"}>${job.children.map((part) => queueRow(part, screen === "running" && isInProgress(part) ? "running" : "all", true)).join("")}</div>`;
+ <div role="group" aria-label="${esc(job.title)}" class="child-rows" id="${id}" ${expanded ? "" : "hidden"}>${rows.map((part) => legacyRow(part, true)).join("")}</div>`;
 }
 
 function searchable(job) {
@@ -530,7 +562,7 @@ function searchable(job) {
 }
 
 function updateRows() {
-	const { screen, pendingPlans } = route();
+	const { screen, pendingPlans } = queuePage();
 	const needle = query.trim().toLocaleLowerCase();
 	const byStatus = new Map(views.map((key) => [key, 0]));
 	const visible = [];
@@ -555,52 +587,83 @@ function updateRows() {
 		);
 		visible.push(parts?.length ? { ...job, children: parts } : job);
 	}
+	const sections = [];
+	for (const [key, label] of Object.entries(groups)) {
+		const jobs = visible
+			.filter((j) => (screen === "all" ? group(j) === key : key === screen))
+			.sort((a, b) => newestFirst(a, b, key));
+		if (!jobs.length) continue;
+		sections.push({
+			key,
+			label: key === "decision" ? "Decisions and approvals" : label,
+			symbol: statusSymbols[key],
+			mode:
+				screen === "all"
+					? "group"
+					: views.includes(screen)
+						? "rows"
+						: "heading",
+			open: !collapsedGroups.has(key),
+			rows: jobs.map((job) => queueRow(job, screen)),
+		});
+	}
+	if (interactions) {
+		interactions.rows(
+			$("#objective-queue"),
+			sections,
+			{
+				query,
+				agentFilter: agentFilter(),
+				tabs: views.map((key) => ({
+					key,
+					label: key === "all" ? "All" : groups[key],
+					current: key === screen,
+					count: byStatus.get(key),
+				})),
+			},
+			Boolean(roots.length),
+			clearFilters,
+		);
+		return;
+	}
 	for (const [key, n] of byStatus) {
 		const count = document.getElementById(`count-${key}`);
 		count.textContent = n;
 		count.parentElement.hidden = key === "stopped" && !n && screen !== key;
 	}
 
-	const focusedGroup = screen !== "all";
-	const sections = Object.entries(groups).map(([key, label]) => {
-		const jobs = visible
-			.filter((j) => (focusedGroup ? key === screen : group(j) === key))
-			.sort((a, b) => newestFirst(a, b, key));
-		if (!jobs.length) return "";
-		const heading = `${statusIcon(key)}${key === "decision" ? "Decisions and approvals" : label}<small>${jobs.length}</small>`;
-		const rows = jobs.map((job) => queueRow(job, screen)).join("");
-		if (screen !== "all")
-			return views.includes(screen)
-				? rows
-				: `<div class="group ${key}">${heading}</div>${rows}`;
-		return `<details data-objective-group="${key}"${collapsedGroups.has(key) ? "" : " open"}>
-			<summary class="group ${key}" id="group-${key}">${heading}${icon("caret-down", "group-toggle")}</summary>${rows}
-		</details>`;
-	});
 	const html =
-		sections.join("") ||
-		(interactions
-			? `<div data-empty-queue="${Boolean(roots.length)}"></div>`
-			: `<p class="empty">${roots.length ? "No objectives match this view." : "Choose New objective to get started."}</p>`);
+		sections
+			.map(({ key, label, mode, open, rows }) => {
+				const heading = `${statusIcon(key)}${label}<small>${rows.length}</small>`;
+				const content = rows.map((job) => legacyRow(job)).join("");
+				if (mode === "rows") return content;
+				if (mode === "heading")
+					return `<div class="group ${key}">${heading}</div>${content}`;
+				return `<details data-objective-group="${key}"${open ? " open" : ""}>
+			<summary class="group ${key}" id="group-${key}">${heading}${icon("caret-down", "group-toggle")}</summary>${content}
+		</details>`;
+			})
+			.join("") ||
+		`<p class="empty">${roots.length ? "No objectives match this view." : "Choose New objective to get started."}</p>`;
 	if (html !== lastRows || !$("#rows").childElementCount) {
 		$("#rows").innerHTML = html;
 		lastRows = html;
-		const empty = $("[data-empty-queue]");
-		if (empty)
-			interactions.empty(empty, Boolean(roots.length), () => {
-				query = "";
-				agent = "";
-				lastContent = "";
-				if (location.hash !== "#all") {
-					window.addEventListener("hashchange", () => $("#query")?.focus(), {
-						once: true,
-					});
-					location.hash = "#all";
-				} else {
-					render();
-					$("#query").focus();
-				}
-			});
+	}
+}
+
+function clearFilters() {
+	query = "";
+	agent = "";
+	lastContent = "";
+	if (location.hash !== "#all") {
+		window.addEventListener("hashchange", () => $("#query")?.focus(), {
+			once: true,
+		});
+		location.hash = "#all";
+	} else {
+		render();
+		$("#query").focus();
 	}
 }
 function focusSelector(element) {
@@ -702,6 +765,70 @@ function requestView() {
 		: requestDetail(request, summary, dispatch);
 }
 
+function isQueue(screen) {
+	return screen === "all" || Object.hasOwn(groups, screen);
+}
+
+function queuePage() {
+	return interactions ? route(queueHash) : route();
+}
+
+function closePanel() {
+	location.hash = queueHash;
+}
+
+function renderWorkspace(view, screen) {
+	const detail = screen === "objective" || screen === "requests";
+	if (!detail && !isQueue(screen)) {
+		disposePanel?.(false);
+		disposePanel = undefined;
+		return view;
+	}
+	if (!detail) queueHash = location.hash || "#all";
+	let queue = $("#objective-queue");
+	if (!queue) {
+		queue = document.createElement("div");
+		queue.id = "objective-queue";
+		view.replaceChildren(queue);
+	}
+	updateRows();
+	const exiting = $("#objective-panel")?.inert;
+	if (!detail) {
+		if (!exiting) disposePanel?.();
+		return null;
+	}
+	if (exiting) disposePanel(false);
+	if (!disposePanel) {
+		const panel = document.createElement("aside");
+		panel.id = "objective-panel";
+		panel.setAttribute("aria-label", "Objective details");
+		panel.innerHTML =
+			'<div id="panel-controls"></div><div id="panel-content"></div>';
+		view.append(panel);
+		disposePanel = interactions.panel(panel, project.path, closePanel, () => {
+			disposePanel = undefined;
+			if (
+				isQueue(route().screen) &&
+				!modal.open &&
+				queue.isConnected &&
+				(document.activeElement === document.body ||
+					panel.contains(document.activeElement))
+			) {
+				const row =
+					returnTo &&
+					queue.querySelector(`a.queueRow[href="${CSS.escape(returnTo)}"]`);
+				(row?.checkVisibility() ? row : $("#query")).focus({
+					preventScroll: true,
+				});
+			}
+			returnTo = undefined;
+		});
+		if (!queue.checkVisibility() && queue.contains(document.activeElement))
+			$("#panel-close").focus();
+	}
+	return $("#panel-content");
+}
+
 function render() {
 	const page = route();
 	const { screen, decision } = page;
@@ -730,8 +857,11 @@ function render() {
 		"Objectives";
 	$("#path").textContent = `${overview.project || "Factory"} / ${label}`;
 	document.title = `${label} · Kiros`;
+	const content = interactions ? renderWorkspace(view, screen) : view;
 	let html;
-	if (screen === "objective" || (screen === "requests" && objective)) {
+	if (!content) {
+		lastContent = "queue";
+	} else if (screen === "objective" || (screen === "requests" && objective)) {
 		const parent = orchestration?.root?.children ? orchestration.root : null;
 		html = objective
 			? objectiveView(objective, {
@@ -754,9 +884,10 @@ function render() {
 	} else {
 		html = toolbar(screen);
 	}
-	if (html !== lastContent) {
+	if (content && html !== lastContent) {
 		// Keep an active queue filter editable when only the data changes.
 		if (
+			interactions ||
 			!lastContent ||
 			screen === "objective" ||
 			(screen !== "all" && Object.hasOwn(pages, screen)) ||
@@ -766,27 +897,26 @@ function render() {
 		) {
 			const viewScroll =
 				(screen === "objective" || screen === "requests") && lastContent
-					? ["#view", ".detailHead", "#objective-body"].map((selector) => [
-							selector,
-							$(selector)?.scrollTop,
-						])
+					? [`#${content.id}`, ".detailHead", "#objective-body"].map(
+							(selector) => [selector, $(selector)?.scrollTop],
+						)
 					: [];
 			const folded =
-				lastContent && view.querySelector("#sub-objectives:not([open])");
+				lastContent && content.querySelector("#sub-objectives:not([open])");
 			const expanded = new Set(
 				lastContent
-					? Array.from(view.querySelectorAll("details[open]"), (el) => el.id)
+					? Array.from(content.querySelectorAll("details[open]"), (el) => el.id)
 					: [],
 			);
-			const draft = view.querySelector("#initiative-edit[open] form");
-			const authorization = view.querySelector(
+			const draft = content.querySelector("#initiative-edit[open] form");
+			const authorization = content.querySelector(
 				'[data-initiative-action="initiative.begin"]',
 			);
-			const correction = view.querySelector(
+			const correction = content.querySelector(
 				'[data-initiative-action="initiative.correct"]',
 			);
-			view.innerHTML = html;
-			const nextAuthorization = view.querySelector(
+			content.innerHTML = html;
+			const nextAuthorization = content.querySelector(
 				'[data-initiative-action="initiative.begin"]',
 			);
 			if (
@@ -818,7 +948,7 @@ function render() {
 				nextAuthorization.elements.runtime.value =
 					authorization.elements.runtime.value;
 			}
-			const nextCorrection = view.querySelector(
+			const nextCorrection = content.querySelector(
 				'[data-initiative-action="initiative.correct"]',
 			);
 			if (
@@ -840,7 +970,7 @@ function render() {
 					);
 				}
 			}
-			const editor = view.querySelector("#initiative-edit form");
+			const editor = content.querySelector("#initiative-edit form");
 			if (
 				editor &&
 				draft &&
@@ -849,11 +979,11 @@ function render() {
 			) {
 				editor.replaceWith(draft);
 			} else bindProposal(editor);
-			for (const details of view.querySelectorAll("details"))
+			for (const details of content.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
 			if (folded)
-				view.querySelector("#sub-objectives")?.removeAttribute("open");
-			bindObjectiveIntent(view);
+				content.querySelector("#sub-objectives")?.removeAttribute("open");
+			bindObjectiveIntent(content);
 			for (const [selector, top] of viewScroll)
 				if (top) $(selector)?.scrollTo({ top });
 			lastContent = html;
@@ -873,7 +1003,7 @@ function render() {
 	}
 	const rows = $("#rows");
 	if (rows) {
-		updateRows();
+		if (!interactions) updateRows();
 		if (rows !== rowsBefore)
 			$("#status-views [aria-current]")?.scrollIntoView({
 				block: "nearest",
@@ -1835,7 +1965,7 @@ document.addEventListener("click", (event) => {
 			isCurrent: () => route().screen === "settings" && !modal.open,
 		}).catch(report);
 	} else if (action === "new") newRequest();
-	else if (action === "queue") location.hash = "#all";
+	else if (action === "queue") closePanel();
 	else if (action === "show-plan-controls") {
 		const controls = $("#plan-controls");
 		controls.open = true;
@@ -1932,14 +2062,20 @@ window.addEventListener("hashchange", (event) => {
 	review = null;
 	orchestration = null;
 	lastContent = "";
-	if (
-		!$("#rows") ||
-		!(route().screen === "all" || Object.hasOwn(groups, route().screen))
-	) {
+	const { screen } = route();
+	const keepQueue =
+		interactions &&
+		$("#objective-queue") &&
+		(isQueue(screen) || screen === "objective" || screen === "requests");
+	if (disposePanel && isQueue(screen))
+		returnTo = $("#rows a[aria-current]")?.getAttribute("href");
+	if (!keepQueue && (!$("#rows") || !isQueue(screen))) {
 		query = "";
 		agent = "";
+		queueHash = "#all";
 	}
-	foldedMatches.clear();
+	if (!keepQueue || (isQueue(screen) && queueHash !== location.hash))
+		foldedMatches.clear();
 	toggleMenu(false);
 	render();
 	if (!route().decision) $("#view").scrollTo(0, 0);
@@ -1963,6 +2099,8 @@ export function start(components) {
 }
 function loadProject() {
 	if (interactions) {
+		disposePanel?.(false);
+		disposePanel = undefined;
 		$("#view").replaceChildren();
 		beginLoading();
 	}
