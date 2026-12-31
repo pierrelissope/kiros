@@ -3,6 +3,7 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="dark">
 	<title>Read review · Kiros</title>
 	<link rel="stylesheet" href="/factory.css">
 	<link rel="stylesheet" href="/reader.css">
@@ -10,10 +11,21 @@
 </head>
 <body class="reader">
 	<header id="reader-nav"></header>
-	<p id="reader-status" role="status">Loading review…</p>
+	<p id="reader-status" role="status"></p>
 	<main class="reader-layout">
-		<iframe id="artifact" title="Review artifact" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
-		<aside id="conversation" aria-label="Private review conversation" hidden></aside>
+		<iframe id="artifact" title="Review artifact" sandbox="allow-popups allow-popups-to-escape-sandbox allow-scripts"></iframe>
+		<aside id="reader-panel" aria-labelledby="reader-panel-title" hidden></aside>
 	</main>
+	<dialog id="accept-review" aria-labelledby="accept-review-title">
+		<form method="dialog">
+			<h2 id="accept-review-title">Mark this review as done?</h2>
+			<p></p>
+			<p class="reader-inline-status" role="alert"></p>
+			<div class="reader-footer-actions">
+				<button class="btn" type="submit" value="cancel" autofocus>Cancel</button>
+				<button class="btn primary" type="submit" value="accept">Mark as done</button>
+			</div>
+		</form>
+	</dialog>
 </body>
 </html>
