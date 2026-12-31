@@ -39,6 +39,33 @@ La première commande liste les playbooks disponibles. La deuxième affiche le c
 
 **Follow-up.** L’agent relit la review et repasse par le routeur. Expliquer un choix d’architecture peut demander une autre méthode que celle utilisée pour livrer la feature.
 
+## Partager la méthode de correction de bugs
+
+Lance `kiros setup` en mode Git et accepte la proposition de créer
+`.kiros/playbooks/bug-fix.md`. Tu peux aussi choisir cette option directement
+avec `kiros setup --share-bug-fix`. Setup copie la méthode fournie et préserve
+tout fichier existant. Relis et committe le guide pour le partager.
+
+Modifie le fichier dans Git ou dans **Project rules → Markdown guides** dans
+Kiros Web. Les deux modifient le même fichier dans leur checkout courant.
+Committe la modification et récupère-la dans le checkout où tu veux l’utiliser.
+
+| Où tu travailles | Comment utiliser la méthode |
+| --- | --- |
+| Objectif Kiros | Suis le routage habituel, puis lis le fichier indiqué par `kiros playbook bug-fix`. |
+| Claude Code ou Codex sans Kiros | Dans le checkout du projet, demande à l’agent de lire `.kiros/playbooks/bug-fix.md` et de suivre cette méthode pour le bug concerné. |
+
+`kiros playbook bug-fix` affiche le chemin du guide du projet si un fichier
+ordinaire et non ignoré par Git existe à cet emplacement. Sinon, il affiche
+le chemin de la version fournie avec Kiros. Le chemin indique la provenance.
+La même règle s’applique depuis un sous-répertoire. Les autres playbooks et
+les rôles Kiros utilisent leurs versions fournies avec Kiros.
+
+Le guide contient la méthode. Garde les reproductions exécutables et les
+vérifications dans les scripts ou les tests du projet. Kiros conserve le
+plan, les preuves et la revue. Garde les règles personnelles dans **Private
+practices**.
+
 ## Où garder une consigne ?
 
 | Portée | Où l’enregistrer |

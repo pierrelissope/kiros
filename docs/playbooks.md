@@ -39,6 +39,32 @@ The first command lists the catalog. The second prints the path to the exact ins
 
 **Follow-up.** The owner reads the saved review and routes the new request again. A request to explain a design choice can take a different path from the feature that prompted it.
 
+## Share the bug-fix method
+
+Run interactive `kiros setup` in Git mode and accept the offer to create
+`.kiros/playbooks/bug-fix.md`. You can also opt in with
+`kiros setup --share-bug-fix`. Setup copies the bundled method and preserves
+any existing file. Review and commit the guide to share it.
+
+Edit this file in Git or in **Project rules → Markdown guides** in Kiros Web.
+Both edit the same file in their current checkout. Commit an edit and bring it
+into the checkout where you want to use it.
+
+| Where you work | How to use the method |
+| --- | --- |
+| Kiros objective | Route normally, then read the file printed by `kiros playbook bug-fix`. |
+| Claude Code or Codex without Kiros | From the project checkout, ask the agent to read `.kiros/playbooks/bug-fix.md` and follow it for the specific bug. |
+
+`kiros playbook bug-fix` prints the path to the project guide when a regular,
+unignored file exists at that location. Otherwise it prints the bundled path.
+The path identifies which source you are reading. The same rule applies from
+subdirectories. Other playbooks and Kiros role workflows use their bundled
+versions.
+
+The guide contains the method. Keep executable reproductions and checks in
+the project's scripts or test suite. Kiros keeps the objective plan, evidence,
+and review. Keep personal rules in Private practices.
+
 ## Where a change belongs
 
 | What you want to keep | Where it goes |
