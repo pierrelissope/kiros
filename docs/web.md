@@ -1,5 +1,7 @@
 # Kiros Web
 
+To try the React interface, run `dist/kiros web` after `bun run build`, or use the installed CLI. Append `react` to the project URL printed by `kiros web`. Return to the original URL for the default interface. Both use the same local project and keyboard shortcuts.
+
 ## Open several repositories
 
 Run `kiros web` in each repository. The first terminal hosts the server. Later commands print the project link and exit. Visit `http://kiros.localhost:4242/` to see the projects. If your browser cannot resolve that name, replace only `kiros.localhost` with `127.0.0.1` in the printed link.

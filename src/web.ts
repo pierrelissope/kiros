@@ -48,15 +48,12 @@ import {
 } from "./web-workers";
 import type { WebProjects } from "./web-workspaces";
 
+declare const KIROS_REACT_JS: string;
+
 const instance = crypto.randomUUID();
+const index = String(html).replace("KIROS_WEB_INSTANCE", instance);
 const assets = new Map<string, [string, string | Blob]>([
-	[
-		"/",
-		[
-			"text/html; charset=utf-8",
-			String(html).replace("KIROS_WEB_INSTANCE", instance),
-		],
-	],
+	["/", ["text/html; charset=utf-8", index]],
 	["/basecoat.js", ["text/javascript", basecoat]],
 	["/read", ["text/html; charset=utf-8", String(readerHtml)]],
 	["/reader.css", ["text/css", readerCss]],
@@ -84,6 +81,14 @@ const assets = new Map<string, [string, string | Blob]>([
 	["/inter.woff2", ["font/woff2", Bun.file(interFont)]],
 	["/Inter-LICENSE.txt", ["text/plain", interLicense]],
 ]);
+
+if (typeof KIROS_REACT_JS !== "undefined") {
+	assets.set("/react", [
+		"text/html; charset=utf-8",
+		index.replace("app.js", "react.js"),
+	]);
+	assets.set("/react.js", ["text/javascript", KIROS_REACT_JS]);
+}
 
 const parameters = new Map<string, string[]>([
 	["web.overview", []],

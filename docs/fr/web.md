@@ -1,5 +1,7 @@
 # Kiros Web
 
+Pour essayer l’interface React, lance `dist/kiros web` après `bun run build` ou utilise la CLI installée. Ajoute `react` à la fin de l’adresse du projet indiquée par `kiros web`. Reviens à l’adresse initiale pour retrouver l’interface par défaut. Les deux utilisent le même projet local et les mêmes raccourcis clavier.
+
 ## Ouvrir plusieurs dépôts
 
 Lance `kiros web` dans chaque dépôt. Le premier terminal héberge le serveur. Les suivants affichent le lien du projet puis se ferment. Ouvre `http://kiros.localhost:4242/` pour retrouver les projets. Si ton navigateur ne reconnaît pas ce nom, remplace uniquement `kiros.localhost` par `127.0.0.1` dans le lien.
