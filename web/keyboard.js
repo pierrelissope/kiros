@@ -9,7 +9,9 @@ function moveFocus(motion) {
 		? nav
 		: (active.closest("#objective-panel") ?? document.getElementById("view"));
 	const rows = root.querySelector("#rows");
-	const queue = [...(rows?.querySelectorAll("a.queueRow") ?? [])];
+	const queue = rows?.checkVisibility()
+		? [...rows.querySelectorAll("a.queueRow")]
+		: [];
 	const visible = queue.filter((item) => item.checkVisibility());
 	const targets = queue.length
 		? visible.length

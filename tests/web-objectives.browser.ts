@@ -1,12 +1,36 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { Page } from "playwright";
 import { withCompiledWeb } from "./fixtures/compiled-web";
 import { isolateBrowserTest } from "./fixtures/isolated-path";
 
 isolateBrowserTest(import.meta.path);
 const evidence = process.env.KIROS_SCREENSHOTS;
 if (evidence) mkdirSync(evidence, { recursive: true });
+
+const narrow = { width: 390, height: 844 };
+
+async function checkDetailKeys(page: Page) {
+	const panel = page.locator("#objective-panel");
+	await page.locator("#rows").waitFor({ state: "hidden" });
+	const close = panel.getByRole("button", { name: "Close details" });
+	for (const [keys, target] of [
+		[["j"], close],
+		[["j"], panel.locator(".back")],
+		[["k"], close],
+		[["G"], panel.getByText("Worker sessions", { exact: true })],
+		[["g", "g"], close],
+	] as const) {
+		for (const key of keys) await page.keyboard.press(key);
+		assert(
+			await target.evaluate(
+				(el) => el.matches(":focus") && el.checkVisibility(),
+			),
+			`${keys.join("")} should focus ${target}`,
+		);
+	}
+}
 
 await withCompiledWeb(async (browser, address, register) => {
 	const second = register("manual", "Review the manual");
@@ -226,14 +250,27 @@ await withCompiledWeb(async (browser, address, register) => {
 		assert(await row.evaluate((el) => el.matches(":focus")));
 		await page.keyboard.press("Enter");
 		await panel.locator(".prerequisite").waitFor();
+		assert(await row.evaluate((el) => el.matches(":focus")));
+		await page.setViewportSize(narrow);
+		await checkDetailKeys(page);
 		await page.reload();
 		await panel.locator(".prerequisite").waitFor();
-		assert.equal(await width(), resized);
+		await checkDetailKeys(page);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.waitForFunction(
+			(expected) =>
+				document.getElementById("objective-panel")?.clientWidth === expected,
+			resized,
+		);
 		const other = await context.newPage();
+		await other.setViewportSize(narrow);
 		await other.goto(new URL("react#objective/release", second).href);
 		await other.getByRole("heading", { name: "Review the manual" }).waitFor();
-		assert.equal(
-			await other.locator("#objective-panel").evaluate((el) => el.clientWidth),
+		await checkDetailKeys(other);
+		await other.setViewportSize({ width: 1440, height: 900 });
+		await other.waitForFunction(
+			(expected) =>
+				document.getElementById("objective-panel")?.clientWidth === expected,
 			initial,
 		);
 		await other.keyboard.press("Control+k");
@@ -242,7 +279,7 @@ await withCompiledWeb(async (browser, address, register) => {
 		await other.getByRole("heading", { name: "Review the manual" }).waitFor();
 		assert.equal(await other.locator("#rail [data-react]").count(), 0);
 		await other.close();
-		await page.setViewportSize({ width: 390, height: 844 });
+		await page.setViewportSize(narrow);
 		await separator.waitFor({ state: "hidden" });
 		await panel.evaluate(async (el) => {
 			await Promise.all(
