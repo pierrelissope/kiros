@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "playwright";
+import { withCompiledWeb } from "./fixtures/compiled-web";
+import { isolateBrowserTest } from "./fixtures/isolated-path";
+
+isolateBrowserTest(import.meta.path);
+const evidence = process.env.KIROS_SCREENSHOTS;
+if (evidence) mkdirSync(evidence, { recursive: true });
+
+async function filter(page: Page, query: string, top: number) {
+	await page.getByRole("searchbox").fill(query);
+	await page.locator("#rows").evaluate((rows, y) => (rows.scrollTop = y), top);
+	assert.equal(
+		await page.locator("#rows").evaluate((rows) => rows.scrollTop),
+		top,
+	);
+}
+
+async function restored(page: Page, address: URL, query: string, top: number) {
+	await page.waitForURL(new URL("react#all", address).href);
+	await page.waitForFunction(
+		(y) => document.querySelector("#rows")?.scrollTop === y,
+		top,
+	);
+	assert.equal(await page.getByRole("searchbox").inputValue(), query);
+}
+
+async function holdOverview(page: Page, address: URL) {
+	const api = new URL("api", address).href;
+	const pending = page.waitForRequest(api);
+	const release = Promise.withResolvers<void>();
+	await page.route(
+		api,
+		async (route) => {
+			assert.equal(route.request().postDataJSON().method, "web.overview");
+			const response = await route.fetch();
+			await release.promise;
+			if (!route.request().failure()) await route.fulfill({ response });
+		},
+		{ times: 1 },
+	);
+	return { pending, release: release.resolve };
+}
+
+await withCompiledWeb(async (browser, project, register) => {
+	const docs = register("docs", "Check the manual");
+	assert.equal(project.origin, docs.origin);
+	assert.notEqual(project.pathname, docs.pathname);
+	const context = await browser.newContext();
+	context.setDefaultTimeout(5000);
+	const errors: string[] = [];
+	context.on("page", (tab) =>
+		tab.on("pageerror", (error) => errors.push(error.message)),
+	);
+	const page = await context.newPage();
+	const queue = new URL("react#all", project);
+	await page.goto(queue.href);
+	const notes = page
+		.locator("#rows")
+		.getByText("Review release notes", { exact: true });
+	const manual = page
+		.locator("#rows")
+		.getByText("Check the manual", { exact: true });
+	await notes.waitFor();
+	const selector = page.getByRole("combobox", { name: "Switch project" });
+	await selector.waitFor();
+	if (evidence) {
+		await page.evaluate(async () => {
+			await document.fonts.ready;
+		});
+		await page.screenshot({
+			path: join(evidence, "switcher.png"),
+			animations: "disabled",
+		});
+	}
+	for (const [address, title] of [
+		[project, "Review release notes"],
+		[docs, "Check the manual"],
+	] as const) {
+		for (let n = 1; n <= 18; n++) {
+			const response = await context.request.post(
+				new URL("api", address).href,
+				{
+					headers: { origin: address.origin },
+					data: {
+						method: "objective.add",
+						params: { id: `task-${n}`, intent: `${title} ${n}` },
+					},
+				},
+			);
+			assert(response.ok(), await response.text());
+		}
+	}
+	const other = await context.newPage();
+	await other.goto(queue.href);
+	await filter(other, "release", 48);
+	await page.reload();
+	await filter(page, "notes", 128);
+	await selector.waitFor();
+	const toDocs = "d";
+	const toProject = "p";
+	const refresh = await holdOverview(page, project);
+	await page.evaluate(() =>
+		document.dispatchEvent(new Event("visibilitychange")),
+	);
+	await refresh.pending;
+	const delayed = await holdOverview(page, docs);
+	await selector.press(toDocs);
+	await delayed.pending;
+	assert.equal(await notes.isVisible(), false);
+	await page.getByText("Loading objectives…").waitFor({ state: "attached" });
+	refresh.release();
+	await page.waitForURL(new URL("react*", docs).href);
+	await selector.waitFor();
+	assert(await selector.evaluate((el) => el === document.activeElement));
+	assert.equal(await notes.isVisible(), false);
+	await page.keyboard.press(toProject);
+	await restored(page, project, "notes", 128);
+	delayed.release();
+	await notes.waitFor();
+	assert.equal(await manual.isVisible(), false);
+
+	await page.route(
+		new URL("api", docs).href,
+		(route) =>
+			route.fulfill({ status: 503, json: { error: "Test connection lost" } }),
+		{ times: 1 },
+	);
+	assert(await selector.evaluate((el) => el === document.activeElement));
+	await page.keyboard.press("Control+k");
+	await page.getByRole("combobox", { name: /search/i }).fill("Switch to docs");
+	await page.getByRole("option", { name: /Switch to docs/i }).waitFor();
+	await page.keyboard.press("Enter");
+	const retry = page.getByRole("button", { name: /retry/i });
+	await retry.waitFor();
+	assert.equal(await notes.isVisible(), false);
+	assert.equal(await page.locator(".queue-loading").count(), 0);
+	await retry.click();
+	await manual.waitFor();
+	assert(
+		await page
+			.getByRole("main")
+			.evaluate((el) => el === document.activeElement),
+	);
+	await filter(page, "manual", 76);
+	await restored(other, project, "release", 48);
+	await page.goBack();
+	await restored(page, project, "notes", 128);
+	await page.goForward();
+	await restored(page, docs, "manual", 76);
+	await selector.press(toProject);
+	await restored(page, project, "notes", 128);
+	await selector.press(toDocs);
+	await restored(page, docs, "manual", 76);
+
+	const direct = await context.newPage();
+	const registry = Promise.withResolvers<void>();
+	await direct.route(
+		"**/projects",
+		async (route) => {
+			await registry.promise;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	await direct.setViewportSize({ width: 390, height: 700 });
+	await direct.goto(new URL("react#objective/release", docs).href);
+	await direct.getByRole("heading", { name: "Check the manual" }).waitFor();
+	await direct.keyboard.press("Control+k");
+	await direct
+		.getByRole("combobox", { name: /search/i })
+		.fill("Switch to project");
+	registry.resolve();
+	await direct.getByRole("option", { name: /Switch to project/ }).waitFor();
+	await direct.keyboard.press("Enter");
+	await direct.waitForURL(queue.href);
+	await direct.waitForFunction(() => document.activeElement?.id === "menu");
+	await direct.locator("#menu").click();
+	await direct.getByRole("combobox", { name: "Switch project" }).press(toDocs);
+	await direct.waitForURL(new URL("react#objective/release", docs).href);
+	await direct.getByRole("heading", { name: "Check the manual" }).waitFor();
+	await direct.goto(new URL("#objective/release", project).href);
+	await direct.getByRole("heading", { name: "Review release notes" }).waitFor();
+	assert.equal(await direct.locator("#rail [data-react]").count(), 0);
+	await restored(other, project, "release", 48);
+	assert.deepEqual(errors, []);
+	await context.close();
+	console.log(
+		"Verified project switching, delayed responses, retry, tab isolation, history and deep links",
+	);
+});
