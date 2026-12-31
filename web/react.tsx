@@ -1,6 +1,8 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
+import { interactions, Overlays } from "./interactions";
+
 function Sidebar() {
 	return (
 		<>
@@ -35,4 +37,13 @@ if (!rail) throw Error("Missing Kiros sidebar.");
 const root = createRoot(rail);
 flushSync(() => root.render(<Sidebar />));
 const controller = new URL("./app.js", document.baseURI).href;
-await import(controller);
+const { start, tell } = await import(controller);
+flushSync(() =>
+	root.render(
+		<>
+			<Sidebar />
+			<Overlays tell={tell} />
+		</>,
+	),
+);
+start(interactions());

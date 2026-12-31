@@ -124,11 +124,6 @@ export function installKeyboard({
 		)
 			return;
 		const modified = event.ctrlKey || event.metaKey;
-		if (modified && key.toLowerCase() === "k" && !event.shiftKey) {
-			event.preventDefault();
-			if (!event.repeat) search();
-			return;
-		}
 		if (
 			!modified &&
 			key === "Escape" &&
@@ -143,6 +138,11 @@ export function installKeyboard({
 			event.target.closest("input, textarea, select, [role=textbox]")
 		)
 			return;
+		if (modified && key.toLowerCase() === "k" && !event.shiftKey) {
+			event.preventDefault();
+			if (!event.repeat) search();
+			return;
+		}
 		if (event.metaKey && (key === "/" || key === "?")) {
 			event.preventDefault();
 			if (!event.repeat) help();
