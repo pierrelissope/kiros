@@ -1,0 +1,14 @@
+{
+	"name": "Kiros",
+	"short_name": "Kiros",
+	"id": "/",
+	"start_url": "/launch",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#ffffff",
+	"theme_color": "#f2f2f5",
+	"icons": [
+		{ "src": "/kiros-192.png", "sizes": "192x192", "type": "image/png" },
+		{ "src": "/kiros-512.png", "sizes": "512x512", "type": "image/png" }
+	]
+}
