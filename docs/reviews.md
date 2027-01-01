@@ -1,6 +1,6 @@
 # Independent reviews and arbitration
 
-By default, initiative members require independent review. The PR risk threshold is off. In **Settings**, choose whether to cover initiatives and set `riskAtOrAbove` from 1 to 5 or `null`. With a threshold enabled, an unknown risk counts as 5.
+By default, initiative members require independent review. To include every PR, choose **Always require review** under **Settings → Edit independent review → Pull requests**. If the previous policy had a PR threshold, Kiros now requires independent review for every PR. **No additional requirement** leaves the initiative rule in place. Merge eligibility never waives a required review.
 
 Use `review.status` for a specific result. The assigned reviewer checks the saved commit in an isolated worktree. A verdict includes its result number, digest and evidence. A missing required verdict holds dependent work.
 

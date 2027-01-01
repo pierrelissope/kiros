@@ -102,9 +102,9 @@ Choisis **Advanced options → Direct objective → Add to queue**. Puis choisis
 
 Dans **Objectives → In review**, ouvre le rapport et vérifie la commande proposée. S’il manque un prérequis, [demande une correction](artifacts.md) sur cette version. **Mark as done** valide le résultat.
 
-## Orienter les PR selon leur risque
+## Vérifier la fusion automatique
 
-Dans **Workspace tools → Settings → Edit pull request risk policy**, choisis les niveaux éligibles et le mode. Par défaut, Kiros observe les tentatives et aucun niveau n’est éligible. [Configurer la fusion automatique](merge.md)
+Ouvre **Workspace tools → Settings → Edit merge rules**. Par défaut, chaque PR exige une revue humaine. Choisis **New tests and exact renames** en mode **Observation** pour essayer les règles sans fusionner. [Configurer la fusion automatique](merge.md)
 
 ## Mettre Kiros à jour
 

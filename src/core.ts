@@ -48,7 +48,12 @@ import {
 	retireOwners,
 } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
-import { assessRisk, defaultRiskPolicy, validateRiskPolicy } from "./pr-risk";
+import {
+	assessRisk,
+	defaultRiskPolicy,
+	readRiskPolicy,
+	validateRiskPolicy,
+} from "./pr-risk";
 import { mergeVerifiedPullRequest } from "./pr-risk-merge";
 import { validateMergeProof } from "./pr-risk-proof";
 import {
@@ -1322,12 +1327,10 @@ export class Kiros {
 			.get(id);
 	}
 	private reviewGate(id: string, number: number, result: Result) {
-		const risk = result.deliverables?.some((item) => item.kind === "pr")
-			? () =>
-					assessRisk(this.root, result.base, result.head, this.riskPolicy())
-						.level
-			: undefined;
-		const required = this.reviews.needsReview(id, risk);
+		const hasPr =
+			result.deliverables?.some((item) => item.kind === "pr") ??
+			this.objective(id, "read").delivery === "pr";
+		const required = this.reviews.needsReview(id, hasPr);
 		const round = this.reviews.current(number, result);
 		return { required, round, blocked: required && round?.verdict !== "pass" };
 	}
@@ -1415,9 +1418,7 @@ export class Kiros {
 		const saved = this.db
 			.query<{ data: string }, []>("SELECT data FROM pr_risk_policy WHERE id=1")
 			.get();
-		return validateRiskPolicy(
-			saved ? JSON.parse(saved.data) : defaultRiskPolicy,
-		);
+		return readRiskPolicy(saved ? JSON.parse(saved.data) : defaultRiskPolicy);
 	}
 	call({ method, params: p = {} }: Request): unknown {
 		switch (method) {
@@ -1446,7 +1447,7 @@ export class Kiros {
 						const policy = validateRiskPolicy(p.policy);
 						if (JSON.stringify(this.riskPolicy()) !== JSON.stringify(previous))
 							throw Error(
-								"PR risk policy changed. Read the current policy first.",
+								"Merge rules changed. Read the current policy first.",
 							);
 						this.db
 							.query(
@@ -2086,6 +2087,7 @@ export class Kiros {
 							data.base,
 							data.head,
 							this.riskPolicy(),
+							data.mergeProof,
 						),
 					}),
 					pullRequest: this.pullRequest({
@@ -2207,7 +2209,7 @@ export class Kiros {
 								: {
 										status: "blocked",
 										reason: ready
-											? "The review or risk policy changed. Retry with current data."
+											? "The review or merge rules changed. Retry with current data."
 											: "Finish the delivery and resolve all decisions before merging.",
 									};
 						this.db

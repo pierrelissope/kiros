@@ -4,7 +4,7 @@ import { requestFollowUp, reviewNumber } from "./follow-up";
 import { required } from "./project";
 import { checkReviewTemplate, type Review } from "./review";
 
-const defaults = { initiatives: true, riskAtOrAbove: null as number | null };
+const defaults = { initiatives: true, allPullRequests: false };
 type Round = {
 	result: number;
 	reviewer: string;
@@ -57,19 +57,22 @@ export class IndependentReviews {
 			)
 			.get();
 		return saved
-			? { initiatives: !!saved.initiatives, riskAtOrAbove: saved.risk }
+			? {
+					initiatives: !!saved.initiatives,
+					allPullRequests: saved.risk !== null,
+				}
 			: defaults;
 	}
 
 	configure(p: Record<string, unknown>) {
-		const { initiatives, riskAtOrAbove } = p;
+		const { initiatives, allPullRequests } = p;
 		if (
 			typeof initiatives !== "boolean" ||
-			(riskAtOrAbove !== null &&
-				![1, 2, 3, 4, 5].includes(riskAtOrAbove as number))
+			typeof allPullRequests !== "boolean" ||
+			"riskAtOrAbove" in p
 		)
 			throw Error(
-				"Choose whether initiatives require review and a risk level or null.",
+				"Choose whether initiatives and pull requests require independent review.",
 			);
 		return this.db
 			.transaction(() => {
@@ -77,20 +80,20 @@ export class IndependentReviews {
 				const previous = p.previous as Partial<typeof defaults> | undefined;
 				if (
 					previous?.initiatives !== current.initiatives ||
-					previous.riskAtOrAbove !== current.riskAtOrAbove
+					previous.allPullRequests !== current.allPullRequests
 				)
 					throw Error("Review policy changed. Read the current policy.");
 				this.db
 					.query(
 						"INSERT INTO independent_review_policy VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET initiatives=excluded.initiatives,risk=excluded.risk",
 					)
-					.run(+initiatives, riskAtOrAbove as number | null);
+					.run(+initiatives, allPullRequests ? 1 : null);
 				return this.policy();
 			})
 			.immediate();
 	}
 
-	needsReview(id: string, risk: (() => number | null) | undefined) {
+	needsReview(id: string, hasPr: boolean) {
 		const policy = this.policy();
 		return (
 			(policy.initiatives &&
@@ -99,9 +102,7 @@ export class IndependentReviews {
 						"SELECT 1 FROM initiative_assignments WHERE objective=? LIMIT 1",
 					)
 					.get(id)) ||
-			(risk !== undefined &&
-				policy.riskAtOrAbove !== null &&
-				(risk() ?? 5) >= policy.riskAtOrAbove)
+			(hasPr && policy.allPullRequests)
 		);
 	}
 

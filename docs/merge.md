@@ -1,19 +1,24 @@
-# Pull requests, risk and automatic merge
+# Automatic merge rules
 
-Review approval, PR status and merge eligibility answer different questions.
+Open the Web review or run `kiros review ID` to see whether the PR qualifies for automatic merge and why. A single change that requires human review sets the decision for the whole PR.
 
 ## Configure this clone
 
-Open **Workspace tools → Settings → Edit pull request risk policy**. A new clone starts in **Observation** mode with **Eligible risk levels** set to **None**. To test the policy, select **Levels 1–2** and keep **Observation**. Check the saved settings with `kiros risk-policy show`.
+1. Open **Workspace tools → Settings → Edit merge rules**. New clones start in **Observation** mode with **Eligible changes** set to **None**.
+2. Select **New tests and exact renames** to evaluate PRs that contain either or both. Keep **Observation** to record attempts without merging.
+3. Add files or directories under **Human review paths** to require review even for those changes. Use exact repository paths such as `tests/orders.test.ts` or `tests/orders/`.
+4. Check the saved rules with `kiros risk-policy show`. Choose **Automatic merge** only when you want Kiros to act on an authorized merge request.
 
-Choose **Automatic merge** to let Kiros merge eligible changes. The setting alone does not trigger a merge. After verification, the agent or operator runs `kiros merge ID PR METHOD` with the objective ID, GitHub PR number and a supported method (`merge`, `squash` or `rebase`). The PR must be ready for review, up to date and passing checks. Use `kiros merge-history ID` to see the outcome. [Prepare the review and proof](cli.md#route-prs-by-risk)
+After an upgrade, Kiros keeps the mode and human review paths. Tests and exact renames stay eligible only if the previous policy allowed them. Exceptions for edits to static text no longer apply. Check the [independent review settings](reviews.md) too.
 
 ## Check a PR
 
-1. Read `result.get`. Check the saved base and head, risk level, reasons and disposition. If classification fails, inspect the diff manually.
-2. Check `project.riskPolicy`. The default clone policy uses `observe` with `mergeBelow: null`. A threshold of 3 admits levels 1 and 2 only, subject to disabled levels and mandatory human checks.
-3. Check GitHub status. Eligibility still requires a merge request through `result.merge` and GitHub checks. If the branch changed, compare the current head with the saved result before retrying.
+New JavaScript and TypeScript tests need a `.test` or `.spec` suffix before the extension. A PR can add a test such as `tests/cart.test.ts`, rename `docs/cart.md` to `docs/basket.md` without changing the contents, or do both. Source files must keep their directory and extension. Kiros checks both names of a rename.
 
-A merged PR can release a `merged` dependency. Final QA still needs evidence on the target. [Risk policy and merge request](api.md#configure-the-risk-policy)
+Adding a change to `src/cart.ts` requires human review. So do sensitive paths such as `tests/auth.test.ts`, copies, deletions, binary changes, and diffs Kiros cannot verify. Changes to existing tests, including renames, require human review.
 
-[Independent reviews and arbitration](reviews.md) · [Final QA on the target branch](qa.md)
+[Save the HTML review and proof](cli.md#check-merge-eligibility). Resolve required reviews and wait for GitHub checks. The PR must be ready and up to date. Branch protections still apply.
+
+Run `kiros merge ID PR METHOD` with the objective ID, GitHub PR number, and an allowed method (`merge`, `squash`, or `rebase`). Check the result with `kiros merge-history ID`. A merged PR can release a `merged` dependency. [Final QA](qa.md) still needs evidence on the target.
+
+[Merge policy and requests](api.md#configure-the-merge-policy)

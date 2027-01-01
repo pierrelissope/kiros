@@ -418,7 +418,7 @@ test("the overview links the original ask to active work while a revised plan aw
 	}
 });
 
-test("a saved PR HTML review shows the Git risk in its verification row", async () => {
+test("a saved PR HTML review shows the current merge decision and preserves the original notes", async () => {
 	const root = mkdtempSync(join(tmpdir(), "kiros-web-risk-"));
 	const previousCatalog = process.env.KIROS_HOME;
 	process.env.KIROS_HOME = join(root, "catalog");
@@ -434,11 +434,18 @@ test("a saved PR HTML review shows the Git risk in its verification row", async 
 			method: "project.configure",
 			params: { practices: { instructions: "", checks: [] }, storage: "local" },
 		});
-		const filepath = "<img src=x>.md";
+		const filepath = "<img src=x>.test.ts";
 		const previous = core.call({ method: "project.riskPolicy" });
 		core.call({
 			method: "project.setRiskPolicy",
-			params: { previous, policy: { mergeBelow: 2, lowRiskPaths: [filepath] } },
+			params: {
+				previous,
+				policy: {
+					mode: "observe",
+					allowTestsAndRenames: true,
+					humanReviewPaths: [],
+				},
+			},
 		});
 		core.call({
 			method: "objective.add",
@@ -456,29 +463,50 @@ test("a saved PR HTML review shows the Git risk in its verification row", async 
 			params: {
 				id,
 				body: "Release notes",
-				html: '<!doctype html><html lang="fr"><h1>Publier les notes</h1><p data-kiros-review-pr hidden><a>Ouvrir la PR</a></p><h2>Vérifications</h2><dl><dt>Risque</dt><dd data-kiros-review-risk>Vérifier la date.</dd></dl></html>',
+				mergeProof: {
+					scopePaths: [filepath],
+					outsideScope: [],
+					unverified: [],
+				},
+				html: '<!doctype html><html lang="fr"><h1>Publier les notes</h1><p data-kiros-review-pr hidden><a>Ouvrir la PR</a></p><h2>Vérifications</h2><p data-kiros-review-evidence>Test ajouté.</p><dl><dt>Risque</dt><dd data-kiros-review-risk>Vérifier la date.</dd></dl></html>',
 			},
 		}) as { number: number };
 		const result = core.call({
 			method: "result.get",
 			params: { id, number },
-		}) as { risk: { level: number; reasons: string[] } };
-		expect(result.risk.level).toBe(1);
+		}) as { risk: { disposition: string; reasons: string[] } };
+		expect(result.risk.disposition).toBe("auto-merge-eligible");
 		const url = new URL(`review?objective=${id}&number=${number}`, address);
 		const page = await fetch(url);
 		expect(page.status).toBe(200);
 		const rendered = await page.text();
 		expect(rendered).toContain(
-			"<dt>Risque</dt><dd data-kiros-review-risk><p><strong>Niveau 1 sur 5</strong></p>",
+			"<dt>Risque</dt><dd data-kiros-review-risk><p><strong>Éligible à la fusion automatique</strong> (mode observation)</p>",
 		);
 		for (const reason of result.risk.reasons)
 			expect(rendered).toContain(`<li>${Bun.escapeHTML(reason)}</li>`);
-		expect(rendered).toContain("&lt;img src=x&gt;.md");
+		expect(rendered).toContain("&lt;img src=x&gt;.test.ts");
 		expect(rendered).not.toContain("<img");
 		expect(rendered).toContain("Vérifier la date.");
 		expect(rendered).toContain("data-kiros-review-pr hidden");
 		url.searchParams.set("download", "1");
 		expect(await (await fetch(url)).text()).toBe(rendered);
+		core.call({
+			method: "project.setRiskPolicy",
+			params: {
+				previous: core.call({ method: "project.riskPolicy" }),
+				policy: {
+					mode: "automatic",
+					allowTestsAndRenames: true,
+					humanReviewPaths: [filepath],
+				},
+			},
+		});
+		const blocked = await (await fetch(url)).text();
+		expect(blocked).toContain("Revue humaine requise");
+		expect(blocked).toContain("&lt;img src=x&gt;.test.ts");
+		expect(blocked).toContain("Vérifier la date.");
+		expect(blocked).not.toContain("Niveau");
 	} finally {
 		await server.stop(true);
 		core.close();
@@ -750,25 +778,21 @@ test("the project web client edits rules and Markdown within project memory", as
 		expect(await api("web.projectRules")).toEqual({
 			storage: "local",
 			capacity: { total: 3, review: 1 },
-			independentReview: { initiatives: true, riskAtOrAbove: null },
+			independentReview: { initiatives: true, allPullRequests: false },
 			instructions: practices.instructions,
 			guides: ["README.md"],
 			privateGuidance: [],
 			privatePractices: [],
 			riskPolicy: {
-				mergeBelow: null,
-				lowRiskPaths: [],
+				allowTestsAndRenames: false,
 				mode: "observe",
 				humanReviewPaths: [],
-				disabledLevels: [],
 			},
 		});
 		const riskPolicy = {
-			mergeBelow: 2,
-			lowRiskPaths: ["docs/release.md"],
+			allowTestsAndRenames: true,
 			mode: "observe",
 			humanReviewPaths: [],
-			disabledLevels: [],
 		};
 		const previousPolicy = (await api("web.projectRules")).riskPolicy;
 		expect(
@@ -780,15 +804,15 @@ test("the project web client edits rules and Markdown within project memory", as
 		await expect(
 			api("project.setRiskPolicy", {
 				previous: previousPolicy,
-				policy: { ...riskPolicy, mergeBelow: 3 },
+				policy: { ...riskPolicy, mode: "automatic" },
 			}),
-		).rejects.toThrow("PR risk policy changed");
+		).rejects.toThrow("Merge rules changed");
 		await expect(
 			api("project.setRiskPolicy", {
 				previous: riskPolicy,
-				policy: { ...riskPolicy, mergeBelow: 1 },
+				policy: { ...riskPolicy, allowTestsAndRenames: 1 },
 			}),
-		).rejects.toThrow("mergeBelow must be null");
+		).rejects.toThrow("allowTestsAndRenames");
 		const id = "practices";
 		core.call({
 			method: "objective.add",
@@ -811,7 +835,7 @@ test("the project web client edits rules and Markdown within project memory", as
 			storage: "local",
 			instructions: practices.instructions,
 			capacity: { total: 3, review: 1 },
-			independentReview: { initiatives: true, riskAtOrAbove: null },
+			independentReview: { initiatives: true, allPullRequests: false },
 			guides: ["README.md"],
 			privateGuidance: [privatePractice],
 			privatePractices: [

@@ -41,7 +41,7 @@ try {
 	api("review.configure", {
 		previous: api("review.policy"),
 		initiatives: false,
-		riskAtOrAbove: null,
+		allPullRequests: false,
 	});
 	api("request.submit", { text: "Check release notes" });
 	api("request.route", {

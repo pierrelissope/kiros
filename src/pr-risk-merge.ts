@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { githubRepository } from "./github";
 import { assessRisk, type RiskPolicy } from "./pr-risk";
-import { checkMergeProof } from "./pr-risk-proof";
 import { git } from "./project";
 import type { Review } from "./review";
 
@@ -51,7 +50,7 @@ export function mergeVerifiedPullRequest(
 	method: "merge" | "squash" | "rebase",
 ) {
 	const blocked = (reason: string) => ({ status: "blocked" as const, reason });
-	if (policy.mergeBelow === null)
+	if (!policy.allowTestsAndRenames)
 		return {
 			status: "human-review" as const,
 			reason: "Automatic merge is disabled.",
@@ -121,16 +120,17 @@ export function mergeVerifiedPullRequest(
 		);
 	if (pr.state === "MERGED")
 		return { status: "already-merged" as const, url: pr.url };
-	const risk = assessRisk(root, pr.baseRefOid, pr.headRefOid, policy);
-	if (risk.disposition === "human-review")
-		return { status: "human-review" as const, risk, url: pr.url };
-	const proofIssue = checkMergeProof(
+	const risk = assessRisk(
 		root,
 		pr.baseRefOid,
 		pr.headRefOid,
+		policy,
 		result.mergeProof,
 	);
-	if (proofIssue) return { ...blocked(proofIssue), risk };
+	if (risk.disposition === "human-review")
+		return { status: "human-review" as const, risk, url: pr.url };
+	if (!result.mergeProof)
+		return { ...blocked("A structured delivery review is required."), risk };
 	if (pr.reviewDecision !== "APPROVED" && pr.reviewDecision !== "")
 		return {
 			status: "human-review" as const,
@@ -217,7 +217,7 @@ export function mergeVerifiedPullRequest(
 		)
 			return {
 				...blocked(
-					"The pull request changed during risk assessment. Retry with a current review.",
+					"The pull request changed during the merge check. Retry with a current review.",
 				),
 				risk,
 			};

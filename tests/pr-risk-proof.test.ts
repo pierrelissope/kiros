@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkMergeProof, validateMergeProof } from "../src/pr-risk-proof";
+import { assessRisk, defaultRiskPolicy } from "../src/pr-risk";
+import { type MergeProof, validateMergeProof } from "../src/pr-risk-proof";
 import { git } from "../src/project";
 
 const guide = "docs/Quick Start.md";
@@ -46,67 +47,33 @@ function proof(...scopePaths: string[]) {
 
 test("the delivery review must declare every actual changed path and no exceptions", () => {
 	repository((root, base, commit, write) => {
-		write(guide, "Quick start with an example.\n");
-		git(root, "switch", "-qc", "candidate");
+		git(root, "mv", guide, "guide.md");
+		write(newTest, "expect(greet()).toBe('hi');\n");
 		const head = commit();
-		git(root, "switch", "-q", "main");
-		write("docs/Target-only.md", "Already on the target.\n");
-		const target = commit();
-
-		expect(checkMergeProof(root, target, head, proof(guide))).toBeNull();
-		expect(checkMergeProof(root, base, head, undefined)).toContain("required");
-		expect(checkMergeProof(root, base, head, proof(oldTest))).toContain(guide);
-		expect(
-			checkMergeProof(root, base, head, {
-				...proof(guide),
-				outsideScope: ["Unrelated copy edit"],
-			}),
-		).toContain("outside the requested scope");
-		expect(
-			checkMergeProof(root, base, head, {
-				...proof(guide),
-				unverified: ["Links"],
-			}),
-		).toContain("unverified work");
-		expect(checkMergeProof(root, "HEAD", head, proof(guide))).toContain(
-			"could not be verified",
-		);
-	});
-});
-
-test("new tests pass while edits to existing tests require review", () => {
-	repository((root, base, commit, write) => {
-		write(newTest, 'expect(greet("Ada")).toBe("hello Ada");\n');
-		expect(checkMergeProof(root, base, commit(), proof(newTest))).toBeNull();
-		write(oldTest, `if (skip) return;\n${assertion}`);
-		expect(
-			checkMergeProof(root, base, commit(), proof(oldTest, newTest)),
-		).toContain("existing test changed");
-		write(oldTest, 'expect(greet("Ada")).toBeDefined();\n');
-		expect(
-			checkMergeProof(root, base, commit(), proof(oldTest, newTest)),
-		).toContain("existing test changed");
-		rmSync(join(root, oldTest));
-		expect(
-			checkMergeProof(root, base, commit(), proof(oldTest, newTest)),
-		).toContain("existing test changed");
-	});
-});
-
-test("a test rename requires review because discovery can change", () => {
-	repository((root, base, commit) => {
-		git(root, "mv", oldTest, newTest);
-		const head = commit();
-		expect(
-			checkMergeProof(root, base, head, proof(oldTest, newTest)),
-		).toContain("existing test changed");
-		expect(checkMergeProof(root, base, head, proof(newTest))).toContain(
-			oldTest,
-		);
-		git(root, "mv", newTest, "src/greeting.ts");
-		expect(
-			checkMergeProof(root, base, commit(), proof(oldTest, "src/greeting.ts")),
-		).toContain("outside recognized test paths");
+		const assess = (proof: MergeProof) =>
+			assessRisk(
+				root,
+				base,
+				head,
+				{ ...defaultRiskPolicy, allowTestsAndRenames: true },
+				proof,
+			);
+		const complete = proof(guide, "guide.md", newTest);
+		expect(assess(complete).disposition).toBe("auto-merge-eligible");
+		for (const [partial, reason] of [
+			[proof(guide, "guide.md"), newTest],
+			[proof("guide.md", newTest), guide],
+			[
+				{ ...complete, outsideScope: ["Unrelated edit"] },
+				"outside the requested scope",
+			],
+			[{ ...complete, unverified: ["Links"] }, "unverified work"],
+		] satisfies [MergeProof, string][]) {
+			expect(assess(partial)).toMatchObject({
+				disposition: "human-review",
+				reasons: [expect.stringContaining(reason)],
+			});
+		}
 	});
 });
 
