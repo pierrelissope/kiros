@@ -16,7 +16,10 @@ export async function withCompiledWeb(
 		address: URL,
 		register: (name: string, title: string) => URL,
 	) => Promise<void>,
-	{ build = false } = {},
+	{
+		build = false,
+		setup = [],
+	}: { build?: boolean; setup?: { method: string; params: object }[] } = {},
 ) {
 	const browser = await chromium.launch({ args: ["--disable-partial-raster"] });
 	const temp = mkdtempSync(join(tmpdir(), "kiros-build-"));
@@ -62,6 +65,8 @@ export async function withCompiledWeb(
 			});
 		} else copyFileSync(dist, exe);
 		seed(cwd, "Review release notes");
+		for (const request of setup)
+			execFileSync(exe, ["api"], { cwd, env, input: JSON.stringify(request) });
 		const listener = Bun.spawn([exe, "web", "--port", "0"], {
 			cwd,
 			env,

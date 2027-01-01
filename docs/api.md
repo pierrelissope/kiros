@@ -23,6 +23,7 @@ For a persistent client, run `kiros serve` and send the same JSON via `POST /api
 | `objective.list` | [includeSteps] | Read the queue |
 | `objective.get` | id | Read status, notes, result versions and `memory` (index path relative to the checkout, or null if absent from the starting commit or local snapshot) |
 | `objective.start` | id | Get a separate checkout and its practices |
+| `objective.requeue` | id, previous, reason, confirm | Requeue a stopped objective or an active one whose agent exited. |
 | `objective.stop` | id | End work and return the stopped objective. Its plan, checkout, and saved reviews remain accessible. |
 | `objective.delete` | id | Remove a queued, stopped, or done objective from Kiros. Return `{id, status: "deleted"}`. |
 | `objective.finish` | id, body, [html], [deliverables], [checks], [mergeProof] | Check the committed work and save the Markdown review with optional HTML |
@@ -119,7 +120,11 @@ An objective's `status` is `queued`, `active`, `ready`, `needs_attention`, `stop
 
 ## Stop or delete an objective
 
-Send `{"method":"objective.stop","params":{"id":"exports"}}` to end queued work, active work, or work awaiting review. Kiros ends its own Herdr owner sessions. Independently attached workers keep running. A stopped objective stays readable and cannot resume. New publication requests fail. A Git push or PR publication already in progress can finish.
+Send `{"method":"objective.stop","params":{"id":"exports"}}` to end queued work, active work, or work awaiting review. Kiros ends its own Herdr owner sessions. Independently attached workers keep running. A stopped objective stays readable. To resume it, the operator must first return it to the queue. New publication requests fail. A Git push or PR publication already in progress can finish.
+
+To correct an accidental stop, send `{"method":"objective.requeue","params":{"id":"exports","previous":"stopped","reason":"Stopped the wrong objective","confirm":true}}`. Use `"previous":"active"` if the agent exited while the objective was active. Kiros checks the current status and requires a nonempty reason. It rejects a launch in progress, a pending independent review, a live agent, or an uncertain session. For example, Kiros cannot verify a checkout started manually without a tracked owner. Herdr must confirm that the owner, attached workers, and their child terminals have finished.
+
+Kiros records the reason and previous status in the objective history. It keeps the checkout, plan, decisions, dependencies, and reviews. Requeueing cancels any pending launch. To start work again, use `objective.run` or `objective.start`. The usual checks still apply.
 
 Send `{"method":"objective.delete","params":{"id":"exports"}}` to remove the objective from the queue and make its detail and reviews inaccessible. Stop active work and work awaiting review first. Kiros refuses deletion while another visible objective references the ID as a source or prerequisite. Kiros marks the stored record as deleted and reserves its ID. The Git checkout and its contents stay on disk. Retrying a successful deletion returns the same receipt.
 
@@ -194,6 +199,7 @@ Use `GET /projects` to list the names and IDs registered on this port. Keep the 
 | `web.clarify` | `id`, `owner`, `question`, `history`, [`ref`, `revision`] |
 | `objective.run` | `id`, [`runtime`] |
 | `objective.stop` | `id` |
+| `objective.requeue` | `id`, `previous`, `reason`, `confirm` |
 | `objective.delete` | `id` |
 | `objective.context` | `id`, `text`, [fileIds] |
 | `objective.complete` | `id`, `review` |

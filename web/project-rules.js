@@ -1,4 +1,4 @@
-import { esc } from "./ui.js";
+import { esc, skeleton } from "./ui.js";
 
 function mergeRulesView({ allowTestsAndRenames, mode, humanReviewPaths }) {
 	return `<section class="project-rules" aria-labelledby="merge-rules-heading">
@@ -104,7 +104,7 @@ function editIndependentReview(previous, { api, form }) {
 }
 
 export function projectRulesView(rules) {
-	let content = '<p role="status">Loading project rules…</p>';
+	let content = skeleton("project rules", 1);
 	let privatePractices = "";
 	if (rules?.error) {
 		content = `<p role="alert">${esc(rules.error)}</p>`;

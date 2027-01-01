@@ -152,6 +152,78 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 		await lookup.fill("inbox");
 		await press("Enter");
 		await page.waitForURL("**#inbox");
+		const added = await page.request.post(new URL("api", address).href, {
+			headers: { origin: address.origin },
+			data: {
+				method: "objective.add",
+				params: { id: "check", intent: "Check packages" },
+			},
+		});
+		assert(added.ok(), await added.text());
+		await page.goto(new URL("react#all", address).href);
+		await page.reload();
+		const check = page.getByRole("checkbox", { name: "Select Check packages" });
+		const release = page.getByRole("checkbox", {
+			name: "Select Review release notes",
+		});
+		const selectAll = page.getByRole("checkbox", {
+			name: "Select all visible objectives",
+		});
+		await check.check();
+		await release.check();
+		const bulk = page.getByRole("button", { name: "2 selected" });
+		const stopped = page.locator("#group-stopped");
+		await stopped.click();
+		await page.getByRole("button", { name: "1 selected" }).waitFor();
+		await stopped.click();
+		await release.check();
+		await bulk.click();
+		await menu.getByRole("menuitem", { name: "Launch agent (1 of 2)" }).click();
+		const launch = page.getByRole("dialog");
+		assert.match((await launch.textContent()) ?? "", /Check packages/);
+		assert.doesNotMatch(
+			(await launch.textContent()) ?? "",
+			/Review release notes/,
+		);
+		await press("Escape");
+		await row.click({ button: "right" });
+		await menu.waitFor();
+		await capture("bulk");
+		await menu
+			.getByRole("menuitem", { name: "Stop objective (1 of 2)" })
+			.click();
+		assert.match((await dialog.textContent()) ?? "", /Check packages/);
+		assert.doesNotMatch(
+			(await dialog.textContent()) ?? "",
+			/Review release notes/,
+		);
+		await press("Escape");
+		await release.uncheck();
+		await page.getByRole("button", { name: "1 selected" }).waitFor();
+		await row.click({ button: "right" });
+		assert.equal(await menu.getByText("Launch agent").count(), 0);
+		await menu.getByText("Requeue", { exact: true }).click();
+		const reason = page.getByRole("textbox", { name: "Reason" });
+		await reason.fill("Stopped the wrong objective");
+		await capture("requeue");
+		await page.getByRole("button", { name: "Requeue", exact: true }).click();
+		await page
+			.getByText("Objective queued. No agent launched.", { exact: true })
+			.waitFor();
+		await selectAll.check();
+		await bulk.waitFor();
+		await query.fill("packages");
+		assert.equal(await check.isChecked(), false);
+		await query.fill("");
+		await release.waitFor();
+		await selectAll.check();
+		await row.press("Shift+F10");
+		await menu.getByText("Delete objective (2 of 2)").click();
+		assert.match((await dialog.textContent()) ?? "", /Review release notes/);
+		assert.match((await dialog.textContent()) ?? "", /Check packages/);
+		await dialog.getByRole("button", { name: "Delete objectives" }).click();
+		await row.waitFor({ state: "detached" });
+		await check.waitFor({ state: "detached" });
 		assert.deepEqual(errors, []);
 		const video = page.video();
 		await page.close();

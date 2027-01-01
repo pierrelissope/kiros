@@ -1,17 +1,15 @@
 import { execFile } from "node:child_process";
 import { promisify, stripVTControlCharacters } from "node:util";
+import { descendsFrom, type TerminalNode } from "./terminal-tree";
 
 type Link = { name: string; provider: string; address: string };
 export type WorkerObjective = {
 	owner: { address: string | null; runtime: string; token: string } | null;
 	workers: Link[];
 };
-type Terminal = {
-	address: string;
-	parent?: string;
+type Terminal = TerminalNode & {
 	name?: string;
 	agent?: string;
-	state: string;
 	status?: string;
 };
 type Session = {
@@ -91,13 +89,7 @@ export async function workerSessions(objective: WorkerObjective) {
 	}
 	for (const t of terminals) {
 		if (roots.has(t.address) || t.state !== "live") continue;
-		const seen = new Set([t.address]);
-		let parent = t.parent;
-		while (parent && !roots.has(parent) && !seen.has(parent)) {
-			seen.add(parent);
-			parent = byAddress.get(parent)?.parent;
-		}
-		if (parent && roots.has(parent))
+		if (descendsFrom(t, roots, byAddress))
 			sessions.push({
 				key: `terminal:${t.address}`,
 				name: t.name || t.agent || t.address,

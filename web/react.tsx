@@ -61,12 +61,12 @@ if (!rail) throw Error("Missing Kiros sidebar.");
 const root = createRoot(rail);
 flushSync(() => root.render(<Sidebar />));
 const controller = new URL("./app.js", document.baseURI).href;
-const { start, tell, projectLink, switchProject } = await import(controller);
+const { start, projectLink, switchProject } = await import(controller);
 function render() {
 	root.render(
 		<>
 			<Sidebar />
-			<Overlays tell={tell} />
+			<Overlays />
 		</>,
 	);
 }

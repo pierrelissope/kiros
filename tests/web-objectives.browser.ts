@@ -221,11 +221,27 @@ await withCompiledWeb(async (browser, address, register) => {
 			});
 		};
 		await page.goto(new URL(legacy ? "./#all" : "react#all", address).href);
-		await page
-			.getByRole("button", { name: /Sub-objectives of Prepare/ })
-			.click();
+		const branch = page.getByRole("button", {
+			name: /Sub-objectives of Prepare/,
+		});
+		await branch.click();
 		const row = page.locator('#rows a[href="#objective/release"]');
 		await row.waitFor();
+		if (!legacy) {
+			const child = page.getByRole("checkbox", {
+				name: "Select Review release notes",
+			});
+			await child.check();
+			await page.getByRole("button", { name: "1 selected" }).waitFor();
+			await branch.click();
+			await child.waitFor({ state: "hidden" });
+			assert.equal(
+				await page.getByRole("button", { name: "1 selected" }).count(),
+				0,
+			);
+			await branch.click();
+			assert.equal(await child.isChecked(), false);
+		}
 		await capture(legacy ? "before-queue" : "after-queue");
 		await page.keyboard.press("j");
 		await page.keyboard.press("j");

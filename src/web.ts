@@ -125,6 +125,7 @@ const parameters = new Map<string, string[]>([
 	["objective.context", ["id", "text", "fileIds"]],
 	["objective.complete", ["id", "review"]],
 	["objective.stop", ["id"]],
+	["objective.requeue", ["id", "previous", "reason", "confirm"]],
 	["objective.delete", ["id"]],
 	["objective.followUp", ["id", "review", "text", "fileIds"]],
 	["initiative.list", []],
@@ -491,6 +492,7 @@ export function serveWeb(initial: Kiros, port = 0, projects?: WebProjects) {
 				if (
 					method === "objective.run" ||
 					method === "objective.stop" ||
+					method === "objective.requeue" ||
 					method === "objective.delete" ||
 					method === "objective.followUp" ||
 					method === "feedback.submit" ||

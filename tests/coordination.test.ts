@@ -516,6 +516,7 @@ const store=${JSON.stringify(registry)},rows=existsSync(store)?JSON.parse(readFi
 const [cmd,...args]=process.argv.slice(2);
 const value=flag=>args[args.indexOf(flag)+1];
 let item=rows.find(x=>x.address===args.at(-1)||x.name===args.at(-1));
+if(cmd==="ls"){console.log(JSON.stringify({terminals:rows}));process.exit(0);}
 if(cmd==="get" && !item) { console.error(JSON.stringify({error:{kind:"not_found"}}));process.exit(1); }
 if(cmd==="kill")item.state="finished";
 if(cmd==="send"){
@@ -1643,6 +1644,148 @@ test("deletion preserves visible prerequisite and source links and reserves dele
 				source: parent.id,
 			}),
 		).toThrow("Unknown objective");
+	} finally {
+		f.close();
+	}
+});
+
+test("requeue preserves stopped work and gates, but cancels pending dispatch", () => {
+	const f = fixture();
+	try {
+		const { api } = f.repo("project");
+		const p = { id: "export" };
+		api("objective.add", { id: "contract", intent: "Contract" });
+		api("objective.add", { ...p, intent: "Export", waitsFor: ["contract"] });
+		api("objective.note", { ...p, text: "Original scope", notify: false });
+		api("dispatch.enqueue", p);
+		api("objective.stop", p);
+		const correction = {
+			...p,
+			previous: "stopped",
+			confirm: true,
+			reason: "Stopped the wrong row",
+		};
+		for (const change of [
+			{ confirm: false },
+			{ reason: "   " },
+			{ previous: "active" },
+		])
+			expect(() =>
+				api("objective.requeue", { ...correction, ...change }),
+			).toThrow();
+		expect(api("objective.requeue", correction)).toMatchObject({
+			status: "queued",
+			gate: { open: false },
+			owner: null,
+			notes: [
+				{ text: "Original scope" },
+				{
+					kind: "requeue",
+					text: "Requeued from stopped. Stopped the wrong row",
+				},
+			],
+		});
+		expect(() => api("objective.requeue", correction)).toThrow();
+		expect(() => api("objective.run", p)).toThrow("blocked");
+		api("objective.start", { id: "contract" });
+		const { number } = api("objective.finish", {
+			id: "contract",
+			body: "Contract delivered.",
+		}) as { number: number };
+		api("objective.complete", { id: "contract", review: number });
+		expect(() =>
+			api("objective.requeue", {
+				...correction,
+				id: "contract",
+				previous: "done",
+			}),
+		).toThrow();
+		expect(api("dispatch.reconcile")).toEqual([]);
+		expect(api("objective.start", p)).toMatchObject({ status: "active" });
+		expect(() =>
+			api("objective.requeue", { ...correction, previous: "active" }),
+		).toThrow("owner");
+	} finally {
+		f.close();
+	}
+});
+
+test("requeue requires a confirmed exit, checks workers and leaves launch to the operator", () => {
+	const f = fixture();
+	try {
+		const { root } = f.repo("project");
+		const { api, registry } = fakeOwners(f.temp, root);
+		const p = { id: "export" };
+		api("objective.add", { ...p, intent: "Export" });
+		const correction = {
+			...p,
+			previous: "active",
+			reason: "Session ended",
+			confirm: true,
+		};
+		expect(() => api("objective.run", p)).toThrow();
+		expect(() => api("objective.requeue", correction)).toThrow();
+		api("objective.run", p);
+		const { workspace } = api("objective.get", p);
+		const [session] = JSON.parse(readFileSync(registry, "utf8"));
+		const finished = { ...session, state: "finished" };
+		for (const rows of [
+			[session],
+			[],
+			[{ ...finished, labels: {} }],
+			[session, finished],
+			[finished, { address: "t2", state: "live", parent: session.address }],
+		]) {
+			writeFileSync(registry, JSON.stringify(rows));
+			expect(() => api("objective.requeue", correction)).toThrow();
+			expect(api("objective.get", p)).toMatchObject({
+				status: "active",
+				owner: { address: session.address },
+			});
+		}
+		writeFileSync(registry, JSON.stringify([finished]));
+		api("worker.attach", {
+			...p,
+			name: "external",
+			provider: "web",
+			address: "https://example.com",
+		});
+		expect(() => api("objective.requeue", correction)).toThrow("worker");
+		api("worker.detach", { ...p, name: "external" });
+		expect(api("objective.requeue", correction)).toMatchObject({
+			status: "queued",
+			workspace,
+			owner: null,
+		});
+		expect(() =>
+			api("objective.finish", { ...p, body: "Bypass launch" }),
+		).toThrow("Start");
+		expect(api("dispatch.reconcile")).toEqual([]);
+		expect(JSON.parse(readFileSync(registry, "utf8"))).toEqual([finished]);
+		expect(api("objective.run", p)).toMatchObject({ address: "t2" });
+		expect(api("objective.get", p)).toMatchObject({
+			status: "active",
+			workspace,
+		});
+		api("objective.stop", p);
+		const stopped = { ...correction, previous: "stopped" };
+		const retired = JSON.parse(readFileSync(registry, "utf8"));
+		writeFileSync(
+			registry,
+			JSON.stringify([
+				...retired,
+				{ address: "t3", state: "live", parent: session.address },
+			]),
+		);
+		expect(() => api("objective.requeue", stopped)).toThrow("worker");
+		writeFileSync(registry, JSON.stringify(retired));
+		expect(api("objective.requeue", stopped)).toMatchObject({
+			status: "queued",
+			workspace,
+		});
+		api("objective.start", p);
+		api("objective.stop", p);
+		expect(() => api("objective.requeue", stopped)).toThrow("owner");
 	} finally {
 		f.close();
 	}

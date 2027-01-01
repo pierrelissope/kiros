@@ -45,6 +45,7 @@ import {
 	notifyDecision,
 	owner,
 	ownerFinished,
+	retireFinishedOwners,
 	retireOwners,
 } from "./owner";
 import { decisions, planView, readPlan, revisePlan, updateStep } from "./plan";
@@ -134,6 +135,7 @@ export class Kiros {
       CREATE TABLE IF NOT EXISTS pr_merge_outcomes(attempt INTEGER NOT NULL REFERENCES pr_merge_attempts(number), outcome TEXT NOT NULL, evidence TEXT NOT NULL, recordedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(attempt,outcome,evidence));
       CREATE TABLE IF NOT EXISTS codex_models(objective TEXT PRIMARY KEY REFERENCES objectives(id), model TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS owners(objective TEXT NOT NULL REFERENCES objectives(id),token TEXT PRIMARY KEY,runtime TEXT NOT NULL,address TEXT,checkpoint TEXT NOT NULL,previous TEXT REFERENCES owners(token),attempted INTEGER NOT NULL DEFAULT 0,retired INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS manual_starts(objective TEXT PRIMARY KEY REFERENCES objectives(id));
       CREATE TABLE IF NOT EXISTS owner_sessions(token TEXT PRIMARY KEY REFERENCES owners(token), session TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS objective_owners ON owners(objective);
       CREATE TABLE IF NOT EXISTS plans(objective TEXT PRIMARY KEY REFERENCES objectives(id), data TEXT NOT NULL);
@@ -324,6 +326,7 @@ export class Kiros {
 		return { gate, phase, plan, title, followUp };
 	}
 	private checkDelivery(row: Objective) {
+		if (row.status === "queued") throw Error("Start this objective first.");
 		const { gate, plan, followUp } = this.progress(row);
 		requireRoute(followUp);
 		if (!gate.open)
@@ -995,7 +998,7 @@ export class Kiros {
 		return target ? `refs/heads/${target}` : "HEAD";
 	}
 
-	private start(id: unknown) {
+	private start(id: unknown, manual = false) {
 		// Persist the intended base before creating a worktree so a retry can recover it.
 		this.db
 			.transaction(() => {
@@ -1050,9 +1053,17 @@ export class Kiros {
 			.transaction(() => {
 				const row = this.openObjective(id);
 				this.checkGate(row);
+				if (manual && row.status === "queued")
+					this.db
+						.query("INSERT OR IGNORE INTO manual_starts(objective) VALUES(?)")
+						.run(row.id);
 				if (row.workspace) {
 					if (!existsSync(row.workspace))
 						throw Error(`Objective checkout is missing: ${row.workspace}`);
+					if (row.status === "queued")
+						this.db
+							.query("UPDATE objectives SET status='active' WHERE id=?")
+							.run(row.id);
 				} else {
 					const dir = checkout(
 						this.root,
@@ -1086,7 +1097,10 @@ export class Kiros {
 		const row = this.openObjective(id);
 		if (this.initiatives.isSuperseded(row.id))
 			throw Error("This initiative assignment was superseded.");
-		const workspace = row.workspace ?? this.start(row.id).workspace;
+		const workspace =
+			row.status === "queued" || !row.workspace
+				? this.start(row.id).workspace
+				: row.workspace;
 		this.checkGate(this.objective(row.id));
 		if (!workspace || !existsSync(workspace))
 			throw Error("Objective checkout is missing.");
@@ -1279,6 +1293,46 @@ export class Kiros {
 		if (row.status === "done") throw Error("Objective is done.");
 		if (row.status !== "stopped") this.retireObjective(row.id, "stopped");
 		return this.view({ ...row, status: "stopped" });
+	}
+	private requeue(p: Record<string, unknown>) {
+		this.requireOperator();
+		const row = this.objective(p.id, "read");
+		if (
+			row.status !== p.previous ||
+			(row.status !== "stopped" && row.status !== "active")
+		)
+			throw Error(
+				"Only stopped or active objectives can return to the queue. Refresh the objective.",
+			);
+		if (p.confirm !== true) throw Error("Confirm the return to the queue.");
+		const reason = required(p.reason, "reason");
+		const latest = this.latest(row.id);
+		if (latest) {
+			const review = this.workflowSessions.find(
+				"review",
+				row.id,
+				latest.number,
+			);
+			if (
+				(review &&
+					["queued", "active"].includes(
+						this.objective(review.objective, "delete").status,
+					)) ||
+				this.reviews
+					.list(row.id)
+					.some((round) => round.result === latest.number && !round.verdict)
+			)
+				throw Error("Kiros cannot confirm that independent review has ended.");
+		}
+		this.dispatch.hold(row.id, this.initiatives.hasAssignment(row.id));
+		retireFinishedOwners(this.db, row);
+		this.db
+			.query("UPDATE objectives SET status='queued' WHERE id=?")
+			.run(row.id);
+		this.db
+			.query("INSERT INTO notes(objective,kind,text) VALUES(?,'requeue',?)")
+			.run(row.id, `Requeued from ${row.status}. ${reason}`);
+		return this.view(this.objective(row.id));
 	}
 	private delete(id: unknown) {
 		const row = this.objective(id, "delete");
@@ -1881,12 +1935,14 @@ export class Kiros {
 					});
 			case "objective.get":
 				return this.view(this.objective(p.id, "read"));
+			case "objective.requeue":
+				return this.db.transaction(() => this.requeue(p)).immediate();
 			case "objective.stop":
 				return this.db.transaction(() => this.stop(p.id)).immediate();
 			case "objective.delete":
 				return this.db.transaction(() => this.delete(p.id)).immediate();
 			case "objective.start":
-				return this.start(p.id);
+				return this.start(p.id, true);
 			case "objective.complete":
 				this.requireOperator();
 				return this.complete(p.id, reviewNumber(p.review));
@@ -1934,7 +1990,7 @@ export class Kiros {
 				return this.dispatch.configure(p);
 			case "dispatch.enqueue":
 				this.openObjective(p.id);
-				return this.dispatch.enqueue(p);
+				return this.dispatch.enqueue(p, true);
 			case "dispatch.run":
 				return this.dispatch.run(
 					p,
@@ -1947,7 +2003,7 @@ export class Kiros {
 					return this.runOwner(row.id, p.runtime);
 				if (this.initiatives.isSuperseded(row.id))
 					throw Error("This initiative assignment was superseded.");
-				this.dispatch.enqueue({ ...p, mode: "manual" });
+				this.dispatch.enqueue({ ...p, mode: "manual" }, true);
 				const result = this.dispatch.run(
 					{ id: row.id },
 					(id) => this.dispatchBlock(id),

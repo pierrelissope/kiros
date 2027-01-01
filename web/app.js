@@ -38,6 +38,7 @@ import {
 	objectiveGroup,
 	pullRequestLabel,
 	selectControl,
+	skeleton,
 	statusIcon,
 	statusSymbols,
 } from "./ui.js";
@@ -186,7 +187,17 @@ function beginLoading() {
 	const host = document.createElement("div");
 	host.id = "switch-loading";
 	document.body.append(host);
-	const timer = setTimeout(() => interactions.loading(host), loadingDelay);
+	const timer = setTimeout(() => {
+		const { screen } = route();
+		if (interactions && isQueue(screen)) interactions.loading(host);
+		else if (screen === "objective" || screen === "requests")
+			host.innerHTML = skeleton("objective");
+		else
+			host.innerHTML = skeleton(
+				isQueue(screen) ? "objectives" : pages[screen],
+				3,
+			);
+	}, loadingDelay);
 	stopLoading = () => {
 		clearTimeout(timer);
 		host.remove();
@@ -556,6 +567,7 @@ function queueRow(job, screen) {
 			: group(job);
 	return {
 		path: job.path,
+		objective: job.id ? job : undefined,
 		title: job.title,
 		state,
 		symbol: statusSymbols[state],
@@ -663,6 +675,15 @@ function updateRows() {
 			{
 				query,
 				agentFilter: agentFilter(),
+				scope: JSON.stringify([
+					location.pathname,
+					screen,
+					query,
+					agent,
+					pendingPlans,
+				]),
+				onAction: queueAction,
+				tell,
 				tabs: views.map((key) => ({
 					key,
 					label: key === "all" ? "All" : groups[key],
@@ -803,8 +824,7 @@ function requestDetail(request, summary, dispatch) {
 }
 
 function requestView() {
-	if (!orchestration)
-		return '<p class="empty" role="status">Loading objective…</p>';
+	if (!orchestration) return skeleton("objective");
 	const { request, current, dispatch } = orchestration;
 	const summary = orchestration.root;
 	if (!summary || !request)
@@ -923,7 +943,7 @@ function render() {
 					request: orchestration?.request,
 					activity: orchestration?.activity,
 				})
-			: '<p class="empty" role="status">Loading objective…</p>';
+			: skeleton("objective");
 	} else if (screen === "requests") {
 		html = requestView();
 	} else if (screen === "inbox") {
@@ -1186,8 +1206,16 @@ async function refresh(overviewOnly = false) {
 		if (interactions) interactions.error(message, () => refresh());
 		else $("#network").textContent = message;
 		$("#network").hidden = false;
-		if (screen === "objective" && !objective)
-			$("#view").innerHTML =
+		if (screen === "settings" && !projectRules) {
+			projectRules = { error: error.message };
+			render();
+		}
+		if (
+			(screen === "objective" || screen === "requests") &&
+			!objective &&
+			!orchestration
+		)
+			($("#panel-content") ?? $("#view")).innerHTML =
 				'<p class="empty">This objective is unavailable. <a href="#all">Back to queue</a></p>';
 	} finally {
 		if (version === requestVersion) {
@@ -1489,6 +1517,125 @@ async function askWorker(id, entry) {
 		{ once: true },
 	);
 }
+function queueAction(action, jobs) {
+	const session = project;
+	const single = jobs.length === 1;
+	const uniqueTitles =
+		new Set(jobs.map((job) => job.title)).size === jobs.length;
+	const targets = jobs
+		.map((job) => {
+			const label = uniqueTitles
+				? `“${job.title}”`
+				: `“${job.title}” [${job.id}]`;
+			return action === "complete"
+				? `${label} (review ${job.reviewOrder})`
+				: label;
+		})
+		.join(", ");
+	const runtimes = jobs[0].ownerRuntime
+		? [jobs[0].ownerRuntime]
+		: ["codex", "claude"];
+	const config = {
+		stop: {
+			title: single ? "Stop objective?" : `Stop ${jobs.length} objectives?`,
+			description:
+				"Kiros ends the owner session and keeps the history and reviews. Independent agents may still be running.",
+			destructive: true,
+			submit: single ? "Stop objective" : "Stop objectives",
+			receipt: "Objective stopped.",
+		},
+		delete: {
+			title: single ? "Delete objective?" : `Delete ${jobs.length} objectives?`,
+			description:
+				"Kiros removes the history and ends any remaining owner session. The checkout stays on disk. This cannot be undone.",
+			destructive: true,
+			submit: single ? "Delete objective" : "Delete objectives",
+			receipt: "Objective deleted.",
+		},
+		complete: {
+			title: single
+				? "Mark objective as done?"
+				: `Mark ${jobs.length} objectives as done?`,
+			description:
+				"Accept the listed reviews. Publishing and merging are separate actions.",
+			submit: "Mark as done",
+			receipt: "Objective marked as done.",
+		},
+		requeue: {
+			title: single
+				? "Requeue objective?"
+				: `Requeue ${jobs.length} objectives?`,
+			description:
+				"Only requeue work stopped by mistake or left behind by an agent. Kiros checks that no agent is working and saves your reason. Launch an agent separately.",
+			fields: [
+				{ name: "reason", label: "Reason", type: "textarea", required: true },
+			],
+			submit: "Requeue",
+			receipt: "Objective queued. No agent launched.",
+		},
+		run: {
+			title: single ? "Launch agent" : `Launch ${jobs.length} agents`,
+			description:
+				"Kiros prepares each checkout and opens or reconnects its Herdr session.",
+			fields: [
+				{
+					name: "runtime",
+					label: "Agent",
+					type: "select",
+					options: runtimes.map((r) => ({ value: r, label: names[r] })),
+				},
+			],
+			submit: "Launch",
+			receipt: "Session open.",
+		},
+	}[action];
+	form(
+		{ fields: [], ...config, description: `${targets}. ${config.description}` },
+		async ({ reason, runtime }) => {
+			let done = 0;
+			for (const job of jobs) {
+				const { id } = job;
+				try {
+					const params = { id };
+					if (action === "requeue") {
+						Object.assign(params, {
+							previous: job.status,
+							reason,
+							confirm: true,
+						});
+					} else {
+						const current = await session.api("objective.get", { id });
+						if (current.status !== job.status)
+							throw Error(
+								"The status changed. Refresh the queue and try again.",
+							);
+						if (action === "complete") params.review = job.reviewOrder;
+						if (action === "run") {
+							if (!current.gate.open || current.owner?.address)
+								throw Error(
+									"This objective is blocked or already has an agent.",
+								);
+							params.runtime = runtime;
+						}
+					}
+					const result = await session.api(`objective.${action}`, params);
+					if (action === "run" && !result.address)
+						throw Error("No session opened. Check the dispatch queue.");
+					if (action === "delete") {
+						recent.delete(href(id));
+						if (objective?.id === id) location.hash = "#all";
+					}
+					done++;
+				} catch (error) {
+					if (!done) throw Error(`${job.title}: ${error.message}`);
+					return `${done} of ${jobs.length} succeeded. Stopped at ${job.title}: ${error.message}`;
+				}
+			}
+			return single ? config.receipt : `${done} objectives updated.`;
+		},
+	);
+}
+
 function objectiveAction(action, retry, index) {
 	const id = objective.id,
 		number = review?.number;
@@ -1536,43 +1683,14 @@ function objectiveAction(action, retry, index) {
 				return "Prerequisites updated.";
 			},
 		);
-	} else if (action === "stop" || action === "delete") {
-		const deleting = action === "delete";
-		form(
+	} else if (["stop", "delete", "complete", "run"].includes(action)) {
+		queueAction(action, [
 			{
-				destructive: true,
-				title: deleting ? "Delete objective?" : "Stop objective?",
-				description: deleting
-					? `Remove "${objective.title}" and its history from Kiros. This cannot be undone. Kiros ends any remaining owner session and keeps the checkout on disk.`
-					: `Stop "${objective.title}" and end its Kiros owner session. You can still read its history and reviews. A stopped objective cannot resume.`,
-				fields: [],
-				submit: deleting ? "Delete objective" : "Stop objective",
+				...objective,
+				reviewOrder: number,
+				ownerRuntime: objective.owner?.runtime,
 			},
-			async () => {
-				await project.api(deleting ? "objective.delete" : "objective.stop", {
-					id,
-				});
-				if (deleting) {
-					recent.delete(href(page.id));
-					location.hash = "#all";
-					return "Objective deleted.";
-				}
-				return "Objective stopped.";
-			},
-		);
-	} else if (action === "complete") {
-		form(
-			{
-				title: "Mark objective as done?",
-				description: `Accept review ${number} and mark the objective complete. Publishing and merging the pull request are separate actions.`,
-				fields: [],
-				submit: "Mark as done",
-			},
-			async () => {
-				await project.api("objective.complete", { id, review: number });
-				return "Objective marked as done.";
-			},
-		);
+		]);
 	} else if (action === "context") {
 		form(
 			{
@@ -1656,30 +1774,6 @@ function objectiveAction(action, retry, index) {
 						? "Kiros could not confirm delivery. Check the agent’s terminal."
 						: "Kiros saved the follow-up but has not sent it yet.")
 				);
-			},
-		);
-	} else if (action === "run") {
-		const runtimes = objective.owner
-			? [objective.owner.runtime]
-			: ["codex", "claude"];
-		form(
-			{
-				title: "Launch agent",
-				description:
-					"Kiros prepares the objective checkout and opens or reconnects its Herdr session.",
-				fields: [
-					{
-						name: "runtime",
-						label: "Agent",
-						type: "select",
-						options: runtimes.map((r) => ({ value: r, label: names[r] })),
-					},
-				],
-				submit: "Launch",
-			},
-			async ({ runtime }) => {
-				const result = await project.api("objective.run", { id, runtime });
-				return `Session open · ${result.address || runtime}`;
 			},
 		);
 	}
@@ -1981,6 +2075,10 @@ document.addEventListener("click", (event) => {
 		} = summary.parentElement;
 		if (open) collapsedGroups.add(objectiveGroup);
 		else collapsedGroups.delete(objectiveGroup);
+		if (interactions) {
+			event.preventDefault();
+			updateRows();
+		}
 	}
 	const button = event.target.closest("[data-action]");
 	if (!button) return;
@@ -2000,6 +2098,7 @@ document.addEventListener("click", (event) => {
 			openParents.delete(id);
 			foldedMatches.add(id);
 		}
+		if (interactions) return updateRows();
 		button.setAttribute("aria-expanded", String(next));
 		document.getElementById(button.getAttribute("aria-controls")).hidden =
 			!next;
@@ -2154,9 +2253,9 @@ function loadProject() {
 	if (interactions) {
 		disposePanel?.(false);
 		disposePanel = undefined;
-		$("#view").replaceChildren();
-		beginLoading();
 	}
+	$("#view").replaceChildren();
+	beginLoading();
 	refresh();
 }
 if (!$("#rail [data-react]")) start();

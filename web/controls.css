@@ -223,6 +223,57 @@
 	inset: -6px 0 100%;
 }
 
+.selectable-objective {
+	position: relative;
+}
+
+.selection-controls,
+.selection-controls button {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.selection-controls button {
+	color: var(--ink);
+	font-weight: 600;
+	padding: 0;
+}
+
+.selection-controls svg {
+	width: 12px;
+	height: 12px;
+}
+
+.selectable-objective input,
+.selection-controls input {
+	accent-color: var(--ink);
+	cursor: pointer;
+	width: 14px;
+	height: 14px;
+	margin: 0;
+}
+
+.selectable-objective input {
+	position: absolute;
+	left: 11px;
+	top: 50%;
+	transform: translateY(-50%);
+	z-index: 1;
+}
+
+.selectable-objective input:checked + a {
+	background: #e6efff;
+}
+
+#objective-queue .columns {
+	padding-inline-start: 11px;
+}
+
+.selection-controls {
+	gap: 11px;
+}
+
 .objective-menu {
 	position: fixed;
 	inset: auto;
@@ -331,4 +382,44 @@
 	#switch-loading {
 		left: 6px;
 	}
+}
+
+.skeleton {
+	display: grid;
+	gap: 30px;
+	max-width: 760px;
+	padding: 26px 24px;
+}
+.skeleton > div {
+	display: grid;
+	gap: 12px;
+}
+.skeleton i {
+	height: 11px;
+	border-radius: 4px;
+	background: var(--edge);
+}
+.skeleton i:first-child {
+	width: 32%;
+	height: 14px;
+}
+.skeleton i:last-child {
+	width: 73%;
+}
+.skeleton > div:first-of-type i:first-child {
+	width: 62%;
+	height: 22px;
+	margin-bottom: 4px;
+}
+.project-rules .skeleton {
+	justify-self: stretch;
+	padding: 12px 0;
+}
+.reader-layout > .skeleton {
+	position: absolute;
+	inset: 0;
+	margin-inline: auto;
+	align-content: start;
+	padding-top: 9vh;
+	background: #1c1c1e;
 }

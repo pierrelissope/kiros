@@ -378,6 +378,23 @@ test("an initiative approves one graph revision and replaces just the affected d
 		} finally {
 			if (waiting.exitCode === null) waiting.kill();
 		}
+		api("objective.stop", { id: apiId });
+		api("objective.requeue", {
+			id: apiId,
+			previous: "stopped",
+			reason: "Wrong milestone",
+			confirm: true,
+		});
+		expect(api("dispatch.reconcile")).toEqual([]);
+		expect(api("dispatch.status")).toMatchObject({
+			tickets: [{ objective: apiId, state: "held" }],
+		});
+		expect(
+			api("dispatch.enqueue", { id: apiId, runtime: "claude" }),
+		).toMatchObject({
+			state: "queued",
+			runtime: "claude",
+		});
 	} finally {
 		f.close();
 	}

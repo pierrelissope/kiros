@@ -37,7 +37,14 @@ await withCompiledWeb(async (browser, address) => {
 		await page.evaluate(async () => {
 			await document.fonts.ready;
 		});
+		const selection = page.getByRole("checkbox", { name: /^Select / });
+		assert.equal(await selection.count(), path === "react" ? 2 : 0);
+		for (const box of await selection.all()) assert(await box.isVisible());
 		const screenshot = await page.screenshot({
+			style: `
+				.selection-controls input, .selectable-objective input { display: none; }
+				#objective-queue .columns { padding-inline-start: 24px; }
+			`,
 			animations: "disabled",
 			path:
 				evidence && join(evidence, path === "./" ? "before.png" : "after.png"),

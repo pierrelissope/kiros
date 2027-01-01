@@ -22,6 +22,7 @@ Pour un client persistant, lance `kiros serve` et envoie le même JSON avec `POS
 | `objective.list` | [includeSteps] | File dans l’ordre d’ajout |
 | `objective.get` | id | Objectif, notes, versions des résultats et `memory` (chemin de l’index dans le checkout, ou null si absent du commit de départ ou de la copie locale initiale) |
 | `objective.start` | id | Copie de travail et pratiques retenues |
+| `objective.requeue` | id, previous, reason, confirm | Remet en file un objectif arrêté ou un objectif actif dont l’agent a quitté la session. |
 | `objective.stop` | id | Arrête le travail et renvoie l’objectif arrêté. Son plan, sa copie de travail et ses revues restent consultables. |
 | `objective.delete` | id | Retire de Kiros un objectif en file, arrêté ou terminé. Renvoie `{id, status: "deleted"}`. |
 | `objective.finish` | id, body, [html], [deliverables], [checks], [mergeProof] | Vérifie le commit et enregistre la revue Markdown avec son HTML facultatif |
@@ -112,7 +113,11 @@ Pour une PR ouverte, `reason` vaut `draft`, `ci`, `review`, `conflicts`, `behind
 
 ## Arrêter ou supprimer un objectif
 
-Envoie `{"method":"objective.stop","params":{"id":"exports"}}` pour arrêter un objectif en file, actif ou en revue. Kiros ferme les sessions Herdr des agents principaux qu’il a lancés. Les workers rattachés séparément continuent de tourner. L’objectif arrêté reste consultable et son travail ne peut pas reprendre. Kiros refuse toute nouvelle publication. Un push Git ou une publication de PR déjà en cours peut aboutir.
+Envoie `{"method":"objective.stop","params":{"id":"exports"}}` pour arrêter un objectif en file, actif ou en revue. Kiros ferme les sessions Herdr des agents principaux qu’il a lancés. Les workers rattachés séparément continuent de tourner. L’objectif arrêté reste consultable. Pour le reprendre, l’opérateur doit d’abord le remettre en file. Kiros refuse toute nouvelle publication. Un push Git ou une publication de PR déjà en cours peut aboutir.
+
+Pour corriger un arrêt par erreur, envoie `{"method":"objective.requeue","params":{"id":"exports","previous":"stopped","reason":"J’ai arrêté le mauvais objectif","confirm":true}}`. Utilise `"previous":"active"` si l’agent a quitté la session alors que l’objectif était actif. Kiros vérifie le statut actuel et exige un motif. Il refuse la remise en file si un lancement ou une revue indépendante est en cours, si un agent travaille encore ou si son absence reste incertaine. C’est le cas d’une copie de travail ouverte manuellement sans agent suivi par Kiros. Herdr doit confirmer la fin des sessions de l’agent principal, des workers rattachés et de leurs terminaux enfants.
+
+Kiros inscrit le motif et l’ancien statut dans l’historique. Il garde la copie de travail, le plan, les décisions, les dépendances et les revues. La remise en file annule tout lancement en attente. Pour reprendre le travail, utilise `objective.run` ou `objective.start`. Les contrôles habituels restent en place.
 
 Envoie `{"method":"objective.delete","params":{"id":"exports"}}` pour retirer l’objectif de la file et rendre sa fiche et ses revues inaccessibles. Arrête d’abord un objectif actif ou en revue. Kiros refuse la suppression si un autre objectif visible utilise cet identifiant comme source ou prérequis. Kiros marque l’enregistrement comme supprimé et réserve son identifiant. La copie de travail Git et ses fichiers restent sur disque. Répéter une suppression réussie renvoie le même résultat.
 
@@ -187,6 +192,7 @@ Le chemin `GET /projects` renvoie les noms et identifiants des dépôts enregist
 | `web.clarify` | `id`, `owner`, `question`, `history`, [`ref`, `revision`] |
 | `objective.run` | `id`, [`runtime`] |
 | `objective.stop` | `id` |
+| `objective.requeue` | `id`, `previous`, `reason`, `confirm` |
 | `objective.delete` | `id` |
 | `objective.context` | `id`, `text`, [fileIds] |
 | `objective.complete` | `id`, `review` |
