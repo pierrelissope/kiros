@@ -16,6 +16,10 @@ import inbox from "../web/inbox.js" with { type: "text" };
 import html from "../web/index.html" with { type: "text" };
 import interFont from "../web/inter.woff2" with { type: "file" };
 import keyboard from "../web/keyboard.js" with { type: "text" };
+import icon192 from "../web/kiros-192.png" with { type: "file" };
+import icon512 from "../web/kiros-512.png" with { type: "file" };
+import launch from "../web/launch.js" with { type: "text" };
+import manifest from "../web/manifest.webmanifest" with { type: "text" };
 import messageEditor from "../web/message-editor.js" with { type: "text" };
 import objectiveCss from "../web/objective.css" with { type: "text" };
 import objective from "../web/objective.js" with { type: "text" };
@@ -54,6 +58,10 @@ const instance = crypto.randomUUID();
 const index = String(html).replace("KIROS_WEB_INSTANCE", instance);
 const assets = new Map<string, [string, string | Blob]>([
 	["/", ["text/html; charset=utf-8", index]],
+	["/manifest.webmanifest", ["application/manifest+json", manifest]],
+	["/kiros-192.png", ["image/png", Bun.file(icon192)]],
+	["/kiros-512.png", ["image/png", Bun.file(icon512)]],
+	["/launch.js", ["text/javascript", launch]],
 	["/basecoat.js", ["text/javascript", basecoat]],
 	["/read", ["text/html; charset=utf-8", String(readerHtml)]],
 	["/reader.css", ["text/css", readerCss]],
@@ -216,18 +224,23 @@ function activate(core: Kiros) {
 		);
 }
 
-function projectPage(projects: WebProjects, missing?: string) {
+function projectPage(projects: WebProjects, path: string, missing?: string) {
+	const entry = path !== "/" && assets.has("/react") ? "react" : "";
 	const links = projects
 		.list()
 		.filter(({ id }) => id !== missing)
 		.map(
 			({ id, name }) =>
-				`<li><a href="/p/${encodeURIComponent(id)}/">${Bun.escapeHTML(name)}</a> <code>${Bun.escapeHTML(id.slice(0, 8))}</code></li>`,
+				`<li><a href="/p/${encodeURIComponent(id)}/${entry}">${Bun.escapeHTML(name)}</a> <code>${Bun.escapeHTML(id.slice(0, 8))}</code></li>`,
 		)
 		.join("");
 	return new Response(
 		`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/kiros-192.png">
+  <link rel="apple-touch-icon" href="/kiros-192.png">
+<script defer src="/launch.js"></script>
 <title>Projects · Kiros</title><link rel="stylesheet" href="/factory.css"><style>
 #view { max-width: 44rem; margin: 4vh auto; max-height: 92dvh; overflow-wrap: anywhere; }
 ul { padding-inline-start: 1.25rem; line-height: 2; }
@@ -279,7 +292,8 @@ export function serveWeb(initial: Kiros, port = 0, projects?: WebProjects) {
 					return Response.json({ instance: projects.instance }, { headers });
 				if (get && path === "/projects")
 					return Response.json({ projects: projects.list() }, { headers });
-				if (get && path === "/") return projectPage(projects);
+				if (get && (path === "/" || path === "/launch"))
+					return projectPage(projects, path);
 				const asset = assets.get(path);
 				if (get && asset && !asset[0].startsWith("text/html"))
 					return assetResponse(path);
@@ -293,7 +307,7 @@ export function serveWeb(initial: Kiros, port = 0, projects?: WebProjects) {
 				const project = projects.get(id);
 				if (!project)
 					return get && (path === "/" || path === "/react")
-						? projectPage(projects, id)
+						? projectPage(projects, path, id)
 						: errorResponse(
 								"Project unavailable. Run kiros web in the repository.",
 								404,
