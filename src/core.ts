@@ -525,6 +525,9 @@ export class Kiros {
 					const files = this.attachments.list("context", String(note.number));
 					return files.length ? { ...note, files: this.manifest(files) } : note;
 				}),
+			acceptance: results.length
+				? this.acceptance(row, progress.followUp)
+				: null,
 			results: results.map(({ number, head, url, hasPr }) => ({
 				number,
 				head,
@@ -662,10 +665,19 @@ export class Kiros {
 			: this.runTicket(session.objective);
 	}
 
+	private qaProgress(id: string) {
+		const coordinator = this.workflowSessions.find("coordinator", id);
+		return this.initiativeQa.progress(
+			id,
+			coordinator && this.workflowSessions.terminal(coordinator)
+				? this.workflowSessions.cursor(coordinator.objective)
+				: undefined,
+		);
+	}
+
 	overview() {
 		return this.db
 			.transaction(() => {
-				const outcomes = this.initiativeQa.currentOutcomes();
 				return {
 					objectives: this.call({
 						method: "objective.list",
@@ -673,10 +685,18 @@ export class Kiros {
 					}),
 					items: openEntries(this.db),
 					requests: this.intake.summaries(),
-					plans: this.initiatives.summaries().map((plan) => ({
-						...plan,
-						verification: outcomes.get(plan.id) ?? null,
-					})),
+					plans: this.initiatives.summaries().map((plan) => {
+						const qaProgress = plan.pending
+							? undefined
+							: this.qaProgress(plan.id);
+						const state = qaProgress?.state;
+						return {
+							...plan,
+							verification:
+								state === "verified" || state === "failed" ? state : null,
+							...(qaProgress && { qaProgress }),
+						};
+					}),
 				};
 			})
 			.deferred();
@@ -1214,39 +1234,39 @@ export class Kiros {
 			})
 			.immediate();
 	}
+	private checkAcceptance(row: Objective, head: string, blocked: boolean) {
+		if (row.status !== "ready")
+			throw Error(
+				"Only an objective in review with passing checks can be completed.",
+			);
+		this.checkDelivery(row);
+		if (blocked)
+			throw Error("The latest result requires a passing independent review.");
+		if (decisions(this.db, row.id).length)
+			throw Error("Resolve pending decisions before accepting this review.");
+		if (
+			!row.workspace ||
+			!existsSync(row.workspace) ||
+			git(row.workspace, "rev-parse", "HEAD").trim() !== head
+		)
+			throw Error(
+				"The verified checkout is unavailable or has changed since this review.",
+			);
+	}
 	private complete(id: unknown, review: number) {
 		return this.db
 			.transaction(() => {
 				const row = this.objective(id);
-				const latest = this.db
-					.query<{ number: number; head: string }, [string]>(
-						"SELECT number,json_extract(data,'$.head') AS head FROM results WHERE objective=? ORDER BY number DESC LIMIT 1",
-					)
-					.get(row.id);
+				const latest = this.latest(row.id);
 				if (latest?.number !== review)
 					throw Error("Accept the latest saved review for this objective.");
 				if (row.status === "done") return this.view(row);
-				if (row.status !== "ready")
-					throw Error(
-						"Only an objective in review with passing checks can be completed.",
-					);
-				this.checkDelivery(row);
-				if (this.reviewBlocked(row.id, review))
-					throw Error(
-						"The latest result requires a passing independent review.",
-					);
-				if (decisions(this.db, row.id).length)
-					throw Error(
-						"Resolve pending decisions before accepting this review.",
-					);
-				if (
-					!row.workspace ||
-					!existsSync(row.workspace) ||
-					git(row.workspace, "rev-parse", "HEAD").trim() !== latest.head
-				)
-					throw Error(
-						"The verified checkout is unavailable or has changed since this review.",
-					);
+				const result = JSON.parse(latest.data) as Result;
+				this.checkAcceptance(
+					row,
+					result.head,
+					this.reviewGate(row.id, review, result).blocked,
+				);
 				this.db
 					.query("UPDATE objectives SET status='done' WHERE id=?")
 					.run(row.id);
@@ -1301,16 +1321,94 @@ export class Kiros {
 			)
 			.get(id);
 	}
+	private reviewGate(id: string, number: number, result: Result) {
+		const risk = result.deliverables?.some((item) => item.kind === "pr")
+			? () =>
+					assessRisk(this.root, result.base, result.head, this.riskPolicy())
+						.level
+			: undefined;
+		const required = this.reviews.needsReview(id, risk);
+		const round = this.reviews.current(number, result);
+		return { required, round, blocked: required && round?.verdict !== "pass" };
+	}
+
 	private reviewBlocked(id: string, number: number) {
 		const saved = this.latest(id);
 		if (!saved || saved.number !== number) return true;
+		return this.reviewGate(id, number, JSON.parse(saved.data)).blocked;
+	}
+
+	private acceptance(
+		row: Objective,
+		follow: ReturnType<typeof currentFollowUp>,
+	) {
+		const saved = this.latest(row.id);
+		if (!saved) return null;
+		const { number } = saved;
 		const result = JSON.parse(saved.data) as Result;
-		const level = result.deliverables?.some((item) => item.kind === "pr")
-			? assessRisk(this.root, result.base, result.head, this.riskPolicy()).level
-			: undefined;
-		return (
-			this.reviews.needsReview(id, level) && !this.reviews.passed(id, number)
+		const { required, round, blocked } = this.reviewGate(
+			row.id,
+			number,
+			result,
 		);
+		let reason = null;
+		try {
+			this.requireOperator();
+			this.checkAcceptance(row, result.head, blocked);
+		} catch (error) {
+			reason =
+				error instanceof Error ? error.message : "Acceptance unavailable.";
+		}
+		const session = this.workflowSessions.find("review", row.id, number);
+		const reviewer = session ? owner(this.db, session.objective) : null;
+		const review = () => {
+			if (round?.verdict === "pass") return "passed";
+			if (round?.verdict === "changes") {
+				return row.status === "active" &&
+					follow?.review === number &&
+					(follow.dispatch === "sent" || follow.playbook)
+					? "correcting"
+					: "changes_requested";
+			}
+			if (session) {
+				const { status } = this.objective(session.objective, "delete");
+				if (status === "active" && reviewer?.address) return "running";
+				if (!["queued", "active"].includes(status)) return "failed";
+				if (reviewer?.attempted) return "unconfirmed";
+				return "queued";
+			}
+			if (round) return "queued";
+			return required ? "required" : "not_required";
+		};
+		const ancestry =
+			row.branch && result.patch
+				? Bun.spawnSync([
+						"git",
+						"-C",
+						this.root,
+						"merge-base",
+						"--is-ancestor",
+						result.head,
+						`refs/heads/${row.branch}`,
+					]).exitCode
+				: null;
+		return {
+			number,
+			eligible: reason === null,
+			reason,
+			required,
+			review: review(),
+			reviewer: reviewer?.address ?? round?.reviewer ?? null,
+			managed: !!session,
+			reviewObjective: session?.objective ?? null,
+			findings: round?.findings ?? [],
+			checks: !result.checks.length
+				? "none"
+				: result.checks.every((check) => check.passed)
+					? "passed"
+					: "failed",
+			integrated: ancestry === 0 ? true : ancestry === 1 ? false : null,
+		};
 	}
 
 	private riskPolicy() {
@@ -1608,6 +1706,7 @@ export class Kiros {
 						: null,
 					qa: this.initiativeQa.status(initiative.id),
 					qaPlan: this.initiativeQa.preview(initiative.id),
+					qaProgress: this.qaProgress(initiative.id),
 					members:
 						active?.assignments.map(({ key, objective }) => ({
 							key,

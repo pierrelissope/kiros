@@ -29,7 +29,11 @@ export class InitiativeQa {
 		CREATE TABLE IF NOT EXISTS initiative_qa_acceptance(
 			attempt INTEGER PRIMARY KEY REFERENCES initiative_qa(number), evidence TEXT NOT NULL
 		);
-		CREATE TABLE IF NOT EXISTS initiative_qa_authorizations(
+		CREATE TABLE IF NOT EXISTS initiative_qa_running(
+ initiative TEXT PRIMARY KEY, revision INTEGER NOT NULL, commitHash TEXT NOT NULL,
+ pid INTEGER NOT NULL, automatic INTEGER NOT NULL, checks INTEGER NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS initiative_qa_authorizations(
 			initiative TEXT NOT NULL, revision INTEGER NOT NULL, commands TEXT NOT NULL,
 			PRIMARY KEY(initiative,revision),
 			FOREIGN KEY(initiative,revision) REFERENCES initiative_revisions(initiative,revision)
@@ -191,34 +195,11 @@ export class InitiativeQa {
 			.immediate();
 	}
 
-	currentOutcomes() {
-		// Check only the latest attempt on the current revision. Never replay a plan's QA history for the queue.
-		const candidates = this.db
-			.query<{ initiative: string; target: string; commitHash: string }, []>(`
-			SELECT q.initiative, q.target, q.commitHash FROM initiative_qa q
-			WHERE q.number IN (SELECT max(number) FROM initiative_qa GROUP BY initiative)
-			AND q.revision=(SELECT max(revision) FROM initiative_revisions WHERE initiative=q.initiative)`)
-			.all();
-		const result = new Map<string, "verified" | "failed">();
-		const heads = new Map<string, string | null>();
-		for (const { initiative, target, commitHash } of candidates) {
-			if (!heads.has(target)) {
-				try {
-					heads.set(target, this.targetCommit(target));
-				} catch {
-					heads.set(target, null);
-				}
-			}
-			if (heads.get(target) !== commitHash) continue;
-			const outcome = this.status(initiative, "latest");
-			if (outcome.closed) result.set(initiative, "verified");
-			else if ("failed" in outcome && outcome.failed)
-				result.set(initiative, "failed");
-		}
-		return result;
-	}
-
-	status(id: string, scope: "history" | "latest" = "history") {
+	status(
+		id: string,
+		scope: "history" | "latest" = "history",
+		admission?: ReturnType<InitiativeQa["active"]>,
+	) {
 		if (scope === "history") this.initiatives.get(id);
 		const history = this.db
 			.query<
@@ -251,7 +232,7 @@ export class InitiativeQa {
 		const latest = history[0];
 		if (!latest) return { closed: false, history };
 		try {
-			const active = this.active(id);
+			const active = admission ?? this.active(id);
 			const current =
 				latest.revision === active.revision &&
 				latest.commitHash === active.commit &&
@@ -281,23 +262,145 @@ export class InitiativeQa {
 		}
 	}
 
+	private running(id: string) {
+		const run = this.db
+			.query<
+				{
+					pid: number;
+					revision: number;
+					commitHash: string;
+					automatic: number;
+					checks: number;
+				},
+				[string]
+			>("SELECT * FROM initiative_qa_running WHERE initiative=?")
+			.get(id);
+		if (!run) return null;
+		try {
+			process.kill(run.pid, 0);
+			return run;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ESRCH") return null;
+			throw error;
+		}
+	}
+
+	progress(id: string, coordinatorCursor?: number) {
+		const run = this.running(id);
+		const [revision] = this.initiatives.get(id).revisions;
+		const target = revision.graph.target;
+		if (run) {
+			const current =
+				run.revision === revision.revision &&
+				run.commitHash === this.head(target);
+			return {
+				state: current ? "running" : "previous",
+				count: run.checks,
+				automatic: !!run.automatic,
+				target,
+			};
+		}
+		const plan = this.preview(id);
+		if (plan.missing.length) return { state: "missing", target };
+		if (!plan.authorized) return { state: "authorization", target };
+		let active: ReturnType<InitiativeQa["active"]>;
+		try {
+			active = this.active(id);
+		} catch (error) {
+			return {
+				state: "blocked",
+				target,
+				reason: error instanceof Error ? error.message : String(error),
+			};
+		}
+		const status = this.status(id, "latest", active);
+		if (status.closed || ("failed" in status && status.failed)) {
+			const main = this.head("main");
+			const ancestry =
+				main &&
+				Bun.spawnSync(
+					[
+						"git",
+						"-C",
+						this.root,
+						"merge-base",
+						"--is-ancestor",
+						active.commit,
+						main,
+					],
+					{ stdout: "ignore", stderr: "ignore" },
+				).exitCode;
+			const inMain = ancestry === 0 ? true : ancestry === 1 ? false : null;
+			return { state: status.closed ? "verified" : "failed", target, inMain };
+		}
+		const queued =
+			coordinatorCursor !== undefined &&
+			this.db
+				.query(
+					"SELECT 1 FROM initiative_events WHERE initiative=? AND number>? LIMIT 1",
+				)
+				.get(id, coordinatorCursor);
+		return {
+			state: queued ? "queued" : "ready",
+			target,
+			count: active.checks.length,
+		};
+	}
+
+	private head(target: string) {
+		try {
+			return this.targetCommit(target);
+		} catch {
+			return null;
+		}
+	}
+
 	run(p: Record<string, unknown>) {
 		const id = required(p.id, "initiative id");
-		const admission = this.db.transaction(() => this.active(id)).deferred();
-		if (p.revision !== admission.revision)
-			throw Error("Read the current approved initiative revision.");
-		if (p.automatic === true) {
-			const state = this.status(id);
-			const last = state.history[0];
-			if (
-				last?.revision === admission.revision &&
-				last.commitHash === admission.commit &&
-				JSON.stringify(last.proofs) === JSON.stringify(admission.proofs) &&
-				JSON.stringify(last.checks.map(({ command }) => command)) ===
-					JSON.stringify(admission.checks)
-			)
-				return state;
+		const admission = this.db
+			.transaction(() => {
+				const candidate = this.active(id);
+				if (p.revision !== candidate.revision)
+					throw Error("Read the current approved initiative revision.");
+				if (this.running(id))
+					throw Error("Target QA is already running. Wait for the result.");
+				if (p.automatic === true) {
+					const last = this.status(id, "latest", candidate).history[0];
+					if (
+						last?.revision === candidate.revision &&
+						last.commitHash === candidate.commit &&
+						JSON.stringify(last.proofs) === JSON.stringify(candidate.proofs) &&
+						JSON.stringify(last.checks.map(({ command }) => command)) ===
+							JSON.stringify(candidate.checks)
+					)
+						return null;
+				}
+				this.db
+					.query(
+						"INSERT OR REPLACE INTO initiative_qa_running VALUES(?,?,?,?,?,?)",
+					)
+					.run(
+						id,
+						candidate.revision,
+						candidate.commit,
+						process.pid,
+						+(p.automatic === true),
+						candidate.checks.length,
+					);
+				return candidate;
+			})
+			.immediate();
+		if (!admission) return this.status(id);
+		try {
+			return this.verify(id, admission);
+		} finally {
+			this.db
+				.query("DELETE FROM initiative_qa_running WHERE initiative=? AND pid=?")
+				.run(id, process.pid);
 		}
+	}
+
+	private verify(id: string, admission: ReturnType<InitiativeQa["active"]>) {
 		const scenarioCommands = new Set(
 			admission.scenarios.map(({ command }) => command),
 		);
