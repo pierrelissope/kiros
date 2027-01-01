@@ -13,6 +13,7 @@ import {
 	assessRisk,
 	defaultRiskPolicy,
 	readRiskDiff,
+	readRiskPolicy,
 	validateRiskPolicy,
 } from "../src/pr-risk";
 import { git } from "../src/project";
@@ -44,109 +45,132 @@ function write(root: string, path: string, content: string | Buffer) {
 }
 
 const guide = "docs/Guide with spaces.md";
-const docsPolicy = validateRiskPolicy({ mergeBelow: 2, lowRiskPaths: [guide] });
+const policy = { ...defaultRiskPolicy, allowTestsAndRenames: true };
+const newTest = "src/work.test.ts";
 
-test("the project allowlist and strict threshold control low-risk eligibility", () => {
+test("new tests, exact renames and their combination qualify only when enabled", () => {
 	repository((root, commit, base) => {
-		write(root, guide, "Start here and follow the guide.\n");
-		const head = commit();
-		expect(assessRisk(root, base, head, docsPolicy)).toMatchObject({
-			level: 1,
-			policy: docsPolicy,
-			disposition: "auto-merge-eligible",
-		});
-		expect(assessRisk(root, base, head, defaultRiskPolicy)).toMatchObject({
-			level: 3,
-			disposition: "human-review",
-		});
-		write(root, "tests/work.test.ts", "test('example', () => {});\n");
-		const mixedHead = commit();
-		expect(assessRisk(root, base, mixedHead, docsPolicy)).toMatchObject({
-			level: 2,
-			disposition: "human-review",
-		});
+		write(root, newTest, "expect(work()).toBe(true);\n");
+		const added = commit();
+		git(root, "mv", guide, "docs/Start here.md");
+		const renamed = commit();
+		for (const [target, head] of [
+			[base, added],
+			[added, renamed],
+			[base, renamed],
+		]) {
+			expect(
+				assessRisk(root, target, head, defaultRiskPolicy).disposition,
+			).toBe("human-review");
+			const decision = assessRisk(root, target, head, policy);
+			expect(decision.disposition).toBe("auto-merge-eligible");
+			expect(decision).not.toHaveProperty("level");
+		}
+		expect(assessRisk(root, base, renamed, policy).reasons).toEqual([
+			expect.stringContaining("exact rename"),
+			expect.stringContaining("new test"),
+		]);
 	});
 });
 
-test("the PR diff includes candidate changes since the merge base and omits target-only changes", () => {
+test("one excluded change blocks a mixed PR and identifies the path first", () => {
+	repository((root, commit, base) => {
+		write(root, "a.spec.ts", "expect(1).toBe(1);\n");
+		const added = commit();
+		for (const path of [
+			guide,
+			"src/work.ts",
+			"src/security.test.ts",
+			"data/test.spec.ts",
+			"src/protected.test.ts",
+			"business/export/example.spec.ts",
+		]) {
+			git(root, "reset", "--hard", added);
+			write(root, path, "other change\n");
+			const decision = assessRisk(root, base, commit(), {
+				...policy,
+				humanReviewPaths: ["src/protected.test.ts", "business/export/"],
+			});
+			expect(decision.disposition).toBe("human-review");
+			expect(decision.reasons[0]).toContain(path);
+		}
+	});
+});
+
+test("target-only changes are excluded from the PR", () => {
 	repository((root, commit, base) => {
 		write(root, ".github/workflows/check.yml", "name: CI\n");
 		const target = commit();
 		git(root, "switch", "-qc", "candidate", base);
-		write(root, guide, "Candidate documentation only.\n");
-		const head = commit();
-		expect(assessRisk(root, target, head, docsPolicy)).toMatchObject({
-			level: 1,
-			disposition: "auto-merge-eligible",
-		});
+		write(root, newTest, "expect(work()).toBe(true);\n");
+		expect(assessRisk(root, target, commit(), policy).disposition).toBe(
+			"auto-merge-eligible",
+		);
 	});
 });
 
-test("the highest floor wins and reasons identify the changes it came from", () => {
+test("a test name never overrides binary content, permissions, symlinks or deletions", () => {
 	repository((root, commit, base) => {
-		write(root, guide, "Candidate documentation.\n");
-		write(root, "data/schema.json", "{}\n");
-		const schema = commit();
-		const policy = { ...docsPolicy, mergeBelow: 5 as const };
-		const allowed = assessRisk(root, base, schema, policy);
-		expect(allowed).toMatchObject({
-			level: 4,
-			disposition: "auto-merge-eligible",
-		});
-		expect(allowed.reasons.join("\n")).toContain("data/schema.json");
-		write(root, ".kiros/factory.json", "{}\n");
-		const policyChange = assessRisk(root, base, commit(), policy);
-		expect(policyChange).toMatchObject({
-			level: 5,
-			disposition: "human-review",
-		});
-		expect(policyChange.reasons.join("\n")).toContain(".kiros/factory.json");
-		expect(policyChange.reasons.join("\n")).toContain(guide);
-	});
-});
-
-test("the allowlist cannot override binary content, permissions, symlinks or deletions", () => {
-	repository((root, commit, base) => {
-		const policy = { ...docsPolicy, mergeBelow: 5 as const };
-		const cases = [
-			() => write(root, guide, Buffer.from([0, 0x11, 0x23])),
-			() => chmodSync(join(root, guide), 0o755),
+		write(root, newTest, "expect(work()).toBe(true);\n");
+		const added = commit();
+		for (const change of [
+			() => write(root, newTest, Buffer.from([0, 17, 35])),
+			() => chmodSync(join(root, newTest), 0o755),
 			() => {
-				rmSync(join(root, guide));
-				symlinkSync("../index.md", join(root, guide));
+				rmSync(join(root, newTest));
+				symlinkSync("../index.md", join(root, newTest));
 			},
-			() => rmSync(join(root, guide)),
-		];
-		for (const change of cases) {
-			git(root, "reset", "--hard", base);
+		]) {
+			git(root, "reset", "--hard", added);
 			change();
-			expect(assessRisk(root, base, commit(), policy)).toMatchObject({
-				level: 5,
-				disposition: "human-review",
-			});
+			expect(assessRisk(root, base, commit(), policy).disposition).toBe(
+				"human-review",
+			);
+		}
+		rmSync(join(root, newTest));
+		expect(assessRisk(root, added, commit(), policy).disposition).toBe(
+			"human-review",
+		);
+	});
+});
+
+test("editing, moving or copying an existing test requires review", () => {
+	repository((root, commit) => {
+		const content = "expect(work()).toBe(true);\n";
+		write(root, newTest, content);
+		const added = commit();
+		for (const change of [
+			() => write(root, newTest, "expect(work()).toBe(false);\n"),
+			() => git(root, "mv", newTest, "src/example.test.ts"),
+			() => write(root, "src/example.test.ts", content),
+		]) {
+			git(root, "reset", "--hard", added);
+			change();
+			expect(assessRisk(root, added, commit(), policy).disposition).toBe(
+				"human-review",
+			);
 		}
 	});
 });
 
-test("oversized static changes and unknown diffs require review under the level-one policy", () => {
+test("empty, unreadable and incomplete diffs require review", () => {
 	repository((root, commit, base) => {
-		write(root, guide, "Line of content.\n".repeat(101));
+		write(root, newTest, "expect(work()).toBe(true);\n");
 		const head = commit();
-		expect(assessRisk(root, base, head, docsPolicy)).toMatchObject({
-			level: 3,
-			disposition: "human-review",
-		});
 		for (const target of [head, "0".repeat(40), "main"]) {
-			expect(assessRisk(root, target, head, docsPolicy)).toMatchObject({
-				level: null,
-				disposition: "human-review",
-			});
+			expect(assessRisk(root, target, head, policy).disposition).toBe(
+				"human-review",
+			);
 		}
+		write(root, "src/bad\nname.spec.ts", "unexpected path\n");
+		expect(assessRisk(root, base, commit(), policy).reasons[0]).toContain(
+			"could not be read",
+		);
 	});
 });
 
-test("mandatory review paths win at the highest threshold, including both paths of an exact move", () => {
-	repository((root, commit, base) => {
+test("protected paths block both directions of an exact move", () => {
+	repository((root, commit) => {
 		const protectedPaths = [
 			"src/session.ts",
 			"src/privacy/routes.ts",
@@ -158,173 +182,106 @@ test("mandatory review paths win at the highest threshold, including both paths 
 			"packages/tool/AGENTS.md",
 			"skills/build/SKILL.md",
 			"src/pr-risk.ts",
-			"business/export/people.ts",
+			"business/export/people.txt",
 		];
-		const policy = validateRiskPolicy({
-			mergeBelow: 5,
-			lowRiskPaths: [],
-			mode: "automatic",
+		const protectedPolicy = {
+			...policy,
 			humanReviewPaths: ["business/export/"],
-		});
-		for (const path of protectedPaths) {
-			git(root, "reset", "--hard", base);
-			write(root, path, "before\n");
-			const start = commit();
-			git(root, "mv", path, "reference.txt");
-			const head = commit();
-			expect(readRiskDiff(root, start, head)).toMatchObject([
-				{
-					kind: "R",
-					previousPath: path,
-					path: "reference.txt",
-					addedLines: 0,
-					removedLines: 0,
-				},
-			]);
-			const decision = assessRisk(root, start, head, policy);
-			expect(decision).toMatchObject({ level: 5, disposition: "human-review" });
-			expect(decision.reasons.join("\n")).toContain(path);
-		}
-		write(root, "business/exporting/guide.md", "separate directory\n");
-		const after = commit();
-		expect(
-			assessRisk(root, git(root, "rev-parse", "HEAD^").trim(), after, policy)
-				.level,
-		).toBe(3);
-	});
-});
-
-test("exact moves and copies carry unchanged line counts without hiding new logic", () => {
-	repository((root, commit) => {
-		const program = "const records = [];\n".repeat(150);
-		write(root, "src/old.ts", program);
-		const base = commit();
-		git(root, "mv", "src/old.ts", "src/renamed.ts");
-		const renamed = commit();
-		expect(assessRisk(root, base, renamed, docsPolicy)).toMatchObject({
-			level: 2,
-			reasons: [
-				expect.stringContaining("exact rename with unchanged contents"),
-			],
-		});
-		write(root, "src/copied.ts", program);
-		const copied = commit();
-		expect(readRiskDiff(root, renamed, copied)).toMatchObject([
-			{
-				kind: "C",
-				previousPath: "src/renamed.ts",
-				path: "src/copied.ts",
-				removedLines: 0,
+		};
+		for (const path of protectedPaths) write(root, path, `${path}\n`);
+		const start = commit();
+		for (const [i, path] of protectedPaths.entries())
+			git(root, "mv", path, `reference-${i}.txt`);
+		const head = commit();
+		const diff = readRiskDiff(root, start, head);
+		expect(diff).toHaveLength(protectedPaths.length);
+		for (const entry of diff)
+			expect(entry).toMatchObject({
+				kind: "R",
 				addedLines: 0,
-			},
-		]);
-		expect(assessRisk(root, renamed, copied, docsPolicy)).toMatchObject({
-			level: 4,
-			reasons: [expect.stringContaining("exact copy with unchanged contents")],
-		});
-		write(root, "src/renamed.ts", `${program}\nimport 'dependency';\n`);
-		expect(assessRisk(root, renamed, commit(), docsPolicy)).toMatchObject({
-			level: 4,
-			reasons: expect.arrayContaining([
-				expect.stringContaining("new import target"),
-			]),
-		});
+				removedLines: 0,
+			});
+		for (const [i, path] of protectedPaths.entries())
+			git(root, "mv", `reference-${i}.txt`, path);
+		const returned = commit();
+		for (const [target, candidate] of [
+			[start, head],
+			[head, returned],
+		]) {
+			const decision = assessRisk(root, target, candidate, protectedPolicy);
+			expect(decision.disposition).toBe("human-review");
+			for (const path of protectedPaths) {
+				const reason = decision.reasons.find((reason) => reason.includes(path));
+				expect(reason).toBeDefined();
+				expect(reason).not.toContain("source rename");
+			}
+		}
 	});
 });
 
-test("a public declaration or new source module raises the level independently of size", () => {
-	repository((root, commit, base) => {
-		write(root, "src/module.ts", "export const work = () => true;\n");
-		const module = commit();
-		expect(assessRisk(root, base, module, docsPolicy)).toMatchObject({
-			level: 4,
-			reasons: [expect.stringContaining("new source module")],
-		});
-		write(root, "src/module.ts", "export const answer = () => true;\n");
-		expect(assessRisk(root, module, commit(), docsPolicy)).toMatchObject({
-			level: 4,
-			reasons: [expect.stringContaining("export declaration changed")],
-		});
-		write(
-			root,
-			"src/module.ts",
-			"export type Receipt = {\n  amount: string;\n};\n",
-		);
-		const contract = commit();
-		write(
-			root,
-			"src/module.ts",
-			"export type Receipt = {\n  amount: number;\n};\n",
-		);
-		const changed = commit();
-		expect(assessRisk(root, contract, changed, docsPolicy)).toMatchObject({
-			level: 4,
-			reasons: [expect.stringContaining("exported source changed")],
-		});
-		mkdirSync(join(root, "src", "receipts"));
-		git(root, "mv", "src/module.ts", "src/receipts/module.ts");
-		expect(assessRisk(root, changed, commit(), docsPolicy)).toMatchObject({
-			level: 4,
-			reasons: [expect.stringContaining("different module context")],
-		});
-	});
-});
-
-test("moved lines do not count as text edits for an allowlisted document", () => {
+test("exact source renames must preserve the directory and extension", () => {
 	repository((root, commit) => {
-		const lines = Array.from({ length: 180 }, (_, index) => `Line ${index}\n`);
-		write(root, guide, lines.join(""));
-		const before = commit();
-		write(root, guide, [...lines].reverse().join(""));
-		expect(assessRisk(root, before, commit(), docsPolicy)).toMatchObject({
-			level: 1,
-			disposition: "auto-merge-eligible",
-		});
+		write(root, "src/module.ts", "export const x = 1;\n");
+		const start = commit();
+		for (const path of ["src/renamed.ts", "src/renamed.js", "module.ts"]) {
+			git(root, "reset", "--hard", start);
+			git(root, "mv", "src/module.ts", path);
+			expect(assessRisk(root, start, commit(), policy).disposition).toBe(
+				path === "src/renamed.ts" ? "auto-merge-eligible" : "human-review",
+			);
+		}
 	});
 });
 
-test("an explicitly disabled level cannot qualify for either observation or automation", () => {
-	repository((root, commit, base) => {
-		const policy = validateRiskPolicy({
-			...docsPolicy,
-			mergeBelow: 5,
+test("saved permissions retain only previously eligible tests and renames", () => {
+	const saved = {
+		mode: "automatic",
+		lowRiskPaths: [guide],
+		humanReviewPaths: ["business/"],
+		mergeBelow: 3,
+		disabledLevels: [],
+	};
+	for (const [mergeBelow, disabledLevels, allowed] of [
+		[null, [], false],
+		[2, [], false],
+		[3, [], true],
+		[4, [2], false],
+		[5, [1, 3], true],
+	] as const) {
+		const migrated = readRiskPolicy({ ...saved, mergeBelow, disabledLevels });
+		expect(migrated).toEqual({
 			mode: "automatic",
-			disabledLevels: [2, 1],
+			allowTestsAndRenames: allowed,
+			humanReviewPaths: ["business/"],
 		});
-		write(root, guide, "Revised release notes.\n");
-		const risk = assessRisk(root, base, commit(), policy);
-		expect(risk).toMatchObject({ level: 1, disposition: "human-review" });
-		expect(risk.reasons.join("\n")).toContain(
-			"disables automatic merge for level 1",
-		);
-	});
+		expect(readRiskPolicy(migrated)).toEqual(migrated);
+	}
+	expect(() => readRiskPolicy({ ...saved, disabledLevels: ["2"] })).toThrow();
+	expect(() =>
+		readRiskPolicy({ ...saved, allowTestsAndRenames: true }),
+	).toThrow();
+	expect(() => validateRiskPolicy(saved)).toThrow();
 });
 
-test("policy validation rejects implicit scopes and sorts exact paths", () => {
-	for (const lowRiskPaths of [
-		["../README.md"],
-		["/README.md"],
-		["docs/*.md"],
-		["src/main.ts"],
-	]) {
-		expect(() => validateRiskPolicy({ mergeBelow: 2, lowRiskPaths })).toThrow();
+test("policy writes require explicit rules and exact paths", () => {
+	for (const path of ["../README.md", "/README.md", "docs/*.md", "docs//"]) {
+		expect(() =>
+			validateRiskPolicy({ ...policy, humanReviewPaths: [path] }),
+		).toThrow();
 	}
-	expect(() =>
-		validateRiskPolicy({ mergeBelow: 6, lowRiskPaths: [] }),
-	).toThrow();
-	expect(() =>
-		validateRiskPolicy({ ...defaultRiskPolicy, humanReviewPaths: ["docs/*"] }),
-	).toThrow();
-	expect(() =>
-		validateRiskPolicy({ ...defaultRiskPolicy, mode: "manual" }),
-	).toThrow();
-	expect(() =>
-		validateRiskPolicy({ ...defaultRiskPolicy, disabledLevels: [0] }),
-	).toThrow();
+	for (const invalid of [
+		{ mode: "manual" },
+		{ allowTestsAndRenames: 1 },
+		{ mergeBelow: 3 },
+		{ disabledLevels: [2] },
+		{ lowRiskPaths: [guide] },
+	]) {
+		expect(() => validateRiskPolicy({ ...policy, ...invalid })).toThrow();
+	}
 	expect(
 		validateRiskPolicy({
-			mergeBelow: null,
-			lowRiskPaths: ["b.md", "a.txt", "a.txt"],
+			...policy,
+			humanReviewPaths: ["b/", "a.txt", "a.txt"],
 		}),
-	).toEqual({ ...defaultRiskPolicy, lowRiskPaths: ["a.txt", "b.md"] });
+	).toEqual({ ...policy, humanReviewPaths: ["a.txt", "b/"] });
 });

@@ -1,4 +1,4 @@
-import { readRiskDiff } from "./pr-risk";
+import type { ChangedFile } from "./pr-risk";
 
 export type MergeProof = {
 	scopePaths: string[];
@@ -38,57 +38,19 @@ export function validateMergeProof(value: unknown): MergeProof {
 	};
 }
 
-const testDirectory = /(?:^|\/)(?:__tests__|tests?|specs?|e2e)\//i;
-const testFileName =
-	/(?:^|\/)(?:test_[^/]+\.py|[^/]+(?:\.(?:test|spec)\.[^/]+|_test\.(?:go|py|rb|dart)|_spec\.rb|Test\.(?:java|kt|php|cs)|Tests\.swift))$/i;
-
-function testPath(path: string) {
-	return testDirectory.test(path) || testFileName.test(path);
-}
-
 export function checkMergeProof(
-	root: string,
-	base: string,
-	head: string,
-	proof: MergeProof | undefined,
+	files: ChangedFile[],
+	proof: MergeProof,
 ): string | null {
-	if (!proof) return "A structured delivery review is required.";
 	if (proof.outsideScope.length)
 		return "The delivery review declares changes outside the requested scope.";
 	if (proof.unverified.length)
 		return "The delivery review declares unverified work.";
-
 	const scope = new Set(proof.scopePaths);
-	try {
-		const files = readRiskDiff(root, base, head);
-		if (!files.length) return "The pull request diff is empty.";
-		for (const {
-			path,
-			previousPath,
-			kind,
-			beforeOid,
-			afterOid,
-			beforeMode,
-		} of files) {
-			if (!scope.has(path)) return `Undeclared change: ${path}.`;
-			if (kind === "R" && previousPath && !scope.has(previousPath))
-				return `Undeclared rename source: ${previousPath}.`;
-			if (kind === "A" || kind === "C") continue;
-			const oldPath = previousPath ?? path;
-			if (!testPath(oldPath)) continue;
-			if (!testPath(path))
-				return `A test file moved outside recognized test paths: ${oldPath}.`;
-			if (
-				kind === "D" ||
-				kind === "R" ||
-				kind === "T" ||
-				beforeOid !== afterOid ||
-				!/^100[0-7]{3}$/.test(beforeMode)
-			)
-				return `An existing test changed and requires human review: ${oldPath}.`;
-		}
-		return null;
-	} catch {
-		return "The committed diff could not be verified against the delivery review.";
+	for (const { path, kind, previousPath } of files) {
+		if (!scope.has(path)) return `Undeclared change: ${path}.`;
+		if (kind === "R" && previousPath && !scope.has(previousPath))
+			return `Undeclared rename source: ${previousPath}.`;
 	}
+	return null;
 }

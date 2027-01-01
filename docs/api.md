@@ -13,7 +13,7 @@ For a persistent client, run `kiros serve` and send the same JSON via `POST /api
 | --- | --- | --- |
 | `project.inspect` | — | Read current or suggested practices and the storage mode (`git` or `local`) |
 | `project.configure` | practices, [previous], [storage] | Select `git` or `local`. Omitting `storage` preserves the current mode. Save practices and initialize a missing memory index. Returns its path in `memory`. Pass the previous practices when updating. |
-| `project.riskPolicy` | — | Read the clone's PR risk policy |
+| `project.riskPolicy` | — | Read the clone's merge policy |
 | `project.setRiskPolicy` | previous, policy | Replace the policy if it matches `previous` |
 | `project.privatePractice.list` | — | List private practices as `{id, text, revision}` objects |
 | `project.privatePractice.add` | text | Add a private practice or return the existing practice with the same text |
@@ -56,24 +56,21 @@ Pass `id` and `revision` as JSON integers. Use the revision returned by the list
 
 ## Results and retries
 
-For a PR deliverable, `result.get` includes `risk` with `level`, `reasons`, `disposition` and the current `policy`. Kiros classifies the saved base and head. A null level means it could not classify the diff. The disposition is `human-review` or `auto-merge-eligible`. GitHub checks run separately when the agent calls `result.merge`.
+For a PR deliverable, `result.get` returns the decision for the saved base and head in `risk.disposition` (`human-review` or `auto-merge-eligible`). Read `risk.reasons` for the explanation and `risk.policy` for the current rules. An empty or unverifiable diff requires human review. GitHub checks run separately when the agent calls `result.merge`.
 
-### Configure the risk policy
+### Configure the merge policy
 
-The policy belongs to the clone. The default is `mode: "observe"`, `mergeBelow: null` and empty lists.
+Read `project.riskPolicy`. Pass its response as `previous` and the complete replacement as `policy` to `project.setRiskPolicy`. Kiros rejects stale edits. A new clone uses these defaults.
 
-| Field | Effect |
-| --- | --- |
-| `mergeBelow` | An integer from 2 through 5 makes levels strictly below it eligible. |
-| `lowRiskPaths` | Exact repository-relative `.md` and `.txt` paths can qualify for level 1. |
-| `humanReviewPaths` | Exact paths and directories with a trailing slash require human review. |
-| `disabledLevels` | Excludes individual risk levels. |
-
-Built-in categories such as authentication, CI, dependencies and agent instructions also require a human. Kiros keeps the highest level across changed paths and recognizes exact renames and copies. Edit the policy in Web settings or through the local API from a trusted checkout. Both validate the input and reject stale edits.
+| Field | Default | Effect |
+| --- | --- | --- |
+| `mode` | `"observe"` | Records the outcome. Only `"automatic"` permits a merge request. |
+| `allowTestsAndRenames` | `false` | Set to `true` for PRs limited to [eligible tests and exact renames](merge.md). |
+| `humanReviewPaths` | `[]` | Exact repository paths and directories ending in `/` always require human review. |
 
 ### Send a merge request
 
-1. Save a passing HTML review with a `mergeProof` such as `{"scopePaths":["docs/releases.md"],"outsideScope":[],"unverified":[]}`. Include both paths of a rename and list scope deviations or gaps in verification. Kiros compares the declared paths with the actual diff. Recognized changes to existing test files, including moves that affect test discovery, require human review.
+1. Save a passing HTML review with a `mergeProof` such as `{"scopePaths":["tests/cart.test.ts"],"outsideScope":[],"unverified":[]}`. Include both paths of a rename and list scope deviations or gaps in verification. Kiros compares the declared paths with the actual diff. Recognized changes to existing test files, including moves that affect test discovery, require human review.
 2. Follow CI and call `result.merge` with the PR number and `merge`, `squash` or `rebase`. The PR must match the project repository, reviewed commit and target. Resolve any open decisions and satisfy the required reviews. The account performing the merge must be subject to the repository protections.
 3. Kiros reclassifies the change against the current GitHub target. The target commit must be in the verified head’s history. GitHub must report the PR ready and its checks passing.
 
@@ -170,7 +167,7 @@ Use `GET /projects` to list the names and IDs registered on this port. Keep the 
 | `initiative.correct` | id, member, attempt, correction, [launch], [fileIds] |
 | `dispatch.status` | — |
 | `dispatch.configure` | total, review, previous |
-| `review.configure` | initiatives, riskAtOrAbove, previous |
+| `review.configure` | initiatives, allPullRequests, previous |
 | `review.launch` | id, result, [runtime], [authorizeCorrection] |
 | `review.status` | id, result |
 | `review.list` | id |
@@ -282,7 +279,7 @@ An identical question reuses its reference. Supply a stable key to distinguish s
 | `dispatch.run` | [id] | Run an eligible manual ticket. |
 | `dispatch.reconcile` | — | Resume eligible authorized launches within capacity. |
 | `review.policy` | — | Read independent review settings. |
-| `review.configure` | initiatives, riskAtOrAbove, previous | Set initiative coverage and a PR threshold from 1 to 5 or null. |
+| `review.configure` | initiatives, allPullRequests, previous | Set two booleans to require independent review for initiative members or for all PRs. |
 | `review.assign` | id, result, reviewer, [previous], [evidence] | Assign an existing independent Herdr terminal. |
 | `review.launch` | id, result, [runtime], [authorizeCorrection] | Launch a dedicated reviewer for the saved result. |
 | `review.checkout` | id, result | Open the exact reviewed commit from the assigned terminal. |

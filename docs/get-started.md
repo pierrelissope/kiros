@@ -102,9 +102,9 @@ Choose **Advanced options → Direct objective → Add to queue**. Then choose h
 
 Open the report in **Objectives → In review** and check the suggested command. If a prerequisite is missing, [request a correction](artifacts.md) on that version. Choose **Mark as done** to accept the result.
 
-## Route PRs by risk
+## Check merge eligibility
 
-Under **Workspace tools → Settings → Edit pull request risk policy**, choose eligible levels and a mode. By default, Kiros observes merge attempts and no levels are eligible. [Configure automatic merge](merge.md)
+Open **Workspace tools → Settings → Edit merge rules**. By default, every PR requires human review. Select **New tests and exact renames** in **Observation** mode to try the rules without merging. [Configure automatic merge](merge.md)
 
 ## Update Kiros
 

@@ -43,17 +43,20 @@ function mergeFixture(mergeProof?: MergeProof) {
 			practices: { instructions: "", checks: ["true"] },
 		});
 		api("objective.add", {
-			intent: "Update release notes",
+			intent: "Add a release test",
 			deliverables: ["pr"],
 		});
 		const { workspace } = api("objective.start") as { workspace: string };
-		writeFileSync(join(workspace, "release.md"), "Release notes\n");
-		git(workspace, "add", "release.md");
-		git(workspace, "commit", "-qm", "docs: update release notes");
+		writeFileSync(
+			join(workspace, "release.test.ts"),
+			"import { test } from 'bun:test'; test('release', () => {});\n",
+		);
+		git(workspace, "add", "release.test.ts");
+		git(workspace, "commit", "-qm", "test: cover release");
 		const html =
-			"<h1>Updated notes</h1><h2>Verification</h2><p data-kiros-review-evidence>Checked the fixture.</p><dl><dt>Risk</dt><dd data-kiros-review-risk>Static release notes.</dd></dl>";
+			"<h1>Added a test</h1><h2>Verification</h2><p data-kiros-review-evidence>Checked the fixture.</p><dl><dt>Risk</dt><dd data-kiros-review-risk>New release test.</dd></dl>";
 		const { head } = api("objective.finish", {
-			body: "Updated notes.",
+			body: "Added a test.",
 			html,
 			mergeProof,
 		}) as {
@@ -147,12 +150,12 @@ if (args[0] === "pr" && args[1] === "view") {
 }
 
 const observePolicy = {
-	mergeBelow: 2,
-	lowRiskPaths: ["release.md"],
+	allowTestsAndRenames: true,
+	humanReviewPaths: [],
 	mode: "observe",
 };
 const proof = {
-	scopePaths: ["release.md"],
+	scopePaths: ["release.test.ts"],
 	outsideScope: [],
 	unverified: [],
 };
@@ -164,11 +167,9 @@ test("the CLI observes a PR with a structured delivery review", () => {
 	const disabled = cli("risk-policy", "show");
 	expect(disabled.exitCode).toBe(0);
 	expect(JSON.parse(disabled.stdout.toString())).toEqual({
-		mergeBelow: null,
-		lowRiskPaths: [],
+		allowTestsAndRenames: false,
 		mode: "observe",
 		humanReviewPaths: [],
-		disabledLevels: [],
 	});
 	const previous = join(root, "previous.json");
 	const next = join(root, "policy.json");
@@ -178,13 +179,13 @@ test("the CLI observes a PR with a structured delivery review", () => {
 	expect(readFileSync(calls, "utf8")).toBe("");
 	expect(cli("risk-policy", "set", previous, next).exitCode).toBe(0);
 	expect(cli("risk-policy", "set", previous, next).stderr.toString()).toContain(
-		"PR risk policy changed",
+		"Merge rules changed",
 	);
 	expect(api("result.get")).toMatchObject({
-		risk: { level: 1, policy, disposition: "auto-merge-eligible" },
+		risk: { policy, disposition: "auto-merge-eligible" },
 	});
 	expect(cli("review", id).stdout.toString()).toContain(
-		"Level 1 · auto-merge-eligible",
+		"Eligible for automatic merge",
 	);
 
 	expect(attempt()).toMatchObject({
@@ -196,8 +197,8 @@ test("the CLI observes a PR with a structured delivery review", () => {
 		writes: [],
 	});
 	api("objective.finish", {
-		body: "Updated notes.",
-		html: "<h1>Updated notes</h1>",
+		body: "Added a test.",
+		html: "<h1>Added a test</h1>",
 		mergeProof: proof,
 	});
 	expect(attempt()).toMatchObject({
@@ -211,7 +212,7 @@ test("the CLI observes a PR with a structured delivery review", () => {
 	const reviewFile = join(root, "review.md");
 	const htmlFile = join(root, "review.html");
 	const proofFile = join(root, "proof.json");
-	writeFileSync(reviewFile, "Updated notes.");
+	writeFileSync(reviewFile, "Added a test.");
 	writeFileSync(htmlFile, html);
 	writeFileSync(proofFile, JSON.stringify(proof));
 	const finished = cli(
@@ -227,7 +228,29 @@ test("the CLI observes a PR with a structured delivery review", () => {
 	expect(finished.exitCode).toBe(0);
 	expect(api("result.get")).toMatchObject({ mergeProof: proof });
 	expect(attempt()).toMatchObject({
-		outcome: { code: 0, status: "would-merge", risk: { level: 1 } },
+		outcome: {
+			code: 0,
+			status: "would-merge",
+			risk: { disposition: "auto-merge-eligible" },
+		},
+		writes: [],
+	});
+});
+
+test("undeclared changes require human review in the saved result and at merge time", () => {
+	using fixture = mergeFixture({ ...proof, scopePaths: ["other.test.ts"] });
+	const { api, attempt } = fixture;
+	api("project.setRiskPolicy", {
+		previous: api("project.riskPolicy"),
+		policy: { ...observePolicy, mode: "automatic" },
+	});
+	const risk = {
+		disposition: "human-review",
+		reasons: ["Undeclared change: release.test.ts."],
+	};
+	expect(api("result.get")).toMatchObject({ risk });
+	expect(attempt()).toMatchObject({
+		outcome: { status: "human-review", risk },
 		writes: [],
 	});
 });

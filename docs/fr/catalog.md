@@ -30,4 +30,4 @@ Vérifie ta version avec `kiros playbook`. Utilise `kiros playbook feature` pour
 | `session-pickup` | Repartir des preuves de la session précédente |
 | `worktree-cleanup` | Examiner les worktrees et les ressources des simulateurs |
 
-[Routing et Poteto Mode](workflows.md) · [PR, risque et merge automatique](merge.md)
+[Routing et Poteto Mode](workflows.md) · [Règles de fusion automatique](merge.md)

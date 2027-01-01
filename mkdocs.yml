@@ -65,7 +65,7 @@ plugins:
             "Friction reports and improvement proposals": "Frictions et propositions d’amélioration"
             "Project memory and private instructions": "Mémoire du projet et consignes privées"
             "Continuous improvement": "Amélioration continue"
-            "Pull requests, risk and automatic merge": "PR, risque et merge automatique"
+            "Automatic merge rules": "Règles de fusion automatique"
             "Review artifacts and follow-ups": "Artefacts de review et follow-ups"
             "Independent reviews and arbitration": "Reviews indépendantes et arbitrage"
             "Reviews and delivery": "Reviews et livraison"
@@ -133,7 +133,7 @@ nav:
   - Reviews and delivery:
       - "Independent reviews and arbitration": reviews.md
       - "Review artifacts and follow-ups": artifacts.md
-      - "Pull requests, risk and automatic merge": merge.md
+      - "Automatic merge rules": merge.md
   - Continuous improvement:
       - "Project memory and private instructions": memory.md
       - "Friction reports and improvement proposals": improvement.md

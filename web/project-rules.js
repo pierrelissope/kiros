@@ -1,45 +1,31 @@
 import { esc } from "./ui.js";
 
-function riskPolicyView({
-	mergeBelow,
-	lowRiskPaths,
-	mode,
-	disabledLevels,
-	humanReviewPaths,
-}) {
-	return `<section class="project-rules" aria-labelledby="pr-risk-policy-heading">
-		<h2 id="pr-risk-policy-heading">Pull request risk policy</h2>
-		<button class="btn" type="button" data-action="project-risk-policy">Edit pull request risk policy</button>
-		<p>${mode === "automatic" ? "Automatic merge mode" : "Observation mode. Kiros records decisions without merging."}</p>
-		<p>${mergeBelow === null ? "Automatic merge is disabled." : `Risk levels below ${esc(mergeBelow)} qualify for automatic merge, subject to GitHub checks.`}</p>
-		${disabledLevels.length ? `<p>Levels always sent to review: ${esc(disabledLevels.join(", "))}.</p>` : ""}
-		<p>Stored in this clone.</p>
-		${
-			lowRiskPaths.length
-				? `<h3>Paths eligible for level 1</h3>
-					<ul class="project-guides">${lowRiskPaths.map((path) => `<li><code>${esc(path)}</code></li>`).join("")}</ul>`
-				: "<p>No paths are eligible for level 1.</p>"
-		}
+function mergeRulesView({ allowTestsAndRenames, mode, humanReviewPaths }) {
+	return `<section class="project-rules" aria-labelledby="merge-rules-heading">
+		<h2 id="merge-rules-heading">Merge rules</h2>
+		<p>${allowTestsAndRenames ? "Only new tests and exact renames can qualify. Changes to existing tests, sensitive files or anything Kiros cannot verify require human review." : "Every pull request requires human review."}</p>
+		<p>${mode === "automatic" ? "Automatic mode lets Kiros merge eligible PRs in this clone." : "Observation mode records decisions without merging."}</p>
 		${
 			humanReviewPaths.length
-				? `<h3>Project paths that require human review</h3>
+				? `<h3>Always require human review</h3>
 			<ul class="project-guides">${humanReviewPaths.map((path) => `<li><code>${esc(path)}</code></li>`).join("")}</ul>`
 				: ""
 		}
+		<button class="btn" type="button" data-action="project-merge-rules">Edit merge rules</button>
 	</section>`;
 }
 
 function orchestrationPolicyView({ capacity, independentReview }) {
 	if (!capacity || !independentReview) return "";
 	const { total, review } = capacity;
-	const { initiatives, riskAtOrAbove } = independentReview;
+	const { initiatives, allPullRequests } = independentReview;
 	return `<section class="project-rules" aria-labelledby="orchestration-settings">
 		<h2 id="orchestration-settings">Work and review capacity</h2>
 		<p>${total - review} work slots · ${review} reserved for independent review</p>
 		<button class="btn" type="button" data-action="project-capacity">Edit capacity</button>
 		<h3>Independent review</h3>
-		<p>${initiatives ? "Every objective in an initiative needs a review." : "An objective can be part of an initiative without needing a review."}
-		${riskAtOrAbove === null ? "No additional PR risk threshold." : `Also required for PRs at risk level ${riskAtOrAbove} and above.`}</p>
+		<p>${initiatives ? "Required for every objective in an initiative." : "Initiative membership alone does not require review."}
+		${allPullRequests ? "Required for every pull request." : "No additional requirement for pull requests."}</p>
 		<button class="btn" type="button" data-action="project-review">Edit independent review</button>
 		<p>Stored in this clone. Human approval and merge permissions apply separately.</p>
 	</section>`;
@@ -91,29 +77,26 @@ function editIndependentReview(previous, { api, form }) {
 					value: String(previous.initiatives),
 					options: [
 						{ value: "true", label: "Always require review" },
-						{ value: "false", label: "Use the PR risk rule only" },
+						{ value: "false", label: "No additional requirement" },
 					],
 				},
 				{
-					name: "threshold",
-					label: "Minimum PR risk",
+					name: "allPullRequests",
+					label: "Pull requests",
 					type: "select",
-					value: String(previous.riskAtOrAbove ?? "off"),
+					value: String(previous.allPullRequests),
 					options: [
-						{ value: "off", label: "No additional requirement" },
-						...[1, 2, 3, 4, 5].map((level) => ({
-							value: String(level),
-							label: `Level ${level} and above`,
-						})),
+						{ value: "false", label: "No additional requirement" },
+						{ value: "true", label: "Always require review" },
 					],
 				},
 			],
 		},
-		async ({ initiatives, threshold }) => {
+		async ({ initiatives, allPullRequests }) => {
 			await api("review.configure", {
 				previous,
 				initiatives: initiatives === "true",
-				riskAtOrAbove: threshold === "off" ? null : Number(threshold),
+				allPullRequests: allPullRequests === "true",
 			});
 			return "Independent review policy saved.";
 		},
@@ -161,16 +144,16 @@ export function projectRulesView(rules) {
 	}
 	return `<section class="project-rules" aria-labelledby="project-rules-heading">
 		<h2 id="project-rules-heading">Project rules</h2>${content}
-	</section>${rules?.riskPolicy ? riskPolicyView(rules.riskPolicy) : ""}${orchestrationPolicyView(rules ?? {})}${privatePractices}`;
+	</section>${rules?.riskPolicy ? mergeRulesView(rules.riskPolicy) : ""}${orchestrationPolicyView(rules ?? {})}${privatePractices}`;
 }
 
-function editRiskPolicy(previous, { api, form }) {
+function editMergeRules(previous, { api, form }) {
 	const paths = (value) => String(value).split(/\r?\n/).filter(Boolean);
 	form(
 		{
-			title: "Edit pull request risk policy",
+			title: "Edit merge rules",
 			description:
-				"Automatic mode allows Kiros to attempt a merge after verification. Observation mode records what Kiros would do.",
+				"Observation mode records decisions without merging. Required reviews, GitHub checks and branch rules still apply in automatic mode.",
 			fields: [
 				{
 					name: "mode",
@@ -183,23 +166,14 @@ function editRiskPolicy(previous, { api, form }) {
 					],
 				},
 				{
-					name: "mergeBelow",
-					label: "Eligible risk levels",
+					name: "allowTestsAndRenames",
+					label: "Eligible changes",
 					type: "select",
-					value: String(previous.mergeBelow ?? "off"),
+					value: String(previous.allowTestsAndRenames),
 					options: [
-						{ value: "off", label: "None" },
-						{ value: "2", label: "Level 1 only" },
-						{ value: "3", label: "Levels 1–2" },
-						{ value: "4", label: "Levels 1–3" },
-						{ value: "5", label: "Levels 1–4" },
+						{ value: "false", label: "None" },
+						{ value: "true", label: "New tests and exact renames" },
 					],
-				},
-				{
-					name: "lowRiskPaths",
-					label: "Level 1 paths (one .md or .txt file per line)",
-					type: "textarea",
-					value: previous.lowRiskPaths.join("\n"),
 				},
 				{
 					name: "humanReviewPaths",
@@ -207,27 +181,18 @@ function editRiskPolicy(previous, { api, form }) {
 					type: "textarea",
 					value: previous.humanReviewPaths.join("\n"),
 				},
-				{
-					name: "disabledLevels",
-					label: "Levels that always require review (comma-separated)",
-					value: previous.disabledLevels.join(", "),
-				},
 			],
 		},
-		async ({ mode, mergeBelow, disabledLevels }, raw) => {
+		async ({ mode, allowTestsAndRenames }, raw) => {
 			await api("project.setRiskPolicy", {
 				previous,
 				policy: {
 					mode,
-					mergeBelow: mergeBelow === "off" ? null : Number(mergeBelow),
-					lowRiskPaths: paths(raw.get("lowRiskPaths")),
+					allowTestsAndRenames: allowTestsAndRenames === "true",
 					humanReviewPaths: paths(raw.get("humanReviewPaths")),
-					disabledLevels: disabledLevels.trim()
-						? disabledLevels.split(",").map(Number)
-						: [],
 				},
 			});
-			return "Pull request risk policy saved.";
+			return "Merge rules saved.";
 		},
 	);
 }
@@ -291,8 +256,8 @@ export async function projectRulesAction(
 		return editCapacity(rules.capacity, { api, form });
 	if (action === "project-review" && rules.independentReview)
 		return editIndependentReview(rules.independentReview, { api, form });
-	if (action === "project-risk-policy" && rules.riskPolicy) {
-		editRiskPolicy(rules.riskPolicy, { api, form });
+	if (action === "project-merge-rules" && rules.riskPolicy) {
+		editMergeRules(rules.riskPolicy, { api, form });
 		return;
 	}
 	if (action.startsWith("project-private-")) {

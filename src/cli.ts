@@ -951,9 +951,9 @@ async function main() {
 			const review = result as Review;
 			process.stdout.write(markdown(review));
 			if (review.risk) {
-				const { level, reasons, disposition, policy } = review.risk;
+				const { reasons, disposition, policy } = review.risk;
 				console.log(
-					`\n## PR risk for verified diff\n\nLevel ${level ?? "unknown"} · ${disposition}\n` +
+					`\n## ${disposition === "auto-merge-eligible" ? "Eligible for automatic merge" : "Human review required"}\n\n` +
 						reasons.map((reason) => `- ${JSON.stringify(reason)}`).join("\n") +
 						`\n\nPolicy: ${JSON.stringify(policy)}\nGitHub merge conditions are evaluated separately.`,
 				);
