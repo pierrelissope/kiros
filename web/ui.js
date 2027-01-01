@@ -26,7 +26,7 @@ export function objectiveHref(id, review) {
 	return review ? `${hash}?review=${review}` : hash;
 }
 
-const statusSymbols = {
+export const statusSymbols = {
 	decision: "circle-half",
 	blocked: "circle-half",
 	running: "circle-notch",

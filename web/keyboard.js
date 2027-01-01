@@ -5,9 +5,13 @@ const preference = "kiros.singleKeyShortcuts";
 function moveFocus(motion) {
 	const active = document.activeElement;
 	const nav = document.getElementById("nav");
-	const root = active.closest("#rail") ? nav : document.getElementById("view");
+	const root = active.closest("#rail")
+		? nav
+		: (active.closest("#objective-panel") ?? document.getElementById("view"));
 	const rows = root.querySelector("#rows");
-	const queue = [...(rows?.querySelectorAll("a.queueRow") ?? [])];
+	const queue = rows?.checkVisibility()
+		? [...rows.querySelectorAll("a.queueRow")]
+		: [];
 	const visible = queue.filter((item) => item.checkVisibility());
 	const targets = queue.length
 		? visible.length
@@ -34,7 +38,7 @@ function moveFocus(motion) {
 
 function canScrollVertically(pane) {
 	return (
-		pane &&
+		pane?.checkVisibility() &&
 		pane.scrollHeight > pane.clientHeight &&
 		["auto", "scroll"].includes(getComputedStyle(pane).overflowY)
 	);
@@ -44,9 +48,12 @@ function scrollHalfPage(direction) {
 	const view = document.getElementById("view");
 	let pane = document.activeElement;
 	while (pane && !canScrollVertically(pane)) pane = pane.parentElement;
-	pane ??= [view.querySelector("#rows, #objective-body"), view].find(
-		canScrollVertically,
-	);
+	pane ??= [
+		view.querySelector("#rows"),
+		view.querySelector("#objective-body"),
+		view.querySelector("#panel-content"),
+		view,
+	].find(canScrollVertically);
 	if (pane) pane.scrollBy(0, (direction * pane.clientHeight) / 2);
 }
 
@@ -139,6 +146,16 @@ export function installKeyboard({
 				!(event.target.id === "project-select" && modified))
 		)
 			return;
+		if (
+			!modified &&
+			key === "Escape" &&
+			!document.querySelector(":popover-open")
+		) {
+			document
+				.querySelector("#objective-panel:not([inert]) #panel-close")
+				?.click();
+			return;
+		}
 		if (modified && key.toLowerCase() === "k" && !event.shiftKey) {
 			event.preventDefault();
 			if (!event.repeat) search();

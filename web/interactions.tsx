@@ -245,7 +245,144 @@ export function Overlays({ tell }: { tell: (message: string) => void }) {
 	);
 }
 
-function EmptyState({
+function PanelControls({
+	host,
+	storageKey,
+	close,
+}: {
+	host: HTMLElement;
+	storageKey: string;
+	close: () => void;
+}) {
+	const view = host.parentElement;
+	if (!view) throw Error("Missing panel container.");
+	const [available, setAvailable] = useState(view.clientWidth);
+	const [preferred, setPreferred] = useState(() => {
+		try {
+			return Number(localStorage.getItem(storageKey)) || undefined;
+		} catch {
+			return undefined;
+		}
+	});
+	const min = 350;
+	const max = Math.max(min, available - 320);
+	const clamp = (px: number) => Math.round(Math.max(min, Math.min(max, px)));
+	const width = clamp(preferred ?? available * 0.52);
+	useLayoutEffect(() => {
+		const observer = new ResizeObserver(() => setAvailable(view.clientWidth));
+		observer.observe(view);
+		return () => observer.disconnect();
+	}, [view]);
+	useLayoutEffect(() => {
+		host.style.width = `${width}px`;
+	}, [host, width]);
+
+	function resize(px: number) {
+		const next = clamp(px);
+		setPreferred(next);
+		try {
+			localStorage.setItem(storageKey, String(next));
+		} catch {}
+	}
+	return (
+		<>
+			<hr
+				tabIndex={0}
+				aria-controls="panel-content"
+				aria-orientation="vertical"
+				aria-label="Resize objective details"
+				aria-valuemin={min}
+				aria-valuemax={max}
+				aria-valuenow={width}
+				aria-valuetext={`${width} pixels`}
+				title="Drag or use the left and right arrow keys to resize"
+				onKeyDown={(event) => {
+					const next = {
+						ArrowLeft: width + 24,
+						ArrowRight: width - 24,
+						Home: min,
+						End: max,
+					}[event.key];
+					if (next === undefined) return;
+					event.preventDefault();
+					event.stopPropagation();
+					resize(next);
+				}}
+				onPointerDown={(event) => {
+					if (event.button === 0)
+						event.currentTarget.setPointerCapture(event.pointerId);
+				}}
+				onPointerMove={(event) => {
+					if (event.currentTarget.hasPointerCapture(event.pointerId))
+						resize(host.getBoundingClientRect().right - event.clientX);
+				}}
+			/>
+			<button
+				id="panel-close"
+				className="btn"
+				type="button"
+				aria-label="Close details"
+				onClick={close}
+			>
+				<svg aria-hidden="true">
+					<use href="./icons.svg#i-x" />
+				</svg>
+			</button>
+			{createPortal(
+				<Tooltip target="panel-close">Close details</Tooltip>,
+				document.body,
+			)}
+		</>
+	);
+}
+
+function panel(
+	host: HTMLElement,
+	projectKey: string,
+	close: () => void,
+	removed: () => void,
+) {
+	const controls = host.querySelector("#panel-controls");
+	if (!controls) throw Error("Missing panel controls.");
+	const root = createRoot(controls);
+	flushSync(() =>
+		root.render(
+			<PanelControls
+				host={host}
+				storageKey={`kiros:panel:${projectKey}`}
+				close={close}
+			/>,
+		),
+	);
+	const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+	const frames = [
+		{ opacity: 0, transform: "translateY(6px)" },
+		{ opacity: 1, transform: "none" },
+	];
+	const entry =
+		motion.matches &&
+		host.animate(frames, { duration: 150, easing: "ease-out" });
+	let exit: Animation | undefined;
+	function remove() {
+		root.unmount();
+		host.remove();
+		removed();
+	}
+	return (animate = true) => {
+		if (entry) entry.cancel();
+		exit?.cancel();
+		if (!animate || !motion.matches) return remove();
+		host.inert = true;
+		exit = host.animate(frames, {
+			duration: 110,
+			direction: "reverse",
+			easing: "ease-in",
+		});
+		exit.onfinish = remove;
+	};
+}
+
+export function EmptyState({
 	filtered,
 	clear,
 }: {
@@ -317,14 +454,12 @@ export function interactions(projects: () => Command[]) {
 	const toast = slot(document.getElementById("message"));
 	const network = slot(document.getElementById("network"));
 	return {
+		panel,
 		commands(host: Element) {
 			const render = slot(host);
 			const update = () => render(<CommandActions projects={projects()} />);
 			update();
 			return update;
-		},
-		empty(host: Element, filtered: boolean, clear: () => void) {
-			slot(host)(<EmptyState filtered={filtered} clear={clear} />);
 		},
 		loading(host: Element) {
 			slot(host)(<Loading />);

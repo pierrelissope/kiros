@@ -288,3 +288,34 @@
 #worker-sessions {
 	margin-top: 16px;
 }
+
+.queueRow[aria-current="page"] {
+	background: #f0f5fc;
+	box-shadow: inset 2px 0 var(--blue);
+}
+.agent[data-active]::after {
+	content: "";
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--blue);
+}
+@media (prefers-reduced-motion: no-preference) {
+	.agent[data-active]::after {
+		animation: agent-pulse 1.8s ease-in-out infinite alternate;
+	}
+	.queueRow .bars i {
+		transition: background-color 200ms;
+	}
+}
+@keyframes agent-pulse {
+	to {
+		opacity: 0.4;
+	}
+}
+fieldset.child-rows {
+	margin: 0;
+	padding: 0;
+	border: none;
+	min-width: 0;
+}
