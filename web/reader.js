@@ -4,7 +4,7 @@ import {
 	chatAttachments,
 } from "./attachments.js";
 import { bindReport } from "./report.js";
-import { esc, icon, objectiveHref } from "./ui.js";
+import { esc, icon, objectiveHref, skeleton } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("objective");
@@ -335,6 +335,7 @@ async function setup() {
 	}
 
 	if (review.htmlPath) {
+		artifact.addEventListener("load", () => loading.remove(), { once: true });
 		focusPassage = bindReport(
 			artifact,
 			review.htmlPath,
@@ -373,6 +374,7 @@ async function setup() {
 		body.className = "reader-report";
 		body.innerHTML = review.reviewHtml ?? esc(review.review);
 		artifact.replaceWith(body);
+		loading.remove();
 	}
 
 	const acceptMessage = confirmation.querySelector("p");
@@ -741,6 +743,9 @@ async function setup() {
 		openPane(pane, nav.querySelector(`[data-open-pane="${pane}"]`));
 }
 
+artifact.insertAdjacentHTML("beforebegin", skeleton("review", 3));
+const loading = artifact.previousElementSibling;
 setup().catch((error) => {
+	loading.remove();
 	status.textContent = error.message;
 });

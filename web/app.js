@@ -38,6 +38,7 @@ import {
 	objectiveGroup,
 	pullRequestLabel,
 	selectControl,
+	skeleton,
 	statusIcon,
 	statusSymbols,
 } from "./ui.js";
@@ -186,7 +187,17 @@ function beginLoading() {
 	const host = document.createElement("div");
 	host.id = "switch-loading";
 	document.body.append(host);
-	const timer = setTimeout(() => interactions.loading(host), loadingDelay);
+	const timer = setTimeout(() => {
+		const { screen } = route();
+		if (interactions && isQueue(screen)) interactions.loading(host);
+		else if (screen === "objective" || screen === "requests")
+			host.innerHTML = skeleton("objective");
+		else
+			host.innerHTML = skeleton(
+				isQueue(screen) ? "objectives" : pages[screen],
+				3,
+			);
+	}, loadingDelay);
 	stopLoading = () => {
 		clearTimeout(timer);
 		host.remove();
@@ -803,8 +814,7 @@ function requestDetail(request, summary, dispatch) {
 }
 
 function requestView() {
-	if (!orchestration)
-		return '<p class="empty" role="status">Loading objective…</p>';
+	if (!orchestration) return skeleton("objective");
 	const { request, current, dispatch } = orchestration;
 	const summary = orchestration.root;
 	if (!summary || !request)
@@ -923,7 +933,7 @@ function render() {
 					request: orchestration?.request,
 					activity: orchestration?.activity,
 				})
-			: '<p class="empty" role="status">Loading objective…</p>';
+			: skeleton("objective");
 	} else if (screen === "requests") {
 		html = requestView();
 	} else if (screen === "inbox") {
@@ -1186,8 +1196,16 @@ async function refresh(overviewOnly = false) {
 		if (interactions) interactions.error(message, () => refresh());
 		else $("#network").textContent = message;
 		$("#network").hidden = false;
-		if (screen === "objective" && !objective)
-			$("#view").innerHTML =
+		if (screen === "settings" && !projectRules) {
+			projectRules = { error: error.message };
+			render();
+		}
+		if (
+			(screen === "objective" || screen === "requests") &&
+			!objective &&
+			!orchestration
+		)
+			($("#panel-content") ?? $("#view")).innerHTML =
 				'<p class="empty">This objective is unavailable. <a href="#all">Back to queue</a></p>';
 	} finally {
 		if (version === requestVersion) {
@@ -2154,9 +2172,9 @@ function loadProject() {
 	if (interactions) {
 		disposePanel?.(false);
 		disposePanel = undefined;
-		$("#view").replaceChildren();
-		beginLoading();
 	}
+	$("#view").replaceChildren();
+	beginLoading();
 	refresh();
 }
 if (!$("#rail [data-react]")) start();

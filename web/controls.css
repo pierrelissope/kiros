@@ -332,3 +332,43 @@
 		left: 6px;
 	}
 }
+
+.skeleton {
+	display: grid;
+	gap: 30px;
+	max-width: 760px;
+	padding: 26px 24px;
+}
+.skeleton > div {
+	display: grid;
+	gap: 12px;
+}
+.skeleton i {
+	height: 11px;
+	border-radius: 4px;
+	background: var(--edge);
+}
+.skeleton i:first-child {
+	width: 32%;
+	height: 14px;
+}
+.skeleton i:last-child {
+	width: 73%;
+}
+.skeleton > div:first-of-type i:first-child {
+	width: 62%;
+	height: 22px;
+	margin-bottom: 4px;
+}
+.project-rules .skeleton {
+	justify-self: stretch;
+	padding: 12px 0;
+}
+.reader-layout > .skeleton {
+	position: absolute;
+	inset: 0;
+	margin-inline: auto;
+	align-content: start;
+	padding-top: 9vh;
+	background: #1c1c1e;
+}

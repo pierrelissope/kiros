@@ -11,6 +11,11 @@ export function esc(value) {
 			})[char],
 	);
 }
+export function skeleton(label, sections = 2) {
+	const lines = '<div aria-hidden="true"><i></i><i></i><i></i></div>';
+	return `<div class="skeleton" role="status"><span class="sr">Loading ${esc(label)}…</span>${lines.repeat(sections)}</div>`;
+}
+
 export function icon(name, cssClass = "") {
 	return (
 		'<svg aria-hidden="true" class="' +
