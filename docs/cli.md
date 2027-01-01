@@ -58,15 +58,15 @@ Kiros passes the first available model to Codex with `--model`. It checks the ob
 
 Use `kiros codex-model reset export` to remove the override or `kiros codex-model reset` to clear your preference across repositories.
 
-## Route PRs by risk
+## Check merge eligibility
 
-In Kiros Web, open **Settings**, choose **Edit pull request risk policy**, and select which levels are eligible. Use **Observation** to record decisions without merging, or **Automatic merge** to let Kiros attempt a merge after verification.
+Run `kiros risk-policy show > PREVIOUS.json`. Copy the file to `POLICY.json` and edit the copy. To evaluate [tests and exact renames](merge.md) without merging, set `"allowTestsAndRenames": true` and `"mode": "observe"`. Keep the paths that require human review. Run `kiros risk-policy set PREVIOUS.json POLICY.json` to apply the change.
 
-Run `kiros risk-policy show` to read the current policy. Save its JSON to a file, then run `kiros risk-policy set PREVIOUS.json POLICY.json` with the previous and proposed policy. A policy with `"mergeBelow": 2` makes only level 1 eligible. Read the level and reasons with `kiros review ID` or in the saved HTML review under Verification.
+Read the decision and reasons with `kiros review ID` or in the HTML review under Verification.
 
 For eligible changes, save the HTML review and the verified scope with `kiros finish ID REVIEW.md --html REVIEW.html --merge-proof PROOF.json`. After following CI, the agent can run `kiros merge ID PR METHOD` with the GitHub PR number and a method of `merge`, `squash`, or `rebase`. In observation mode the command records the outcome without merging. It exits unsuccessfully with a JSON reason for `blocked` or `human-review`.
 
-Read recorded attempts with `kiros merge-history ID`. To link evidence of a revert or rework after an automatic merge, run `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`. [PR risk and merge API](api.md#results-and-retries)
+Read recorded attempts with `kiros merge-history ID`. To link evidence of a revert or rework after an automatic merge, run `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`. [Merge API](api.md#results-and-retries)
 
 ## Manage private practices
 

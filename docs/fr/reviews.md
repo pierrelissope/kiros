@@ -1,6 +1,6 @@
 # Reviews indépendantes et arbitrage
 
-Par défaut, les objectifs d’une initiative demandent une review indépendante. Le seuil de risque des PR est désactivé. Dans **Settings**, choisis si la règle couvre les initiatives et fixe `riskAtOrAbove` de 1 à 5 ou à `null`. Avec un seuil actif, un risque inconnu compte pour 5.
+Par défaut, les objectifs d’une initiative exigent une revue indépendante. Pour couvrir toutes les PR, choisis **Always require review** dans **Settings → Edit independent review → Pull requests**. Si un seuil était actif, Kiros exige désormais une revue indépendante pour chaque PR. **No additional requirement** conserve la règle des initiatives. L’éligibilité à la fusion ne dispense jamais d’une revue obligatoire.
 
 Consulte `review.status` pour une version donnée. Le reviewer désigné examine le commit enregistré dans un worktree isolé. Le verdict inclut le numéro du résultat, son empreinte et les preuves. L’absence d’un verdict obligatoire bloque les objectifs dépendants.
 

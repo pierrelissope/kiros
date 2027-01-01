@@ -12,7 +12,7 @@ Pour un client persistant, lance `kiros serve` et envoie le même JSON avec `POS
 | --- | --- | --- |
 | `project.inspect` | — | Pratiques existantes ou suggérées et mode de stockage (`git` ou `local`) |
 | `project.configure` | practices, [previous], [storage] | Choisis `git` ou `local`. Omettre `storage` conserve le mode actuel. Enregistre les pratiques et initialise l’index manquant. Renvoie son chemin dans `memory`. Pour une mise à jour, fournis les pratiques lues précédemment. |
-| `project.riskPolicy` | — | Lit la politique de risque des PR du clone |
+| `project.riskPolicy` | — | Lit la politique de fusion du clone |
 | `project.setRiskPolicy` | previous, policy | Remplace la politique si elle correspond à `previous` |
 | `project.privatePractice.list` | — | Liste les règles privées sous forme d’objets `{id, text, revision}` |
 | `project.privatePractice.add` | text | Ajoute une règle privée ou renvoie la règle qui a déjà le même texte |
@@ -49,26 +49,23 @@ Les livraisons possibles sont `patch`, `report`, `artifact` et `pr`. Un résulta
 
 Pour une nouvelle PR, Kiros prend le premier titre utilisable parmi les titres des livrables PR, le titre enregistré dans le plan de l’objectif, puis le sujet du commit vérifié. Rédige un titre descriptif sur une ligne, avec 72 caractères au maximum, selon les conventions du dépôt. Kiros exclut le texte de la demande et sa première ligne. Si aucun titre ne convient, la publication échoue avant le push. Enregistre une nouvelle revue avec un titre de livrable PR valide, puis relance la publication. Une PR existante conserve son titre quand Kiros met à jour son commit et sa description.
 
-## Risque et fusion des PR
+## Fusion des PR
 
-Pour un livrable PR, `result.get` renvoie `risk` avec `level`, `reasons`, `disposition` et la politique actuelle dans `policy`. Kiros classe le diff entre la base et le commit de la revue. Un niveau nul veut dire que le diff n’a pas pu être classé. La disposition vaut `human-review` ou `auto-merge-eligible`. Les contrôles GitHub sont évalués séparément lors de l’appel à `result.merge`.
+Pour un livrable PR, `result.get` renvoie la décision pour la base et le commit enregistrés dans `risk.disposition` (`human-review` ou `auto-merge-eligible`). Lis les motifs dans `risk.reasons` et les règles actuelles dans `risk.policy`. Un diff vide ou impossible à vérifier exige une revue humaine. Kiros vérifie séparément les contrôles GitHub lors de l’appel à `result.merge`.
 
-### Configurer la politique de risque
+### Configurer la politique de fusion
 
-La politique s’applique au clone. Par défaut, `mode` vaut `observe`, `mergeBelow` vaut `null` et les listes sont vides.
+Lis `project.riskPolicy`. Dans `project.setRiskPolicy`, passe la réponse dans `previous` et les nouvelles règles complètes dans `policy`. Kiros refuse la modification si les règles ont changé entre-temps. Un nouveau clone utilise ces valeurs par défaut.
 
-| Champ | Effet |
-| --- | --- |
-| `mergeBelow` | Un entier de 2 à 5 rend éligibles les niveaux strictement inférieurs. |
-| `lowRiskPaths` | Les chemins exacts de fichiers `.md` et `.txt`, relatifs au dépôt, peuvent passer au niveau 1. |
-| `humanReviewPaths` | Les chemins exacts et les dossiers avec une barre oblique finale exigent une revue humaine. |
-| `disabledLevels` | Exclut certains niveaux. |
-
-L’authentification, la CI, les dépendances et les instructions d’agents font partie des catégories qui imposent une revue humaine. Kiros garde le niveau le plus élevé sur tous les fichiers modifiés et reconnaît les renommages et copies à contenu identique. Pour modifier la politique, passe par les paramètres de Web ou l’API locale depuis un checkout de confiance. Les deux vérifient les paramètres et refusent les écritures sur une révision périmée.
+| Champ | Par défaut | Effet |
+| --- | --- | --- |
+| `mode` | `"observe"` | Enregistre le résultat. Seul `"automatic"` autorise une demande de fusion. |
+| `allowTestsAndRenames` | `false` | Utilise `true` pour les PR limitées aux [tests admissibles et renommages à contenu identique](merge.md). |
+| `humanReviewPaths` | `[]` | Les chemins exacts du dépôt et les dossiers terminés par `/` exigent toujours une revue humaine. |
 
 ### Demander une fusion
 
-1. Enregistre une revue HTML réussie avec une preuve `mergeProof` comme `{"scopePaths":["docs/releases.md"],"outsideScope":[],"unverified":[]}`. Indique les deux chemins pour un renommage, les écarts de périmètre et ce qui reste à vérifier. Kiros compare les chemins au diff. Les modifications de fichiers de test existants reconnus, y compris les déplacements qui changent leur découverte, demandent une revue humaine.
+1. Enregistre une revue HTML réussie avec une preuve `mergeProof` comme `{"scopePaths":["tests/cart.test.ts"],"outsideScope":[],"unverified":[]}`. Indique les deux chemins pour un renommage, les écarts de périmètre et ce qui reste à vérifier. Kiros compare les chemins au diff. Les modifications de fichiers de test existants reconnus, y compris les déplacements qui changent leur découverte, demandent une revue humaine.
 2. Suis la CI, puis appelle `result.merge` avec le numéro de PR et la méthode `merge`, `squash` ou `rebase`. La PR doit correspondre au dépôt, au commit revu et à la branche cible. Résous les décisions et obtiens les revues requises. Le compte utilisé pour fusionner doit respecter les protections du dépôt.
 3. Kiros réévalue le diff face à la cible GitHub. Le commit de la cible doit être dans l’historique du candidat. GitHub doit indiquer que la PR est prête et que ses checks passent.
 
@@ -161,7 +158,7 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 | `initiative.correct` | id, member, attempt, correction, [launch], [fileIds] |
 | `dispatch.status` | — |
 | `dispatch.configure` | total, review, previous |
-| `review.configure` | initiatives, riskAtOrAbove, previous |
+| `review.configure` | initiatives, allPullRequests, previous |
 | `review.launch` | id, result, [runtime], [authorizeCorrection] |
 | `review.status` | id, result |
 | `review.list` | id |
@@ -273,7 +270,7 @@ Une question identique réutilise sa référence. Utilise une clé stable si tu 
 | `dispatch.run` | [id] | Lance un ticket manuel admissible. |
 | `dispatch.reconcile` | — | Reprend les lancements autorisés dans la limite des places disponibles. |
 | `review.policy` | — | Lit la politique de revue indépendante. |
-| `review.configure` | initiatives, riskAtOrAbove, previous | Règle la revue des chantiers et le seuil de risque des PR de 1 à 5 ou null. |
+| `review.configure` | initiatives, allPullRequests, previous | Deux booléens permettent d’exiger une revue indépendante pour les objectifs d’un chantier ou pour toutes les PR. |
 | `review.assign` | id, result, reviewer, [previous], [evidence] | Affecte un terminal Herdr indépendant existant. |
 | `review.launch` | id, result, [runtime], [authorizeCorrection] | Lance un reviewer dédié au résultat enregistré. |
 | `review.checkout` | id, result | Ouvre le commit à relire depuis le terminal affecté. |

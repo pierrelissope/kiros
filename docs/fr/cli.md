@@ -56,9 +56,9 @@ kiros codex-model reset
 # {"model":"gpt-6.2-sol","source":"default"}
 ```
 
-## Orienter les PR selon leur risque
+## Vérifier la fusion automatique
 
-Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observation** consigne la décision de Kiros sans lancer la fusion. **Automatic merge** permet à Kiros de tenter la fusion quand la PR remplit les conditions.
+Lance `kiros risk-policy show > PREVIOUS.json`. Copie le fichier dans `POLICY.json` et modifie la copie. Pour évaluer les [tests et renommages à contenu identique](merge.md) sans fusionner, utilise `"allowTestsAndRenames": true` et `"mode": "observe"`. Conserve les chemins qui exigent une revue humaine.
 
 | Action | Commande |
 | --- | --- |
@@ -70,7 +70,7 @@ Dans **Settings**, ouvre **Edit pull request risk policy**. Le mode **Observatio
 
 Pour associer la preuve d’une annulation ou d’une reprise après une fusion automatique, lance `kiros merge-outcome ID ATTEMPT reverted|reworked EVIDENCE`.
 
-Avec `"mergeBelow": 2`, seul le niveau 1 est éligible. Lis le niveau et ses raisons dans `kiros review ID` ou dans la section de vérification de la revue HTML. `PR` est le numéro GitHub et `METHOD` vaut `merge`, `squash` ou `rebase`. Si l’état vaut `blocked` ou `human-review`, la commande signale un échec et affiche le motif en JSON. [API de risque et de fusion](api.md#risque-et-fusion-des-pr)
+Lis la décision et ses motifs dans `kiros review ID` ou dans la section de vérification de la revue HTML. `PR` est le numéro GitHub et `METHOD` vaut `merge`, `squash` ou `rebase`. Si l’état vaut `blocked` ou `human-review`, la commande signale un échec et affiche le motif en JSON. [API de fusion](api.md#fusion-des-pr)
 
 ## Gérer les règles privées
 

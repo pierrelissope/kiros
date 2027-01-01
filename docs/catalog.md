@@ -30,4 +30,4 @@ Check your installed set with `kiros playbook`. Use `kiros playbook feature` to 
 | `session-pickup` | Resume from the prior session’s evidence |
 | `worktree-cleanup` | Audit worktrees and simulator resources |
 
-[Routing and Poteto Mode](workflows.md) · [Pull requests, risk and automatic merge](merge.md)
+[Routing and Poteto Mode](workflows.md) · [Automatic merge rules](merge.md)

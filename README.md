@@ -49,7 +49,7 @@ Run `kiros web` in the project and open the address it prints. Choose **New obje
 Kiros runs the checks you configured against the delivery commit. A passing test suite only covers the cases it exercises. Ask for evidence of the behavior you care about and review any limits before accepting the result.
 
 - [Set project practices](docs/memory.md) and choose [playbooks](docs/playbooks.md) for different kinds of work.
-- [Require an independent review](docs/reviews.md) or [set a merge policy](docs/merge.md) for higher-risk changes.
+- [Require an independent review](docs/reviews.md) or [set a merge policy](docs/merge.md) for this clone.
 - [Turn recurring problems into practices](docs/improvement.md) and track whether they recur.
 - [Build a client](docs/build.md) on the same local API as Kiros Web and the CLI.
 
