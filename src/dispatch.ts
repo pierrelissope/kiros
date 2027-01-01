@@ -6,7 +6,7 @@ type Ticket = {
 	objective: string;
 	runtime: "codex" | "claude";
 	mode: "manual" | "unattended";
-	state: "queued" | "claimed" | "launched";
+	state: "held" | "queued" | "claimed" | "launched";
 	error: string | null;
 };
 
@@ -113,13 +113,31 @@ export class Dispatch {
 	}
 
 	private reason(ticket: Ticket, check: (id: string) => string | null) {
+		if (ticket.state === "held")
+			return "Launch this objective explicitly after requeueing.";
 		if (ticket.mode === "unattended")
 			return "No supported no-overage safeguard is available. Approve a manual launch.";
 		if (ticket.state === "launched") return null;
 		return check(ticket.objective) ?? ticket.error;
 	}
 
-	enqueue(p: Record<string, unknown>) {
+	hold(id: string, assigned: boolean) {
+		if (this.ticket(id)?.state === "claimed")
+			throw Error(
+				"A launch is in progress. Check the owner before requeueing.",
+			);
+		if (assigned)
+			this.db
+				.query(`INSERT INTO orchestration_dispatch(objective,runtime,mode,state)
+				VALUES(?,'codex','manual','held') ON CONFLICT(objective) DO UPDATE SET state='held',error=NULL`)
+				.run(id);
+		else
+			this.db
+				.query("DELETE FROM orchestration_dispatch WHERE objective=?")
+				.run(id);
+	}
+
+	enqueue(p: Record<string, unknown>, explicit = false) {
 		const id = required(p.id, "objective id");
 		const runtime = p.runtime ?? "codex";
 		const mode = p.mode ?? "manual";
@@ -136,7 +154,14 @@ export class Dispatch {
 							"INSERT INTO orchestration_dispatch(objective,runtime,mode) VALUES(?,?,?)",
 						)
 						.run(id, runtime, mode);
-				else if (
+				else if (prior.state === "held") {
+					if (explicit)
+						this.db
+							.query(
+								"UPDATE orchestration_dispatch SET runtime=?,mode=?,state='queued' WHERE objective=?",
+							)
+							.run(runtime, mode, id);
+				} else if (
 					prior.state === "queued" &&
 					prior.mode === "unattended" &&
 					mode === "manual"

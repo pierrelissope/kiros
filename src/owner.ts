@@ -9,6 +9,7 @@ import {
 	routingPrompt,
 } from "./follow-up";
 import { readPlan } from "./plan";
+import { descendsFrom, type TerminalNode } from "./terminal-tree";
 import { writingInstructions } from "./writing";
 
 const prDeliveryInstructions =
@@ -43,7 +44,7 @@ function runtimeBinary(name: string) {
 	return Bun.which(name, { PATH: process.env.PATH });
 }
 
-function hc(argv: string[], allowMissing = false): Terminal | null {
+function hc<T = Terminal>(argv: string[], allowMissing = false): T | null {
 	const binary = runtimeBinary("hc");
 	if (!binary) throw Error("Install Herdr Core (hc) to launch a session.");
 	const p = Bun.spawnSync([binary, ...argv], { timeout: 10000 });
@@ -62,7 +63,7 @@ function hc(argv: string[], allowMissing = false): Terminal | null {
 	const reply = JSON.parse(p.stdout.toString());
 	if (!reply || typeof reply !== "object")
 		throw Error("Herdr returned an invalid response.");
-	return reply as Terminal;
+	return reply as T;
 }
 const terminalName = (token: string) =>
 	`ki-${token.replaceAll("-", "").slice(0, 28)}`;
@@ -89,6 +90,64 @@ function lookup(row: Owner) {
 export function ownerFinished(db: Database, id: string) {
 	const session = owner(db, id);
 	return session?.address && lookup(session)?.state !== "live" ? session : null;
+}
+
+export function retireFinishedOwners(
+	db: Database,
+	{
+		id,
+		workspace,
+		status,
+	}: { id: string; workspace: string | null; status: string },
+) {
+	const sessions = db
+		.query<Owner & { retired: number }, [string]>(
+			"SELECT * FROM owners WHERE objective=?",
+		)
+		.all(id);
+	if (
+		workspace &&
+		(!sessions.some((s) => status === "stopped" || !s.retired) ||
+			db.query("SELECT 1 FROM manual_starts WHERE objective=?").get(id))
+	)
+		throw Error("Kiros cannot verify that the owner left this checkout.");
+	const roots = new Set<string>();
+	for (const session of sessions) {
+		if (!session.address || lookup(session)?.state !== "finished")
+			throw Error("Kiros must confirm that the owner session has finished.");
+		roots.add(session.address);
+	}
+	const workers = db
+		.query<{ provider: string; address: string }, [string]>(
+			"SELECT provider,address FROM workers WHERE objective=?",
+		)
+		.all(id);
+	for (const worker of workers) {
+		if (worker.provider !== "herdr")
+			throw Error("Kiros cannot verify that the attached worker has finished.");
+		roots.add(worker.address);
+	}
+	if (!roots.size) return;
+	const terminals = hc<{
+		terminals: TerminalNode[];
+	}>(["ls", "--all", "--json"])?.terminals;
+	if (!Array.isArray(terminals))
+		throw Error("Herdr did not confirm worker status.");
+	const byAddress = new Map(terminals.map((t) => [t.address, t]));
+	if (byAddress.size !== terminals.length)
+		throw Error("Herdr returned conflicting terminal addresses.");
+	for (const root of roots)
+		if (byAddress.get(root)?.state !== "finished")
+			throw Error("Kiros must confirm that every worker has finished.");
+	for (const terminal of terminals)
+		if (
+			terminal.state !== "finished" &&
+			descendsFrom(terminal, roots, byAddress)
+		)
+			throw Error("A worker may still be running.");
+	db.query("UPDATE owners SET retired=1 WHERE objective=? AND retired=0").run(
+		id,
+	);
 }
 
 export function retireOwners(db: Database, id: string, exceptToken = "") {

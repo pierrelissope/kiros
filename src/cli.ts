@@ -17,6 +17,7 @@ import { launchWeb } from "./web-workspaces";
 import { bugFixGuide, canShareBugFix, shareBugFix } from "./workflows";
 
 const workflowMethods = new Set([
+	"objective.requeue",
 	"request.submit",
 	"request.list",
 	"request.get",

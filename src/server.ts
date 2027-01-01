@@ -38,6 +38,7 @@ export function serve(core: Kiros) {
 				const call = (await request.json()) as Request;
 				if (
 					call.method === "objective.stop" ||
+					call.method === "objective.requeue" ||
 					call.method === "objective.delete" ||
 					call.method === "objective.finish" ||
 					call.method === "inbox.resolve" ||
