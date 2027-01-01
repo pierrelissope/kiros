@@ -8,7 +8,7 @@ const imageNames = /\.(png|jpe?g|gif|webp)$/i;
 const mib = 1024 * 1024;
 
 function attachmentUrl(id) {
-	return `/attachment?id=${encodeURIComponent(id)}`;
+	return `attachment?id=${encodeURIComponent(id)}`;
 }
 
 export function attachedMessage(text, files) {
@@ -259,8 +259,9 @@ export function attachmentPicker(host, zone, entries = []) {
 					throw Error(`Remove the unavailable attachment: ${item.name}`);
 				if (item.id) continue;
 				const response = await fetch(
-					`/attachment?name=${encodeURIComponent(item.name)}`,
+					`attachment?name=${encodeURIComponent(item.name)}`,
 					{
+						signal,
 						method: "POST",
 						headers: { "Content-Type": "application/octet-stream" },
 						body: item.file,

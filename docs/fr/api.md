@@ -141,7 +141,9 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 
 ## API HTTP du navigateur
 
-`kiros web` sert la factory à l’adresse de boucle locale affichée au démarrage. Son point d’entrée `POST /api` accepte les méthodes et les paramètres ci-dessous. Pour accéder à toutes les méthodes du moteur, utilise `kiros api` ou le socket Unix de `kiros serve`.
+`kiros web` sert la factory à l’adresse de boucle locale affichée au démarrage. Son point d’entrée `POST /p/<id>/api` accepte les méthodes et les paramètres ci-dessous. Pour accéder à toutes les méthodes du moteur, utilise `kiros api` ou le socket Unix de `kiros serve`.
+
+Le chemin `GET /projects` renvoie les noms et identifiants des dépôts enregistrés sur ce port. Utilise le préfixe `/p/<id>/` pour les requêtes du projet, y compris les pièces jointes et le terminal.
 
 | Méthode | Paramètres (optionnels entre crochets) |
 | --- | --- |
@@ -197,13 +199,13 @@ Dans la réponse à `objective.get`, l’objet `followUp` permet de suivre le tr
 
 `web.waitForInput` crée une décision bloquante. `web.clarify` renvoie `{answer}` depuis une copie temporaire de la session de l’agent principal. Utilise son jeton `owner.token` comme paramètre `owner`, et `[]` puis les dix derniers messages alternés comme `history`. Pour une décision, indique sa référence et sa révision. Si l’agent ou la décision change, rouvre la conversation. Le serveur refuse une modification des prérequis si `previous` diffère de la liste courante. `done` attend l’acceptation humaine, `merged` la fusion de la PR de la dernière revue vérifiée.
 
-Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` pour le rendu Markdown. Si la revue contient un document HTML, la réponse fournit `htmlPath` à la place du champ `html` brut. `GET /review?objective=ID&number=REVUE` sert le document de cette version. Ajoute `&download=1` pour le télécharger comme fichier HTML. Le serveur web isole le document et bloque les scripts ainsi que le chargement de ressources réseau.
+Dans le navigateur, `result.get` ajoute `reviewHtml` et `deliverables[].bodyHtml` pour le rendu Markdown. Si la revue contient un document HTML, la réponse fournit `htmlPath` à la place du champ `html` brut. `GET /p/<id>/review?objective=ID&number=REVUE` sert le document de cette version. Ajoute `&download=1` pour le télécharger comme fichier HTML. Le serveur web isole le document et bloque les scripts ainsi que le chargement de ressources réseau.
 
 `web.projectRules` renvoie `instructions`, `storage`, `guides` et `privateGuidance` pour l’écran des réglages. `web.saveProjectInstructions` enregistre les instructions via `project.configure` et échoue si `previous` ne correspond plus au texte stocké. `web.readProjectGuide` et `web.saveProjectGuide` lisent et écrivent un guide Markdown de `.kiros/`, et `revision` refuse un enregistrement par-dessus une modification plus récente. Chaque enregistrement renvoie `{saved: true}`.
 
 Les trois méthodes de session sont propres au serveur web. `web.workers` renvoie `{sessions, available}`. Chaque session indique `key`, `name`, `role`, `provider`, `address`, `status` et `terminal`. Pour une session dont `terminal` vaut `true`, transmets sa `key` comme paramètre `session`. `web.workerScreen` renvoie `{text, status}` pour un aperçu en lecture seule. `web.openWorker` place le terminal existant au premier plan dans Herdr et renvoie `{opened: true}`. Le serveur vérifie à chaque appel que le terminal appartient toujours à l’objectif.
 
-Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le corps est limité à 1 Mio. Le serveur exige son propre hôte et sa propre origine. Il accepte `Sec-Fetch-Site` si l’en-tête est absent ou vaut `same-origin`. Il renvoie 403 si l’hôte ou l’origine diffère, 405 pour une autre méthode HTTP sur `/api` et 415 pour un type de contenu autre que `application/json`. Une méthode API inconnue, un paramètre supplémentaire ou une erreur du moteur donnent un statut 400 avec le message dans le champ JSON `error`. [Interroger le client web intégré](build.md#interroger-le-client-web-integre)
+Envoie un objet JSON avec `method` et, si nécessaire, un objet `params`. Le corps est limité à 1 Mio. Le serveur exige son propre hôte et sa propre origine. Il accepte `Sec-Fetch-Site` si l’en-tête est absent ou vaut `same-origin`. Il renvoie 403 si l’hôte ou l’origine diffère, 405 pour une autre méthode HTTP sur `/p/<id>/api` et 415 pour un type de contenu autre que `application/json`. Une méthode API inconnue, un paramètre supplémentaire ou une erreur du moteur donnent un statut 400 avec le message dans le champ JSON `error`. [Interroger le client web intégré](build.md#interroger-le-client-web-integre)
 
 ## Coordination
 

@@ -14,12 +14,17 @@
     "test:keyboard": "bun tests/keyboard.browser.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src tests web",
-    "build": "bun build --compile src/cli.ts --outfile dist/kiros"
+    "build": "bun src/build.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2",
     "@types/bun": "^1",
+    "@types/react": "19",
+    "@types/react-dom": "19",
     "playwright": "1.65.2",
-    "typescript": "^5.9"
+    "react": "19",
+    "react-dom": "19",
+    "typescript": "^5.9",
+    "vite": "8"
   }
 }

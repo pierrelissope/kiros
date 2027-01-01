@@ -68,6 +68,10 @@ export async function testSound() {
 	return true;
 }
 
+export function resetEscalations() {
+	escalations.previous = null;
+}
+
 export function observeEscalations(items) {
 	if (escalations.update(items) && soundsEnabled) chime();
 }

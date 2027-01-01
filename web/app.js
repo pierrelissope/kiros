@@ -22,6 +22,7 @@ import {
 import {
 	loadSoundPreference,
 	observeEscalations,
+	resetEscalations,
 	setSoundsEnabled,
 	settingsView,
 	soundsEnabled,
@@ -38,6 +39,7 @@ import {
 	pullRequestLabel,
 	selectControl,
 	statusIcon,
+	statusSymbols,
 } from "./ui.js";
 
 import { openWorkerTerminal } from "./workers.js";
@@ -93,6 +95,9 @@ function rememberObjective(id) {
 }
 let lastContent = "";
 let lastRows = "";
+let queueHash = "#all";
+let disposePanel;
+let returnTo;
 let lastNav = "";
 let requestVersion = 0;
 let reading = false;
@@ -100,48 +105,229 @@ let submitForm;
 let busy = false;
 let sidebarAfterSubmit = false;
 let toastTimer;
+let interactions;
 const modal = $("dialog");
 loadSoundPreference();
 
-// Keep this snapshot on the current history entry only, for one reload.
-let updateView = history.state?.kirosUpdate;
-if (updateView) {
-	history.replaceState(null, "");
-	query = updateView.query;
-	agent = updateView.agent;
-	selectedStep = updateView.selectedStep;
-	stepFilter = updateView.stepFilter;
-	for (const path of updateView.openParents ?? []) openParents.add(path);
-	for (const key of updateView.collapsed) collapsedGroups.add(key);
-	for (const id of updateView.recent) rememberObjective(id);
+function savedView(path) {
+	try {
+		return JSON.parse(sessionStorage.getItem(`kiros:view:${path}`));
+	} catch {
+		return null;
+	}
 }
-function reloadForUpdate() {
+
+export function projectLink(path) {
+	const hash = savedView(path)?.hash;
+	return path + (hash?.startsWith("#") ? hash : "#all");
+}
+
+const loadingDelay = 180;
+function projectSession() {
+	const requests = new AbortController();
+	return {
+		path: location.pathname,
+		decisions: null,
+		hash: location.hash,
+		requests,
+		api: request.bind(null, requests.signal),
+	};
+}
+let project = projectSession();
+let pendingDocument;
+let stopLoading;
+const dockWindow = crypto.randomUUID();
+let lastBadge;
+
+function claimDock() {
+	if (document.hidden || !document.hasFocus()) return;
+	try {
+		localStorage.setItem("kiros:badge-owner", dockWindow);
+	} catch {}
+	lastBadge = undefined;
+	syncDock();
+}
+
+function ownsDock() {
+	try {
+		return localStorage.getItem("kiros:badge-owner") === dockWindow;
+	} catch {
+		return document.hasFocus();
+	}
+}
+
+async function syncDock() {
+	if (!ownsDock()) return;
+	const count = pendingDocument ? 0 : (project.decisions ?? 0);
+	if (
+		!pendingDocument &&
+		project.decisions !== null &&
+		/^\/p\/[\w-]+\/(?:react|legacy\/)?$/.test(project.path)
+	) {
+		try {
+			localStorage.setItem("kiros:last-project", project.path);
+		} catch {}
+	}
+	if (count === lastBadge) return;
+	lastBadge = count;
+	try {
+		if (count) await navigator.setAppBadge?.(count);
+		else await navigator.clearAppBadge?.();
+	} catch {
+		lastBadge = undefined;
+	}
+}
+window.addEventListener("focus", claimDock);
+window.addEventListener("pageshow", claimDock);
+claimDock();
+
+function beginLoading() {
+	if (stopLoading) return;
+	const host = document.createElement("div");
+	host.id = "switch-loading";
+	document.body.append(host);
+	const timer = setTimeout(() => interactions.loading(host), loadingDelay);
+	stopLoading = () => {
+		clearTimeout(timer);
+		host.remove();
+		stopLoading = null;
+	};
+}
+function setPendingDocument(controller) {
+	pendingDocument?.abort();
+	pendingDocument = controller;
+	const pending = Boolean(controller);
+	document.body.classList.toggle("switching", pending);
+	for (const element of document.querySelectorAll(
+		".work, #rail > :not(.local)",
+	))
+		element.inert = pending;
+}
+function cancelNavigation() {
+	if (!pendingDocument) return;
+	setPendingDocument(null);
+	syncDock();
+	if (!reading || overview.project) stopLoading?.();
+	interactions.projectChanged();
+}
+export async function switchProject(url, timeoutMs = 1800) {
+	const target = new URL(url, location.href).pathname;
+	if (target === project.path) {
+		cancelNavigation();
+		return;
+	}
+	modal.close();
+	$(".objective-menu:popover-open")?.hidePopover();
+	$("#switch-feedback")?.remove();
+	setPendingDocument(new AbortController());
+	syncDock();
+	const { signal } = pendingDocument;
+	if ($("#menu").checkVisibility()) toggleMenu(true);
+	interactions.projectChanged(target);
+	beginLoading();
+	const timeout = setTimeout(recover, timeoutMs);
+	signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
+	function recover() {
+		if (signal.aborted) return;
+		cancelNavigation();
+		toggleMenu(false);
+		const error = document.createElement("div");
+		error.id = "switch-feedback";
+		error.setAttribute("role", "alert");
+		$("#view").before(error);
+		interactions.switchError(error, () => switchProject(url, 10000));
+		error.querySelector("button").focus({ preventScroll: true });
+	}
+	window.addEventListener(
+		"keydown",
+		(event) => event.stopImmediatePropagation(),
+		{ capture: true, signal },
+	);
+	window.addEventListener("pagehide", cancelNavigation, { signal });
+	window.addEventListener("popstate", cancelNavigation, {
+		signal,
+		capture: true,
+	});
+	try {
+		const response = await fetch(url, { signal, redirect: "error" });
+		if (!response.ok || !(await response.text()).includes('src="./react.js"'))
+			return recover();
+		if (signal.aborted) return;
+		history.pushState(null, "", url);
+	} catch {
+		return recover();
+	}
+	setPendingDocument(null);
+	enterProject();
+}
+function saveView() {
+	if (!overview.project) return;
+	try {
+		sessionStorage.setItem(
+			`kiros:view:${project.path}`,
+			JSON.stringify(snapshot()),
+		);
+	} catch {}
+}
+function currentView() {
+	const saved = savedView(project.path);
+	return saved?.hash === (project.hash || "#all") ? saved : null;
+}
+let updateView = history.state?.kirosUpdate;
+if (updateView) history.replaceState(null, "");
+if ($("#rail [data-react]")) {
+	updateView ??= currentView();
+	window.addEventListener("pagehide", saveView);
+	window.addEventListener("popstate", enterProject);
+}
+applyView(updateView);
+function applyView(view) {
+	queueHash = view?.queueHash ?? "#all";
+	query = view?.query ?? "";
+	agent = view?.agent ?? "";
+	selectedStep = view?.selectedStep ?? "";
+	stepFilter = view?.stepFilter ?? "";
+	openParents.clear();
+	foldedMatches.clear();
+	collapsedGroups.clear();
+	recent.clear();
+	for (const path of view?.openParents ?? []) openParents.add(path);
+	for (const path of view?.foldedMatches ?? []) foldedMatches.add(path);
+	for (const key of view?.collapsed ?? []) collapsedGroups.add(key);
+	for (const id of view?.recent ?? []) rememberObjective(id);
+}
+
+function snapshot() {
 	const scroll = [
 		"#view",
 		"#rows",
+		"#panel-content",
 		"#objective-body",
 		".detailHead",
 		"#nav",
 	].map((selector) => [selector, $(selector)?.scrollTop]);
-	history.replaceState(
-		{
-			kirosUpdate: {
-				query,
-				agent,
-				selectedStep,
-				stepFilter,
-				collapsed: [...collapsedGroups],
-				openParents: [...openParents],
-				recent: [...recent.keys()],
-				scroll,
-				expanded: Array.from(
-					document.querySelectorAll("#view details[open][id]"),
-					(el) => el.id,
-				),
-			},
-		},
-		"",
-	);
+	return {
+		hash: project.hash || "#all",
+		queueHash,
+		query,
+		agent,
+		selectedStep,
+		stepFilter,
+		collapsed: [...collapsedGroups],
+		openParents: [...openParents],
+		foldedMatches: [...foldedMatches],
+		recent: [...recent.keys()],
+		scroll,
+		expanded: Array.from(
+			document.querySelectorAll(
+				"#view details[open][id], #nav details[open][id]",
+			),
+			(el) => el.id,
+		),
+	};
+}
+function reloadForUpdate() {
+	history.replaceState({ kirosUpdate: { ...snapshot(), updated: true } }, "");
 	location.reload();
 }
 function restoreUpdatedView() {
@@ -152,16 +338,19 @@ function restoreUpdatedView() {
 	}
 	for (const [selector, top] of updateView.scroll)
 		if (top) $(selector)?.scrollTo(0, top);
+	if (updateView.updated) tell("Kiros updated.");
 	updateView = null;
-	tell("Kiros updated.");
 }
 
-async function api(method, params = {}) {
-	const response = await fetch("/api", {
+async function request(signal, method, params = {}) {
+	signal.throwIfAborted();
+	const response = await fetch("api", {
+		signal,
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ method, params }),
 	});
+	signal.throwIfAborted();
 	const instance = response.headers.get("X-Kiros-Web-Instance");
 	if (
 		instance &&
@@ -173,11 +362,12 @@ async function api(method, params = {}) {
 		reloadForUpdate();
 	}
 	const result = await response.json();
+	signal.throwIfAborted();
 	if (!response.ok) throw Error(result.error || "The factory is unavailable.");
 	return result;
 }
-function route() {
-	const [hash, search] = location.hash.slice(1).split("?", 2);
+function route(fragment = location.hash) {
+	const [hash, search] = fragment.slice(1).split("?", 2);
 	const params = new URLSearchParams(search);
 	if (hash.startsWith("initiative/"))
 		return { screen: "requests", planId: decodeURIComponent(hash.slice(11)) };
@@ -323,12 +513,12 @@ function matchesView(job, key) {
 		return group(job) === "failed" || job.phase === "needs_attention";
 	return group(job) === key;
 }
-function toolbar(screen) {
+function agentFilter() {
 	const runtimes = [
 		...new Set(overview.objectives.map((j) => j.ownerRuntime).filter(Boolean)),
 	].sort();
 	if (agent && !runtimes.includes(agent)) runtimes.push(agent);
-	const ownerSelect = selectControl({
+	return selectControl({
 		name: "owner",
 		label: "Filter by agent",
 		value: agent,
@@ -337,6 +527,10 @@ function toolbar(screen) {
 			...runtimes.map((value) => ({ value, label: names[value] || value })),
 		],
 	});
+}
+
+function toolbar(screen) {
+	const ownerSelect = agentFilter();
 	const tabs = views.map(
 		(key) =>
 			`<a href="#${key}" ${screen === key ? 'aria-current="page"' : ""}>${key === "all" ? "All" : groups[key]}<span id="count-${key}"></span></a>`,
@@ -355,28 +549,50 @@ function queueSignal(job, screen) {
 		return runningActivity(job) || signal(job);
 	return signal(job);
 }
-function queueRow(job, screen, child = false) {
-	const text = esc(queueSignal(job, screen));
+function queueRow(job, screen) {
 	const state =
 		!job.children && (screen === "running" || screen === "failed")
 			? screen
 			: group(job);
-	const runtime = job.ownerRuntime
-		? icon("terminal") + esc(names[job.ownerRuntime] || job.ownerRuntime)
-		: "";
-	const content = `<span class="queueTitle">${statusIcon(state, "activity-icon")}<b>${esc(job.title)}</b></span>
- <span class="signal" title="${text}">${text}</span><span class="agent">${runtime}</span><span class="mini">${job.children ? icon("git-branch") + (job.plan.assignments.length || job.plan.proposed.length) : miniProgress(job)}</span>`;
+	return {
+		path: job.path,
+		title: job.title,
+		state,
+		symbol: statusSymbols[state],
+		signal: queueSignal(job, screen),
+		agent: names[job.ownerRuntime] || job.ownerRuntime,
+		active: Boolean(job.ownerRuntime && isInProgress(job)),
+		progress: job.progress,
+		steps: job.steps?.map((step, position) => ({ ...step, position })),
+		branch: job.children && {
+			id: `children-${encodeURIComponent(job.request.id)}`,
+			count: job.plan.assignments.length || job.plan.proposed.length,
+			expanded:
+				openParents.has(job.path) ||
+				(Boolean(screen !== "all" || query.trim() || agent) &&
+					!foldedMatches.has(job.path)),
+			rows: job.children.map((part) =>
+				queueRow(
+					part,
+					screen === "running" && isInProgress(part) ? "running" : "all",
+				),
+			),
+		},
+	};
+}
+
+function legacyRow(job, child = false) {
+	const text = esc(job.signal);
+	const runtime = job.agent ? icon("terminal") + esc(job.agent) : "";
+	const content = `<span class="queueTitle">${statusIcon(job.state, "activity-icon")}<b>${esc(job.title)}</b></span>
+ <span class="signal" title="${text}">${text}</span><span class="agent">${runtime}</span><span class="mini">${job.branch ? icon("git-branch") + job.branch.count : miniProgress(job)}</span>`;
 	const css = `queueRow${child ? " child-row" : ""}`;
 	if (!job.path) return `<div class="${css}">${content}</div>`;
 	const link = `<a class="${css}" href="${esc(job.path)}">${content}</a>`;
-	if (!job.children?.length) return link;
-	const expanded =
-		openParents.has(job.path) ||
-		(Boolean(screen !== "all" || query.trim() || agent) &&
-			!foldedMatches.has(job.path));
-	const id = `children-${encodeURIComponent(job.request.id)}`;
+	if (!job.branch?.rows.length) return link;
+	const { expanded, id, rows } = job.branch;
 	return `<div class="objective-branch"><button type="button" class="branch-toggle" data-action="branch" data-id="${esc(job.path)}" aria-label="Sub-objectives of ${esc(job.title)}" aria-expanded="${expanded}" aria-controls="${id}">${icon("caret-right")}</button>${link}</div>
- <div role="group" aria-label="${esc(job.title)}" class="child-rows" id="${id}" ${expanded ? "" : "hidden"}>${job.children.map((part) => queueRow(part, screen === "running" && isInProgress(part) ? "running" : "all", true)).join("")}</div>`;
+ <div role="group" aria-label="${esc(job.title)}" class="child-rows" id="${id}" ${expanded ? "" : "hidden"}>${rows.map((part) => legacyRow(part, true)).join("")}</div>`;
 }
 
 function searchable(job) {
@@ -395,7 +611,7 @@ function searchable(job) {
 }
 
 function updateRows() {
-	const { screen, pendingPlans } = route();
+	const { screen, pendingPlans } = queuePage();
 	const needle = query.trim().toLocaleLowerCase();
 	const byStatus = new Map(views.map((key) => [key, 0]));
 	const visible = [];
@@ -420,34 +636,83 @@ function updateRows() {
 		);
 		visible.push(parts?.length ? { ...job, children: parts } : job);
 	}
+	const sections = [];
+	for (const [key, label] of Object.entries(groups)) {
+		const jobs = visible
+			.filter((j) => (screen === "all" ? group(j) === key : key === screen))
+			.sort((a, b) => newestFirst(a, b, key));
+		if (!jobs.length) continue;
+		sections.push({
+			key,
+			label: key === "decision" ? "Decisions and approvals" : label,
+			symbol: statusSymbols[key],
+			mode:
+				screen === "all"
+					? "group"
+					: views.includes(screen)
+						? "rows"
+						: "heading",
+			open: !collapsedGroups.has(key),
+			rows: jobs.map((job) => queueRow(job, screen)),
+		});
+	}
+	if (interactions) {
+		interactions.rows(
+			$("#objective-queue"),
+			sections,
+			{
+				query,
+				agentFilter: agentFilter(),
+				tabs: views.map((key) => ({
+					key,
+					label: key === "all" ? "All" : groups[key],
+					current: key === screen,
+					count: byStatus.get(key),
+				})),
+			},
+			Boolean(roots.length),
+			clearFilters,
+		);
+		return;
+	}
 	for (const [key, n] of byStatus) {
 		const count = document.getElementById(`count-${key}`);
 		count.textContent = n;
 		count.parentElement.hidden = key === "stopped" && !n && screen !== key;
 	}
 
-	const focusedGroup = screen !== "all";
-	const sections = Object.entries(groups).map(([key, label]) => {
-		const jobs = visible
-			.filter((j) => (focusedGroup ? key === screen : group(j) === key))
-			.sort((a, b) => newestFirst(a, b, key));
-		if (!jobs.length) return "";
-		const heading = `${statusIcon(key)}${key === "decision" ? "Decisions and approvals" : label}<small>${jobs.length}</small>`;
-		const rows = jobs.map((job) => queueRow(job, screen)).join("");
-		if (screen !== "all")
-			return views.includes(screen)
-				? rows
-				: `<div class="group ${key}">${heading}</div>${rows}`;
-		return `<details data-objective-group="${key}"${collapsedGroups.has(key) ? "" : " open"}>
-			<summary class="group ${key}" id="group-${key}">${heading}${icon("caret-down", "group-toggle")}</summary>${rows}
-		</details>`;
-	});
 	const html =
-		sections.join("") ||
+		sections
+			.map(({ key, label, mode, open, rows }) => {
+				const heading = `${statusIcon(key)}${label}<small>${rows.length}</small>`;
+				const content = rows.map((job) => legacyRow(job)).join("");
+				if (mode === "rows") return content;
+				if (mode === "heading")
+					return `<div class="group ${key}">${heading}</div>${content}`;
+				return `<details data-objective-group="${key}"${open ? " open" : ""}>
+			<summary class="group ${key}" id="group-${key}">${heading}${icon("caret-down", "group-toggle")}</summary>${content}
+		</details>`;
+			})
+			.join("") ||
 		`<p class="empty">${roots.length ? "No objectives match this view." : "Choose New objective to get started."}</p>`;
 	if (html !== lastRows || !$("#rows").childElementCount) {
 		$("#rows").innerHTML = html;
 		lastRows = html;
+	}
+}
+
+function clearFilters() {
+	query = "";
+	agent = "";
+	lastContent = "";
+	if (location.hash !== "#all") {
+		window.addEventListener("hashchange", () => $("#query")?.focus(), {
+			once: true,
+		});
+		location.hash = "#all";
+	} else {
+		render();
+		$("#query").focus();
 	}
 }
 function focusSelector(element) {
@@ -549,6 +814,70 @@ function requestView() {
 		: requestDetail(request, summary, dispatch);
 }
 
+function isQueue(screen) {
+	return screen === "all" || Object.hasOwn(groups, screen);
+}
+
+function queuePage() {
+	return interactions ? route(queueHash) : route();
+}
+
+function closePanel() {
+	location.hash = queueHash;
+}
+
+function renderWorkspace(view, screen) {
+	const detail = screen === "objective" || screen === "requests";
+	if (!detail && !isQueue(screen)) {
+		disposePanel?.(false);
+		disposePanel = undefined;
+		return view;
+	}
+	if (!detail) queueHash = location.hash || "#all";
+	let queue = $("#objective-queue");
+	if (!queue) {
+		queue = document.createElement("div");
+		queue.id = "objective-queue";
+		view.replaceChildren(queue);
+	}
+	updateRows();
+	const exiting = $("#objective-panel")?.inert;
+	if (!detail) {
+		if (!exiting) disposePanel?.();
+		return null;
+	}
+	if (exiting) disposePanel(false);
+	if (!disposePanel) {
+		const panel = document.createElement("aside");
+		panel.id = "objective-panel";
+		panel.setAttribute("aria-label", "Objective details");
+		panel.innerHTML =
+			'<div id="panel-controls"></div><div id="panel-content"></div>';
+		view.append(panel);
+		disposePanel = interactions.panel(panel, project.path, closePanel, () => {
+			disposePanel = undefined;
+			if (
+				isQueue(route().screen) &&
+				!modal.open &&
+				queue.isConnected &&
+				(document.activeElement === document.body ||
+					panel.contains(document.activeElement))
+			) {
+				const row =
+					returnTo &&
+					queue.querySelector(`a.queueRow[href="${CSS.escape(returnTo)}"]`);
+				(row?.checkVisibility() ? row : $("#query")).focus({
+					preventScroll: true,
+				});
+			}
+			returnTo = undefined;
+		});
+		if (!queue.checkVisibility() && queue.contains(document.activeElement))
+			$("#panel-close").focus();
+	}
+	return $("#panel-content");
+}
+
 function render() {
 	const page = route();
 	const { screen, decision } = page;
@@ -577,8 +906,11 @@ function render() {
 		"Objectives";
 	$("#path").textContent = `${overview.project || "Factory"} / ${label}`;
 	document.title = `${label} · Kiros`;
+	const content = interactions ? renderWorkspace(view, screen) : view;
 	let html;
-	if (screen === "objective" || (screen === "requests" && objective)) {
+	if (!content) {
+		lastContent = "queue";
+	} else if (screen === "objective" || (screen === "requests" && objective)) {
 		const parent = orchestration?.root?.children ? orchestration.root : null;
 		html = objective
 			? objectiveView(objective, {
@@ -601,9 +933,10 @@ function render() {
 	} else {
 		html = toolbar(screen);
 	}
-	if (html !== lastContent) {
+	if (content && html !== lastContent) {
 		// Keep an active queue filter editable when only the data changes.
 		if (
+			interactions ||
 			!lastContent ||
 			screen === "objective" ||
 			(screen !== "all" && Object.hasOwn(pages, screen)) ||
@@ -613,27 +946,26 @@ function render() {
 		) {
 			const viewScroll =
 				(screen === "objective" || screen === "requests") && lastContent
-					? ["#view", ".detailHead", "#objective-body"].map((selector) => [
-							selector,
-							$(selector)?.scrollTop,
-						])
+					? [`#${content.id}`, ".detailHead", "#objective-body"].map(
+							(selector) => [selector, $(selector)?.scrollTop],
+						)
 					: [];
 			const folded =
-				lastContent && view.querySelector("#sub-objectives:not([open])");
+				lastContent && content.querySelector("#sub-objectives:not([open])");
 			const expanded = new Set(
 				lastContent
-					? Array.from(view.querySelectorAll("details[open]"), (el) => el.id)
+					? Array.from(content.querySelectorAll("details[open]"), (el) => el.id)
 					: [],
 			);
-			const draft = view.querySelector("#initiative-edit[open] form");
-			const authorization = view.querySelector(
+			const draft = content.querySelector("#initiative-edit[open] form");
+			const authorization = content.querySelector(
 				'[data-initiative-action="initiative.begin"]',
 			);
-			const correction = view.querySelector(
+			const correction = content.querySelector(
 				'[data-initiative-action="initiative.correct"]',
 			);
-			view.innerHTML = html;
-			const nextAuthorization = view.querySelector(
+			content.innerHTML = html;
+			const nextAuthorization = content.querySelector(
 				'[data-initiative-action="initiative.begin"]',
 			);
 			if (
@@ -665,7 +997,7 @@ function render() {
 				nextAuthorization.elements.runtime.value =
 					authorization.elements.runtime.value;
 			}
-			const nextCorrection = view.querySelector(
+			const nextCorrection = content.querySelector(
 				'[data-initiative-action="initiative.correct"]',
 			);
 			if (
@@ -687,7 +1019,7 @@ function render() {
 					);
 				}
 			}
-			const editor = view.querySelector("#initiative-edit form");
+			const editor = content.querySelector("#initiative-edit form");
 			if (
 				editor &&
 				draft &&
@@ -696,11 +1028,11 @@ function render() {
 			) {
 				editor.replaceWith(draft);
 			} else bindProposal(editor);
-			for (const details of view.querySelectorAll("details"))
+			for (const details of content.querySelectorAll("details"))
 				if (expanded.has(details.id)) details.open = true;
 			if (folded)
-				view.querySelector("#sub-objectives")?.removeAttribute("open");
-			bindObjectiveIntent(view);
+				content.querySelector("#sub-objectives")?.removeAttribute("open");
+			bindObjectiveIntent(content);
 			for (const [selector, top] of viewScroll)
 				if (top) $(selector)?.scrollTo({ top });
 			lastContent = html;
@@ -720,7 +1052,7 @@ function render() {
 	}
 	const rows = $("#rows");
 	if (rows) {
-		updateRows();
+		if (!interactions) updateRows();
 		if (rows !== rowsBefore)
 			$("#status-views [aria-current]")?.scrollIntoView({
 				block: "nearest",
@@ -746,16 +1078,19 @@ function render() {
 	}
 }
 // A navigation or a more recent read supersedes every older response.
-async function refresh(soundsOnly = false) {
+async function refresh(overviewOnly = false) {
 	const version = ++requestVersion;
 	const page = route();
 	const { screen, planId, review: pinnedReview } = page;
 	reading = true;
 	try {
-		const factory = await api("web.overview");
+		if (!overviewOnly) interactions?.projects(refreshCommands);
+		const factory = await project.api("web.overview");
 		if (version !== requestVersion) return;
+		project.decisions = blockingDecisions(factory.items).length;
+		syncDock();
 		observeEscalations(factory.items);
-		if (soundsOnly) return;
+		if (overviewOnly) return;
 		const plan =
 			screen === "requests" &&
 			factory.plans.find((item) =>
@@ -776,14 +1111,16 @@ async function refresh(soundsOnly = false) {
 				: null);
 		const [detail, sessions, rules, request, current, dispatch] =
 			await Promise.all([
-				id ? api("objective.get", { id }) : null,
-				id ? api("web.workers", { id }) : null,
+				id ? project.api("objective.get", { id }) : null,
+				id ? project.api("web.workers", { id }) : null,
 				screen === "settings"
-					? api("web.projectRules").catch((error) => ({ error: error.message }))
+					? project
+							.api("web.projectRules")
+							.catch((error) => ({ error: error.message }))
 					: null,
-				source ? api("request.get", { id: source.id }) : null,
-				plan ? api("initiative.get", { id: plan.id }) : null,
-				source && !id && !plan ? api("dispatch.status") : null,
+				source ? project.api("request.get", { id: source.id }) : null,
+				plan ? project.api("initiative.get", { id: plan.id }) : null,
+				source && !id && !plan ? project.api("dispatch.status") : null,
 			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
@@ -802,7 +1139,7 @@ async function refresh(soundsOnly = false) {
 				Date.now() - reviewReadAt > 60000)
 		) {
 			// A review can become stale, or gain a PR URL, while its number stays the same.
-			saved = await api("result.get", { id, number });
+			saved = await project.api("result.get", { id, number });
 			if (version === requestVersion) reviewReadAt = Date.now();
 		}
 		if (version !== requestVersion) return;
@@ -832,36 +1169,49 @@ async function refresh(soundsOnly = false) {
 		objective = detail;
 		workerList = sessions;
 		review = saved;
+		const retried = $("#network").contains(document.activeElement);
 		$("#network").hidden = true;
 		render();
 		restoreUpdatedView();
+		if (retried) $("#view").focus({ preventScroll: true });
 	} catch (error) {
-		if (soundsOnly || version !== requestVersion) return;
+		if (overviewOnly || version !== requestVersion) return;
 		if (screen === "objective" && error.message === "Unknown objective.") {
 			recent.delete(href(page.id));
 			location.hash = "#all";
 			tell("This objective is no longer available.");
 			return;
 		}
-		$("#network").textContent = `Couldn’t refresh · ${error.message}`;
+		const message = `Couldn’t refresh · ${error.message}`;
+		if (interactions) interactions.error(message, () => refresh());
+		else $("#network").textContent = message;
 		$("#network").hidden = false;
 		if (screen === "objective" && !objective)
 			$("#view").innerHTML =
 				'<p class="empty">This objective is unavailable. <a href="#all">Back to queue</a></p>';
 	} finally {
-		if (version === requestVersion) reading = false;
+		if (version === requestVersion) {
+			reading = false;
+			if (!overviewOnly && !pendingDocument) stopLoading?.();
+		}
 	}
 }
-function tell(text) {
+export function tell(text) {
 	clearTimeout(toastTimer);
-	$("#message").textContent = text;
-	toastTimer = setTimeout(() => ($("#message").textContent = ""), 7500);
+	function show(message) {
+		if (interactions) interactions.toast(message);
+		else $("#message").textContent = message;
+	}
+	show(text);
+	toastTimer = setTimeout(() => show(""), 7500);
 }
-function openDialog(title, mode, description = "") {
+function openDialog(title, mode, description = "", destructive = false) {
 	modal.dataset.mode = mode;
 	modal.setAttribute("role", mode === "confirm" ? "alertdialog" : "dialog");
 	$("#modalTitle").textContent = title;
-	$("#description").textContent = description;
+	if (interactions && destructive)
+		interactions.confirm($("#description"), description);
+	else $("#description").textContent = description;
 	$("#description").hidden = !description;
 	if (description) modal.setAttribute("aria-describedby", "description");
 	else modal.removeAttribute("aria-describedby");
@@ -913,6 +1263,7 @@ if (needsTextareaSizing) {
 let dialogAttachments;
 const correctionAttachments = new WeakMap();
 function form(config, callback) {
+	if (pendingDocument) return;
 	dialogAttachments?.dispose();
 	dialogAttachments = null;
 	submitForm = callback;
@@ -930,6 +1281,7 @@ function form(config, callback) {
 		config.title,
 		confirmation ? "confirm" : "form",
 		config.description,
+		config.destructive,
 	);
 	fitOpenTextareas();
 	const first = $("#fields").querySelector(
@@ -964,7 +1316,7 @@ function prerequisiteFields(id, optional) {
 	];
 }
 async function launchRequest(id, { runtime, authorizeWork }) {
-	const { launch, triage } = await api("request.launch", {
+	const { launch, triage } = await project.api("request.launch", {
 		id,
 		runtime,
 		authorizeWork,
@@ -1028,7 +1380,7 @@ function newRequest() {
 			async ({ parent, condition, runtime, fileIds }, data) => {
 				const text = String(data.get("text") ?? "");
 				if (direct) {
-					const row = await api("objective.add", {
+					const row = await project.api("objective.add", {
 						id,
 						intent: text,
 						fileIds,
@@ -1037,7 +1389,7 @@ function newRequest() {
 					location.hash = href(row.id);
 					return "Objective queued.";
 				}
-				await api("request.submit", { id, text, fileIds });
+				await project.api("request.submit", { id, text, fileIds });
 				location.hash = requestHref(id);
 				try {
 					return await launchRequest(id, {
@@ -1078,7 +1430,7 @@ function newRequest() {
 	show("triage");
 }
 async function askWorker(id, entry) {
-	const { owner } = await api("objective.get", { id });
+	const { owner } = await project.api("objective.get", { id });
 	if (!owner) throw Error("No worker assigned.");
 	if (modal.open) return;
 	const history = [];
@@ -1100,7 +1452,7 @@ async function askWorker(id, entry) {
 		},
 		async ({ question }) => {
 			const attachments = dialogAttachments.files();
-			const { answer } = await api("web.clarify", {
+			const { answer } = await project.api("web.clarify", {
 				id,
 				owner: owner.token,
 				ref: entry?.ref,
@@ -1157,7 +1509,7 @@ function objectiveAction(action, retry, index) {
 				submit: "Wait for input",
 			},
 			async ({ text }) => {
-				await api("web.waitForInput", { id, key, text });
+				await project.api("web.waitForInput", { id, key, text });
 				return "Waiting for your answer.";
 			},
 		);
@@ -1180,7 +1532,7 @@ function objectiveAction(action, retry, index) {
 				const waitsFor = adding
 					? [...previous, { id: parent, when: condition }]
 					: previous.filter((_, i) => i !== Number(index));
-				await api("objective.dependencies", { id, previous, waitsFor });
+				await project.api("objective.dependencies", { id, previous, waitsFor });
 				return "Prerequisites updated.";
 			},
 		);
@@ -1188,6 +1540,7 @@ function objectiveAction(action, retry, index) {
 		const deleting = action === "delete";
 		form(
 			{
+				destructive: true,
 				title: deleting ? "Delete objective?" : "Stop objective?",
 				description: deleting
 					? `Remove "${objective.title}" and its history from Kiros. This cannot be undone. Kiros ends any remaining owner session and keeps the checkout on disk.`
@@ -1196,7 +1549,9 @@ function objectiveAction(action, retry, index) {
 				submit: deleting ? "Delete objective" : "Stop objective",
 			},
 			async () => {
-				await api(deleting ? "objective.delete" : "objective.stop", { id });
+				await project.api(deleting ? "objective.delete" : "objective.stop", {
+					id,
+				});
 				if (deleting) {
 					recent.delete(href(page.id));
 					location.hash = "#all";
@@ -1214,7 +1569,7 @@ function objectiveAction(action, retry, index) {
 				submit: "Mark as done",
 			},
 			async () => {
-				await api("objective.complete", { id, review: number });
+				await project.api("objective.complete", { id, review: number });
 				return "Objective marked as done.";
 			},
 		);
@@ -1236,7 +1591,11 @@ function objectiveAction(action, retry, index) {
 				attach: true,
 			},
 			async ({ text, fileIds }) => {
-				const updated = await api("objective.context", { id, text, fileIds });
+				const updated = await project.api("objective.context", {
+					id,
+					text,
+					fileIds,
+				});
 				return updated.inbox.some(
 					(entry) => entry.kind === "decision" && entry.status === "pending",
 				)
@@ -1255,7 +1614,7 @@ function objectiveAction(action, retry, index) {
 					submit: "Retry",
 				},
 				async () => {
-					const result = await api("objective.followUp", {
+					const result = await project.api("objective.followUp", {
 						id,
 						review: pending.review,
 						text: pending.text,
@@ -1284,7 +1643,7 @@ function objectiveAction(action, retry, index) {
 				attach: true,
 			},
 			async ({ text, fileIds }) => {
-				const result = await api("objective.followUp", {
+				const result = await project.api("objective.followUp", {
 					id,
 					review: number,
 					text,
@@ -1319,11 +1678,17 @@ function objectiveAction(action, retry, index) {
 				submit: "Launch",
 			},
 			async ({ runtime }) => {
-				const result = await api("objective.run", { id, runtime });
+				const result = await project.api("objective.run", { id, runtime });
 				return `Session open · ${result.address || runtime}`;
 			},
 		);
 	}
+}
+let updateCommands;
+function refreshCommands() {
+	if (!modal.open || modal.dataset.mode !== "search") return;
+	updateCommands();
+	$(".command").refresh();
 }
 function search() {
 	dialogAttachments?.dispose();
@@ -1339,8 +1704,9 @@ function search() {
 		`<div class="command"><header class="command-search">${icon("magnifying-glass")}
 		<input id="lookup" type="text" role="combobox" autocomplete="off" aria-label="Search objectives" aria-controls="search-results" aria-expanded="true" placeholder="Search by title, ID, or command">
 		<button class="command-close" type="button" aria-label="Close search"><kbd>Esc</kbd></button></header>
-		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives"><button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New objective" data-keep-command-open>${icon("plus")}<span>New objective</span><span class="return-key" aria-hidden="true">↵</span></button>${hits.join("")}</div>
+		<div id="search-results" class="searchHits" role="listbox" aria-label="Commands and objectives">${interactions ? "<div data-commands></div>" : `<button class="hit" role="option" aria-selected="false" type="button" data-action="new" data-filter="New objective" data-keep-command-open>${icon("plus")}<span>New objective</span><span class="return-key" aria-hidden="true">↵</span></button>`}${hits.join("")}</div>
 		<p class="search-empty" role="status">No matching objectives.</p><div class="command-hints"><span><kbd>↑ ↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
+	updateCommands = interactions?.commands($("[data-commands]"));
 	openDialog("Search objectives", "search");
 	$(".command-close").onclick = () => modal.close();
 	$("#lookup").focus();
@@ -1381,6 +1747,7 @@ $("#form").onsubmit = async (event) => {
 	if (busy) return;
 	if (!submitForm) return;
 	if (!validateFields(new FormData($("#form")))) return;
+	const { signal } = project.requests;
 	busy = true;
 	$("#ok").setAttribute("aria-busy", "true");
 	$("#ok").disabled = true;
@@ -1389,35 +1756,40 @@ $("#form").onsubmit = async (event) => {
 	try {
 		dialogAttachments?.lock(true);
 		const ids = await dialogAttachments?.upload();
+		if (signal.aborted) return;
 		const data = new FormData($("#form"));
 		const values = Object.fromEntries(
 			Array.from(data, ([key, value]) => [key, String(value).trim()]),
 		);
 		if (ids?.length) values.fileIds = ids;
 		const receipt = await submitForm(values, data);
+		if (signal.aborted) return;
 		if (receipt === false) return;
 		modal.close();
 		tell(receipt || "Saved.");
 		await refresh();
 	} catch (error) {
+		if (signal.aborted) return;
 		$("#formError").textContent = error.message;
 		$("#formError").hidden = false;
 		if (sidebarAfterSubmit) tell(error.message);
 	} finally {
-		busy = false;
-		dialogAttachments?.lock(false);
-		if (
-			modal.open &&
-			$("#formError").hidden &&
-			dialogAttachments?.editors[0]?.field.name === "question"
-		)
-			dialogAttachments.editors[0].editor.focus();
-		$("#ok").removeAttribute("aria-busy");
-		$("#ok").disabled = false;
-		$("#cancel").disabled = false;
-		if (sidebarAfterSubmit) {
-			sidebarAfterSubmit = false;
-			focusSidebar();
+		if (!signal.aborted) {
+			busy = false;
+			dialogAttachments?.lock(false);
+			if (
+				modal.open &&
+				$("#formError").hidden &&
+				dialogAttachments?.editors[0]?.field.name === "question"
+			)
+				dialogAttachments.editors[0].editor.focus();
+			$("#ok").removeAttribute("aria-busy");
+			$("#ok").disabled = false;
+			$("#cancel").disabled = false;
+			if (sidebarAfterSubmit) {
+				sidebarAfterSubmit = false;
+				focusSidebar();
+			}
 		}
 	}
 };
@@ -1491,6 +1863,7 @@ async function initiativeAction(form) {
 	} finally {
 		attachments?.lock(false);
 	}
+	if (!form.isConnected) return;
 	const values = Object.fromEntries(new FormData(form));
 	const params = { id, revision: Number(revision) };
 	if (method === "initiative.begin")
@@ -1515,7 +1888,7 @@ async function initiativeAction(form) {
 			request,
 			graph: readProposal(form, orchestration.current.revisions[0].graph),
 		});
-	const result = await api(method, params);
+	const result = await project.api(method, params);
 	if (result.launch?.blocked) tell(result.launch.blocked);
 	else if (method === "initiative.qa")
 		tell(
@@ -1536,6 +1909,7 @@ document.addEventListener("submit", async (event) => {
 	if (!form.matches("[data-launch-triage], [data-initiative-action]")) return;
 	event.preventDefault();
 	if (busy) return;
+	const { signal } = project.requests;
 	busy = true;
 	const submitter = event.submitter;
 	submitter.disabled = true;
@@ -1552,12 +1926,15 @@ document.addEventListener("submit", async (event) => {
 			}),
 		);
 	} catch (error) {
-		tell(error.message);
+		if (!signal.aborted) tell(error.message);
 	} finally {
-		submitter.disabled = false;
-		busy = false;
-		await refresh();
-		document.getElementById(`request-${id}`)?.setAttribute("open", "");
+		if (!signal.aborted) {
+			submitter.disabled = false;
+			busy = false;
+			await refresh();
+			if (!signal.aborted)
+				document.getElementById(`request-${id}`)?.setAttribute("open", "");
+		}
 	}
 });
 
@@ -1608,6 +1985,11 @@ document.addEventListener("click", (event) => {
 	const button = event.target.closest("[data-action]");
 	if (!button) return;
 	const { action, id } = button.dataset;
+	const { api } = project;
+	const { signal } = project.requests;
+	const report = (error) => {
+		if (!signal.aborted) tell(error.message);
+	};
 	if (action === "branch") {
 		lastRows = "";
 		const next = button.getAttribute("aria-expanded") !== "true";
@@ -1632,9 +2014,9 @@ document.addEventListener("click", (event) => {
 			form,
 			rules: projectRules,
 			isCurrent: () => route().screen === "settings" && !modal.open,
-		}).catch((error) => tell(error.message));
+		}).catch(report);
 	} else if (action === "new") newRequest();
-	else if (action === "queue") location.hash = "#all";
+	else if (action === "queue") closePanel();
 	else if (action === "show-plan-controls") {
 		const controls = $("#plan-controls");
 		controls.open = true;
@@ -1644,11 +2026,10 @@ document.addEventListener("click", (event) => {
 			overview.items.find((i) => i.ref === id) ||
 			objective?.inbox.find((i) => i.ref === id);
 		if (entry && action === "inbox-clarify")
-			askWorker(entry.objective, entry).catch((error) => tell(error.message));
+			askWorker(entry.objective, entry).catch(report);
 		else if (entry) inboxAction(action, entry, { api, form });
 	} else if (objective) {
-		if (action === "ask-worker")
-			askWorker(objective.id).catch((error) => tell(error.message));
+		if (action === "ask-worker") askWorker(objective.id).catch(report);
 		else if (action === "worker") {
 			const session = workerList.sessions.find((s) => s.key === id);
 			if (session) {
@@ -1670,6 +2051,7 @@ document.addEventListener("click", (event) => {
 				?.scrollIntoView({ block: "nearest" });
 		} else if (action === "review") {
 			history.pushState(null, "", href(objective.id, Number(id)));
+			project.hash = location.hash;
 			refresh();
 		} else if (action === "copy-review-link" && review?.htmlPath) {
 			navigator.clipboard
@@ -1680,7 +2062,48 @@ document.addEventListener("click", (event) => {
 		else objectiveAction(action, button.dataset.retry === "true", id);
 	}
 });
-window.addEventListener("hashchange", () => {
+function enterProject() {
+	if (project.path === location.pathname) return;
+	saveView();
+	project.requests.abort();
+	project = projectSession();
+	updateView = currentView();
+	applyView(updateView);
+	resetEscalations();
+	overview = { project: "", objectives: [], items: [] };
+	roots = [];
+	workerList = { sessions: [], available: true };
+	focusedDecision = objective = review = orchestration = projectRules = null;
+	lastNav = lastRows = lastContent = "";
+	reviewReadAt = 0;
+	clearTimeout(toastTimer);
+	interactions.toast("");
+	$("#network").hidden = true;
+	$("#nav").replaceChildren();
+	$("#projectName").textContent = "";
+	$("#path").textContent = document.title = "Kiros";
+	modal.close();
+	dialogAttachments?.dispose();
+	dialogAttachments = null;
+	correctionAttachments
+		.get($('[data-initiative-action="initiative.correct"]'))
+		?.dispose();
+	$("#fields").replaceChildren();
+	$("#description").replaceChildren();
+	$("#formError").replaceChildren();
+	submitForm = null;
+	sidebarAfterSubmit = busy = false;
+	$("#ok").removeAttribute("aria-busy");
+	$("#ok").disabled = $("#cancel").disabled = false;
+	$(".objective-menu:popover-open")?.hidePopover();
+	$("#switch-feedback")?.remove();
+	toggleMenu(false);
+	interactions.projectChanged();
+	loadProject();
+}
+window.addEventListener("hashchange", (event) => {
+	if (new URL(event.oldURL).pathname !== new URL(event.newURL).pathname) return;
+	project.hash = location.hash;
 	updateView = null;
 	if (modal.open && modal.dataset.mode === "terminal") modal.close();
 	stepFilter = "";
@@ -1690,14 +2113,20 @@ window.addEventListener("hashchange", () => {
 	review = null;
 	orchestration = null;
 	lastContent = "";
-	if (
-		!$("#rows") ||
-		!(route().screen === "all" || Object.hasOwn(groups, route().screen))
-	) {
+	const { screen } = route();
+	const keepQueue =
+		interactions &&
+		$("#objective-queue") &&
+		(isQueue(screen) || screen === "objective" || screen === "requests");
+	if (disposePanel && isQueue(screen))
+		returnTo = $("#rows a[aria-current]")?.getAttribute("href");
+	if (!keepQueue && (!$("#rows") || !isQueue(screen))) {
 		query = "";
 		agent = "";
+		queueHash = "#all";
 	}
-	foldedMatches.clear();
+	if (!keepQueue || (isQueue(screen) && queueHash !== location.hash))
+		foldedMatches.clear();
 	toggleMenu(false);
 	render();
 	if (!route().decision) $("#view").scrollTo(0, 0);
@@ -1713,6 +2142,21 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
 	if (reading) return;
 	if (!document.hidden && !busy && !modal.open) refresh();
-	else if (soundsEnabled) refresh(true);
+	else if (soundsEnabled || (navigator.setAppBadge && ownsDock()))
+		refresh(true);
 }, 6000);
-refresh();
+export function start(components) {
+	interactions = components;
+	loadProject();
+}
+function loadProject() {
+	syncDock();
+	if (interactions) {
+		disposePanel?.(false);
+		disposePanel = undefined;
+		$("#view").replaceChildren();
+		beginLoading();
+	}
+	refresh();
+}
+if (!$("#rail [data-react]")) start();

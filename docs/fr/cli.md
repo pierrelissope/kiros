@@ -108,7 +108,7 @@ Chaque commande ci-dessous appelle la même méthode que `kiros api`. La [réfé
 | Commande | Effet |
 | --- | --- |
 | `kiros web` | Sert la factory du projet à l’adresse locale indiquée dans le terminal. Garde ce terminal ouvert pendant l’utilisation. |
-| `kiros web --port 8080` | Utilise le port local choisi. Si tu omets le port ou indiques 0, Kiros choisit un port disponible. |
+| `kiros web --port 8080` | Choisit le port local. Le port par défaut est 4242. Avec `--port 0`, Kiros choisit un port libre. |
 | `kiros update` ou `kiros upgrade` | Met à jour la CLI installée, son client web et les skills depuis la branche officielle main. |
 | `kiros update --auto` / `kiros update --no-auto` | Active ou désactive les vérifications automatiques du serveur web (environ toutes les cinq minutes) et de la CLI (quotidiennes). Elles sont désactivées par défaut. |
 | `kiros api` / `kiros serve` | Lit une requête JSON sur l’entrée standard ou expose l’API du projet sur un socket Unix local pour un autre client. |

@@ -41,12 +41,17 @@ function fixture() {
 
 test("Kiros and a plain Git clone use the same bug-fix guide after a Web edit", async () => {
 	const { temp, root, env, run, spawn, command, kiros } = fixture();
-	const web = Bun.spawn(command("web"), { env, cwd: root, stdout: "pipe" });
+	const web = Bun.spawn(command("web", "--port", "0"), {
+		env,
+		cwd: root,
+		stdout: "pipe",
+	});
 	try {
 		const reader = web.stdout.getReader();
 		const address = new TextDecoder()
 			.decode((await reader.read()).value)
-			.trim();
+			.trim()
+			.replace("kiros.localhost", "127.0.0.1");
 		reader.releaseLock();
 		const api = async (method: string, params = {}) => {
 			const response = await fetch(new URL("api", address), {

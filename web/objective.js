@@ -281,7 +281,7 @@ function savedReview(objective, review) {
 			${prLink}${prStatus ? `<span class="fine">${esc(prStatus)}</span>` : ""}
 			${
 				htmlPath
-					? `<a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Read with feedback</a>
+					? `<a class="btn" href="read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Read with feedback</a>
 			<button class="btn" data-action="copy-review-link">Copy link</button>
 			<a class="btn" href="${htmlPath}&amp;download=1" download>Download HTML</a>`
 					: ""
@@ -297,7 +297,7 @@ function savedReview(objective, review) {
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
-		${mergeDecision(review)}${actions}${!htmlPath ? `<p><a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Review result and feedback</a></p>` : ""}${content}${artifacts.join("")}
+		${mergeDecision(review)}${actions}${!htmlPath ? `<p><a class="btn" href="read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Review result and feedback</a></p>` : ""}${content}${artifacts.join("")}
 		${checkResults(review)}${patchView(review)}${next}
 	</section>`;
 }

@@ -517,7 +517,8 @@ test("a saved PR HTML review shows the current merge decision and preserves the 
 });
 
 test("web accepts a system-selected port or an explicit local port", () => {
-	expect(webPort([])).toBe(0);
+	expect(webPort([])).toBe(4242);
+	expect(webPort(["--port", "0"])).toBe(0);
 	expect(webPort(["--port", "8080"])).toBe(8080);
 	for (const args of [
 		["--port", "-2"],

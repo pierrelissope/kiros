@@ -56,7 +56,16 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 	try {
 		mkdirSync(upstream);
 		const source = resolve(import.meta.dir, "..");
-		for (const f of ["install.sh", "src", "skills", "web", "vendor"])
+		for (const f of [
+			"install.sh",
+			"package.json",
+			"bun.lock",
+			"tsconfig.json",
+			"src",
+			"skills",
+			"web",
+			"vendor",
+		])
 			cpSync(join(source, f), join(upstream, f), { recursive: true });
 		const external = join(temp, "local-only");
 		mkdirSync(external);
@@ -96,6 +105,7 @@ test("manual and automatic Kiros updates refresh the running web client and resp
 		);
 		const initial = commit("Initial CLI");
 		run(upstream, "sh", "./install.sh");
+		expect(existsSync(join(upstream, "node_modules"))).toBe(false);
 		expect(readFileSync(marker, "utf8").trim()).toBe(initial);
 		for (const runtime of [".agents", ".claude"]) {
 			const review = "skills/kiros-feature-review/SKILL.md";
@@ -117,7 +127,7 @@ esac`,
 		);
 		run(upstream, exe, "add", "Terminal", "--id", "live");
 		run(upstream, exe, "attach", "live", "demo", "herdr", "t1");
-		const listener = Bun.spawn([exe, "web"], {
+		const listener = Bun.spawn([exe, "web", "--port", "0"], {
 			cwd: upstream,
 			env: { ...env, PATH: `${bin}:${process.env.PATH}` },
 			stdout: "pipe",
@@ -127,12 +137,16 @@ esac`,
 		const reader = listener.stdout.getReader();
 		const address = new TextDecoder()
 			.decode((await reader.read()).value)
-			.trim();
+			.trim()
+			.replace("kiros.localhost", "127.0.0.1");
 		reader.releaseLock();
 		const index = join(upstream, "web/index.html");
 		const initialPage = readFileSync(index, "utf8");
 		expect(await (await fetch(address)).text()).toContain(
 			"<title>Factory · Kiros</title>",
+		);
+		expect(await (await fetch(new URL("react", address))).text()).toContain(
+			"/react.js",
 		);
 		const pageTitle = async () => {
 			try {
@@ -187,7 +201,7 @@ esac`,
 			`${original}\nUpdated feature playbook.\n`,
 		);
 		const socketUrl = new URL(
-			"/terminal?id=live&session=worker%3Ademo&address=t1",
+			"terminal?id=live&session=worker%3Ademo&address=t1",
 			address,
 		);
 		socketUrl.protocol = "ws:";

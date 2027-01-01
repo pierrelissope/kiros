@@ -1,1 +1,1 @@
-{"compilerOptions":{"strict":true,"target":"ESNext","module":"Preserve","moduleResolution":"bundler","types":["bun"],"noEmit":true,"skipLibCheck":true},"include":["src","tests","examples/queue-viewer.ts"]}
+{"compilerOptions":{"strict":true,"target":"ESNext","module":"Preserve","moduleResolution":"bundler","jsx":"react-jsx","types":["bun"],"noEmit":true,"skipLibCheck":true},"include":["src","tests","web/**/*.tsx","examples/queue-viewer.ts"]}

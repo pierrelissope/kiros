@@ -39,7 +39,7 @@ The backend sends one fixed request per page load, escapes objective text and re
 In the project, run `kiros web` and open the URL it prints. Run this read-only example in that page's developer console. It shows each objective and how many steps are running.
 
 ```js
-const response = await fetch("/api", {
+const response = await fetch("api", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ method: "web.overview" })

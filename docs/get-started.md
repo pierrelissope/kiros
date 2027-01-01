@@ -66,7 +66,7 @@ If Git already tracks `.kiros/`, `git rm -r --cached -- .kiros` removes it from 
 
 ## Open the factory
 
-Run `kiros web` and open the printed loopback address. Keep the terminal open while using the client. Use `kiros web --port 8080` for a stable bookmark. Ctrl+C stops the web server and leaves the project’s records on disk.
+Run `kiros web` and open the printed address. Keep this terminal open. Run the same command in another repository to [reuse the server](web.md). Ctrl+C in the first terminal stops the server for all projects. Each repository keeps its data.
 
 ### Send a request
 
