@@ -1,10 +1,18 @@
 # Kiros Web
 
-To try the React interface, run `dist/kiros web` after `bun run build`, or use the installed CLI. Append `react` to the project URL printed by `kiros web`. Return to the original URL for the default interface. Both use the same local project and keyboard shortcuts.
+## Open a project
+
+1. Run `kiros web` in your Git repository. If you build Kiros from source, run `bun run build` in the Kiros checkout, then use the full path to `dist/kiros` in place of `kiros`.
+2. Open the link printed by the CLI. It ends in `/p/<id>/` and opens the legacy interface. If your old bookmark points to the server root, replace it with this project link.
+3. To use the React workspace, append `react` to the link so it ends in `/p/<id>/react`. Both interfaces use the same local objectives, decisions and reviews. You don’t need to migrate data.
+
+To return to the legacy interface, press **Cmd+K** or **Ctrl+K** and choose **Open legacy interface**. If the workspace fails to load, open the original project link directly.
 
 ## Open several repositories
 
 Run `kiros web` in each repository. The first terminal hosts the server. Later commands print the project link and exit. Visit `http://kiros.localhost:4242/` to see the projects. If your browser cannot resolve that name, replace only `kiros.localhost` with `127.0.0.1` in the printed link.
+
+In the React workspace, use **Switch project** in the sidebar or press **Cmd+K** or **Ctrl+K** and choose **Switch to** followed by the project name. Switching affects only the current tab.
 
 Each link includes `/p/<id>/`. Repositories with the same name have different IDs. Linked Git worktrees also get separate links. Each link edits guides in its own checkout. Worktrees still share the repository’s objectives and reviews. The server remembers repository paths on your machine. Objectives, attachments and reviews stay in each repository. If a link stops working after a move, run `kiros web` in the repository and use the new link.
 

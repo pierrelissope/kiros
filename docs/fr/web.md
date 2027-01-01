@@ -1,10 +1,18 @@
 # Kiros Web
 
-Pour essayer l’interface React, lance `dist/kiros web` après `bun run build` ou utilise la CLI installée. Ajoute `react` à la fin de l’adresse du projet indiquée par `kiros web`. Reviens à l’adresse initiale pour retrouver l’interface par défaut. Les deux utilisent le même projet local et les mêmes raccourcis clavier.
+## Ouvrir un projet
+
+1. Lance `kiros web` dans ton dépôt Git. Si tu compiles Kiros, lance `bun run build` dans le dépôt de Kiros, puis remplace `kiros` par le chemin complet de `dist/kiros`.
+2. Ouvre le lien affiché dans le terminal. Il se termine par `/p/<id>/` et ouvre l’interface d’origine. Si ton ancien favori pointe vers la racine du serveur, remplace-le par ce lien.
+3. Pour utiliser l’espace de travail React, ajoute `react` à la fin du lien pour obtenir `/p/<id>/react`. Les deux interfaces utilisent les mêmes objectifs, décisions et revues en local. Tu n’as aucune donnée à migrer.
+
+Pour revenir à l’interface d’origine, appuie sur **Cmd+K** ou **Ctrl+K** et choisis **Open legacy interface**. Si l’espace de travail ne se charge pas, ouvre directement le lien affiché dans le terminal.
 
 ## Ouvrir plusieurs dépôts
 
 Lance `kiros web` dans chaque dépôt. Le premier terminal héberge le serveur. Les suivants affichent le lien du projet puis se ferment. Ouvre `http://kiros.localhost:4242/` pour retrouver les projets. Si ton navigateur ne reconnaît pas ce nom, remplace uniquement `kiros.localhost` par `127.0.0.1` dans le lien.
+
+Dans l’espace de travail React, utilise **Switch project** dans la barre latérale ou appuie sur **Cmd+K** ou **Ctrl+K** et choisis **Switch to** suivi du nom du projet. Seul l’onglet actif change de projet.
 
 Chaque lien contient `/p/<id>/`. Deux dépôts de même nom ont des identifiants distincts. Chaque arbre de travail Git a aussi son propre lien. Les modifications des guides restent dans cet arbre. Les objectifs et les revues restent communs au dépôt. Le serveur conserve les chemins des dépôts sur ta machine. Les objectifs, pièces jointes et revues restent dans chaque dépôt. Si un lien ne fonctionne plus après un déplacement, relance `kiros web` dans le dépôt et utilise le nouveau lien.
 
