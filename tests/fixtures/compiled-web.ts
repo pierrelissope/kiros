@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type Browser, chromium } from "playwright";
@@ -47,13 +53,14 @@ export async function withCompiledWeb(
 		});
 	}
 	try {
-		if (build) {
+		const dist = resolve(import.meta.dir, "../../dist/kiros");
+		if (build || !existsSync(dist)) {
 			execFileSync(process.execPath, ["src/build.ts", exe], {
 				cwd: resolve(import.meta.dir, "../.."),
 				env,
 				stdio: "inherit",
 			});
-		} else copyFileSync(resolve(import.meta.dir, "../../dist/kiros"), exe);
+		} else copyFileSync(dist, exe);
 		seed(cwd, "Review release notes");
 		const listener = Bun.spawn([exe, "web", "--port", "0"], {
 			cwd,

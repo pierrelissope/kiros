@@ -20,5 +20,6 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           bunx playwright install --with-deps chromium
+          env -i PATH="$PATH" LANG=C HOME="$(mktemp -d)" TMPDIR="$RUNNER_TEMP" bun tests/web-dock.browser.ts
           bun run test:keyboard && bun tests/web-journey.browser.ts
       - run: bun run build && dist/kiros --help
