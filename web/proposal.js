@@ -2,7 +2,15 @@ import { attachedFiles, attachedMessage } from "./attachments.js";
 import { blockingDecisions } from "./inbox.js";
 import { messageTitle } from "./message-editor.js";
 import { conditions } from "./objective.js";
-import { esc, icon, objectiveGroup, objectiveHref, statusIcon } from "./ui.js";
+import { qaStatus } from "./objective-tree.js";
+import {
+	esc,
+	icon,
+	objectiveGroup,
+	objectiveHref,
+	reviewLabel,
+	statusIcon,
+} from "./ui.js";
 
 function requirement(keys, key, edge = {}) {
 	const signal = edge.when?.startsWith("signal:");
@@ -147,7 +155,7 @@ const memberStates = {
 	framing: "Planning",
 	needs_attention: "Verification failed",
 	queued: "Queued",
-	ready: "Ready for review",
+	ready: "Work submitted",
 	routing: "Planning",
 	stopped: "Stopped",
 	waiting: "Waiting",
@@ -190,7 +198,8 @@ function dependencies(proposed, member, titles, target) {
 		.join("");
 }
 
-function planObjectives(graph, members, outcomes = []) {
+function planObjectives(graph, members, { coordinator, grant } = {}) {
+	const outcomes = coordinator?.outcomes ?? [];
 	const byKey = new Map(graph.members.map((member) => [member.key, member]));
 	const live = new Map(members.map((member) => [member.key, member]));
 	const titles = new Map(
@@ -221,6 +230,14 @@ function planObjectives(graph, members, outcomes = []) {
 				member &&
 				outcomes.find(({ objective }) => objective === member.id)?.outcome
 					?.blocked;
+			const launch =
+				member?.status === "queued" && !member.gate.open && !member.owner
+					? !grant?.members
+						? "Authorize owner launches in Plan controls or launch this objective manually once it is ready."
+						: coordinator?.terminal
+							? "The coordinator can start this automatically once prerequisites and capacity allow."
+							: "Resume the coordinator in Plan controls to start this automatically."
+					: "";
 			const scope = `${proposed.intent !== title ? `<p class="message-text">${esc(proposed.intent)}</p>` : ""}
 				<p><strong>Acceptance</strong> ${esc(proposed.acceptance)}</p>`;
 			return `<li>
@@ -228,6 +245,7 @@ function planObjectives(graph, members, outcomes = []) {
 			${active.map(({ title }) => `<p>Working on ${esc(title)}</p>`).join("")}
 			${decisions.map(({ ref, text }) => `<p><a href="#inbox?decision=${encodeURIComponent(ref)}">${esc(text)}</a></p>`).join("")}
 			${dependencies(proposed, member, titles, graph.target)}
+			${launch ? `<p class="plan-dependencies">${launch}</p>` : ""}
 			${blocked && member.gate.open ? `<p class="plan-blocker">${esc(blocked.replace(/initiative-[a-f0-9]{64}/g, (id) => titles.get(id) ?? id))}</p>` : ""}
 			${
 				member
@@ -237,7 +255,7 @@ function planObjectives(graph, members, outcomes = []) {
 			</details>`
 					: scope
 			}
-			${number && member.status !== "deleted" ? `<a href="${objectiveHref(member.id, number)}">Read review ${number}</a>` : ""}
+			${number && member.status !== "deleted" ? `<a href="${objectiveHref(member.id, number)}">Read review ${number}</a>${member.acceptance?.number === number ? ` · ${esc(reviewLabel(member.acceptance))}` : ""}` : ""}
 		</li>`;
 		})
 		.join("")}</ol>`;
@@ -281,7 +299,8 @@ function qaOutcome(entry) {
 }
 
 function targetQa(current, proposal) {
-	const { qa, qaPlan, members } = current;
+	const { qa, qaPlan, members, qaProgress } = current;
+	const running = ["running", "previous"].includes(qaProgress?.state);
 	const latest = qa.history[0];
 	const scenarioFailed = latest?.acceptance.some(
 		(entry) => !entry.passed && !entry.blockedBy,
@@ -289,6 +308,7 @@ function targetQa(current, proposal) {
 	const failedChecks =
 		latest?.checks.filter((check) => !check.passed && !check.blockedBy) ?? [];
 	const canCorrect =
+		!running &&
 		proposal.approval &&
 		latest?.revision === proposal.revision &&
 		!latest.passed &&
@@ -296,13 +316,16 @@ function targetQa(current, proposal) {
 		(scenarioFailed || !failedChecks.some((check) => check.prerequisiteFailed));
 	return `<section class="plan-qa" aria-labelledby="plan-qa">
 		<h2 id="plan-qa">Target QA</h2>
-		<p>${qa.closed ? "Verified on target" : latest ? "Plan remains open" : "Waiting for combined verification"}</p>
+		<p>${qa.closed ? "Verified on target" : esc(qaStatus(qaProgress)[1])}</p>
 		${qa.reason ? `<p class="plan-blocker">${esc(qa.reason)}</p>` : ""}
 		${
-			proposal.approval && !qa.closed
+			proposal.approval &&
+			!qa.closed &&
+			!running &&
+			qaProgress?.state !== "queued"
 				? `<form class="initiative-form" data-initiative-action="initiative.qa" data-id="${esc(current.id)}" data-revision="${proposal.revision}">
 			${qaPlan.authorized ? "" : "<p>Authorize the target QA commands in Plan controls.</p>"}
-			<button class="btn${qa.closed ? "" : " primary"}" type="submit" ${qaPlan.authorized ? "" : "disabled"}>Verify target commit</button>
+			<button class="btn${qa.closed ? "" : " primary"}" type="submit" ${qaPlan.authorized && qaProgress?.state !== "blocked" ? "" : "disabled"}>Verify target commit</button>
 		</form>`
 				: ""
 		}
@@ -401,7 +424,9 @@ export function planView(current, request, summary) {
 	const ready =
 		approved && !qa.closed
 			? members.find(
-					(member) => member.phase === "ready" && member.results.length,
+					(member) =>
+						member.acceptance?.eligible &&
+						member.acceptance.number === member.results.at(-1)?.number,
 				)
 			: null;
 	const needsCoordinator =
@@ -415,7 +440,7 @@ export function planView(current, request, summary) {
 		<a class="back" href="#all">${icon("arrow-left")}Objectives</a>
 		<header class="request-header">
 			<div><h1>${esc(proposal.graph.title)}</h1>
-				<p>${!approved ? "Awaiting approval" : qa.closed ? "Plan verified" : esc(summary?.signal ?? `${accepted} of ${members.length} objectives accepted`)} · Revision ${proposal.revision} · Target <code>${esc(proposal.graph.target)}</code></p>
+				<p>${!approved ? "Awaiting approval" : qa.closed ? esc(qaStatus(current.qaProgress)[1]) : esc(summary?.signal ?? `${accepted} of ${members.length} objectives accepted`)} · Revision ${proposal.revision} · Target <code>${esc(proposal.graph.target)}</code></p>
 			</div>
 		</header>
 		${originalRequest(request)}
@@ -424,12 +449,12 @@ export function planView(current, request, summary) {
 		${needsCoordinator ? `<p class="plan-next"><button type="button" class="btn" data-action="show-plan-controls">Open Plan controls</button> Resume the coordinator to start queued work.</p>` : ""}
 		<details id="sub-objectives" open>
 			<summary>${approved ? "Sub-objectives" : "Proposed sub-objectives"} · ${proposal.graph.members.length}</summary>
-			${planObjectives(proposal.graph, approved ? members : [], coordinator?.outcomes)}
+			${planObjectives(proposal.graph, approved ? members : [], current)}
 		</details>
 		${
 			!approved && active
 				? `<details id="active-plan"><summary>Approved work · Revision ${active.revision} · ${accepted} of ${members.length} accepted</summary>
-			${planObjectives(active.graph, members, coordinator?.outcomes)}
+			${planObjectives(active.graph, members, current)}
 		</details>`
 				: ""
 		}

@@ -37,16 +37,61 @@ function intakeStatus(request, items) {
 const stages = [
 	["decision", "need input"],
 	["failed", "failed"],
-	["review", "ready for review"],
+	["review", "submitted"],
 	["running", "running"],
 	["waiting", "waiting"],
 	["queued", "queued"],
 	["stopped", "stopped"],
 ];
 
+export function qaStatus(progress) {
+	const { state, count, automatic, target, inMain } = progress ?? {};
+	switch (state) {
+		case "running":
+			return [
+				"running",
+				`Final QA running · ${automatic ? "Coordinator" : "Kiros"} checking ${count} ${count === 1 ? "command" : "commands"} · No action needed`,
+			];
+		case "previous":
+			return [
+				"waiting",
+				"QA running on an earlier version · Wait for it to finish",
+			];
+		case "queued":
+			return ["waiting", "Final QA queued · Coordinator has pending work"];
+		case "authorization":
+			return ["decision", "Authorize final QA in Plan controls"];
+		case "missing":
+			return ["decision", "Add missing target checks to the plan"];
+		case "failed":
+			return [
+				"failed",
+				"Final verification failed · Inspect the failed checks",
+			];
+		case "blocked":
+			return ["waiting", `Final QA blocked · ${progress.reason}`];
+		case "ready":
+			return ["waiting", "QA authorized · Verify target commit in the plan"];
+		case "verified":
+			return [
+				"done",
+				`Verified on ${target}${target === "main" || inMain == null ? "" : inMain ? " · In local main" : " · Not yet in local main"}`,
+			];
+		default:
+			return ["waiting", "Open the plan to check final QA"];
+	}
+}
+
 function planStatus(plan, children, group) {
 	if (plan.pending && !plan.assignments.length)
 		return ["decision", "Plan awaiting approval"];
+	if (
+		!plan.pending &&
+		["running", "previous", "failed", "verified"].includes(
+			plan.qaProgress?.state,
+		)
+	)
+		return qaStatus(plan.qaProgress);
 	if (plan.verification === "failed")
 		return ["failed", "Final verification failed"];
 	if (plan.verification === "verified" && !plan.pending)
@@ -71,12 +116,11 @@ function planStatus(plan, children, group) {
 			"decision",
 			`Revised plan awaiting approval · ${summary.join(" · ")}`,
 		];
-	if (!active.length)
-		return ["waiting", "All parts done · Final verification pending"];
+	if (!active.length) return qaStatus(plan.qaProgress);
 	return [active[0][0], summary.join(" · ")];
 }
 
-function dependencyText(edges, titles) {
+function dependencyText(edges, titles, reasons = []) {
 	return edges
 		.map(({ id, when }) => {
 			const title = titles.get(id) ?? "another objective";
@@ -87,7 +131,10 @@ function dependencyText(edges, titles) {
 					merged: "merge",
 					ready: "review",
 				}[when] ?? when.replace(/^signal:/, "");
-			return `${title} (${condition})`;
+			const reason = reasons
+				.find((text) => text.startsWith(`${id}: `))
+				?.slice(id.length + 2);
+			return `${title} (${condition}${reason ? ` · ${reason}` : ""})`;
 		})
 		.join(", ");
 }
@@ -103,7 +150,9 @@ export function objectiveTree({ objectives, requests, plans, items }, group) {
 						(proof) => proof.id === edge.id && proof.when === edge.when,
 					),
 			);
-			const waiting = pending?.length ? dependencyText(pending, titles) : "";
+			const waiting = pending?.length
+				? dependencyText(pending, titles, job.blockedBy)
+				: "";
 			return [job.id, { ...job, path: objectiveHref(job.id), waiting }];
 		}),
 	);

@@ -30,6 +30,7 @@ import {
 	unlockSound,
 } from "./sounds.js";
 import {
+	canAccept,
 	esc,
 	objectiveHref as href,
 	icon,
@@ -393,11 +394,14 @@ function question(job) {
 		(entry) => entry.objective === job.id && entry.kind === "decision",
 	);
 }
+function currentPr(job) {
+	return job.pullRequest?.review === job.reviewOrder ? job.pullRequest : null;
+}
 function group(job) {
 	if (job.category) return job.category;
 	const category = objectiveGroup(job, question(job));
 	if (category === "review" && job.phase === "needs_attention") return "failed";
-	if (category !== "done" || !job.pullRequest) return category;
+	if (category !== "done" || !currentPr(job)) return category;
 	if (job.pullRequest.stale) return "pr-attention";
 	if (job.pullRequest.state === "merged") return "merged";
 	return job.pullRequest.state === "open" ? "pr-open" : "pr-attention";
@@ -405,7 +409,7 @@ function group(job) {
 function signal(job) {
 	if (job.signal) return job.signal;
 	if (job.status === "done")
-		return ["Review accepted", pullRequestLabel(job.pullRequest)]
+		return ["Review accepted", pullRequestLabel(currentPr(job))]
 			.filter(Boolean)
 			.join(" · ");
 	if (job.status === "stopped") return "Objective stopped";
@@ -416,7 +420,7 @@ function signal(job) {
 			? `Waiting for ${job.waiting}`
 			: job.blockedBy.join(" · ") || "Waiting for prerequisites";
 	if (job.phase === "ready")
-		return [pullRequestLabel(job.pullRequest), "Review available"]
+		return [pullRequestLabel(currentPr(job)), "Review available"]
 			.filter(Boolean)
 			.join(" · ");
 	if (job.phase === "needs_attention") return "Verification failed";
@@ -922,6 +926,9 @@ function render() {
 					parent,
 					request: orchestration?.request,
 					activity: orchestration?.activity,
+					ticket: orchestration?.dispatch?.tickets.find(
+						(t) => t.objective === objective.id,
+					),
 				})
 			: '<p class="empty" role="status">Loading objective…</p>';
 	} else if (screen === "requests") {
@@ -1062,7 +1069,11 @@ function render() {
 	}
 	if (focus && !active.isConnected) {
 		const replacement = view.querySelectorAll(focus)[occurrence];
-		if (!replacement) return;
+		if (!replacement) {
+			if (active.matches('[data-action="complete"]'))
+				$("#view").focus({ preventScroll: true });
+			return;
+		}
 		const collapsedGroup = replacement.closest(
 			"[data-objective-group]:not([open])",
 		);
@@ -1120,7 +1131,13 @@ async function refresh(overviewOnly = false) {
 					: null,
 				source ? project.api("request.get", { id: source.id }) : null,
 				plan ? project.api("initiative.get", { id: plan.id }) : null,
-				source && !id && !plan ? project.api("dispatch.status") : null,
+				(source && !id && !plan) ||
+				(id &&
+					factory.objectives.some(
+						(job) => job.id === id && job.status === "queued",
+					))
+					? project.api("dispatch.status")
+					: null,
 			]);
 		if (version !== requestVersion) return;
 		const latest = detail?.results?.at(-1)?.number;
@@ -1169,6 +1186,18 @@ async function refresh(overviewOnly = false) {
 		objective = detail;
 		workerList = sessions;
 		review = saved;
+		if (
+			!busy &&
+			modal.open &&
+			modal.dataset.accepting &&
+			(!detail ||
+				!canAccept(detail, Number(modal.dataset.accepting)) ||
+				saved?.number !== Number(modal.dataset.accepting))
+		) {
+			const number = Number(modal.dataset.accepting);
+			modal.close();
+			if (detail) tell(acceptanceChanged(detail, number));
+		}
 		const retried = $("#network").contains(document.activeElement);
 		$("#network").hidden = true;
 		render();
@@ -1489,7 +1518,15 @@ async function askWorker(id, entry) {
 		{ once: true },
 	);
 }
-function objectiveAction(action, retry, index) {
+function acceptanceChanged(detail, number) {
+	const latest = detail.results.at(-1)?.number;
+	return latest !== number
+		? `Review ${latest} replaced review ${number}. Read it before confirming again.`
+		: detail.acceptance?.reason ||
+				"Review status changed. Check the latest result before confirming again.";
+}
+
+function objectiveAction(action, retry, index, displayed) {
 	const id = objective.id,
 		number = review?.number;
 	if (action === "hold") {
@@ -1561,6 +1598,10 @@ function objectiveAction(action, retry, index) {
 			},
 		);
 	} else if (action === "complete") {
+		if (number !== displayed || !canAccept(objective, displayed)) {
+			tell(acceptanceChanged(objective, displayed));
+			return refresh();
+		}
 		form(
 			{
 				title: "Mark objective as done?",
@@ -1569,10 +1610,21 @@ function objectiveAction(action, retry, index) {
 				submit: "Mark as done",
 			},
 			async () => {
-				await project.api("objective.complete", { id, review: number });
+				const current = await project.api("objective.get", { id });
+				if (!canAccept(current, displayed))
+					return acceptanceChanged(current, displayed);
+				try {
+					await project.api("objective.complete", { id, review: displayed });
+				} catch (error) {
+					const updated = await project.api("objective.get", { id });
+					if (!canAccept(updated, displayed))
+						return acceptanceChanged(updated, displayed);
+					throw error;
+				}
 				return "Objective marked as done.";
 			},
 		);
+		modal.dataset.accepting = String(displayed);
 	} else if (action === "context") {
 		form(
 			{
@@ -1795,6 +1847,7 @@ $("#form").onsubmit = async (event) => {
 };
 modal.addEventListener("close", () => {
 	if (!modal.open) {
+		delete modal.dataset.accepting;
 		dialogAttachments?.dispose();
 		dialogAttachments = null;
 	}
@@ -2059,7 +2112,13 @@ document.addEventListener("click", (event) => {
 				.then(() => tell("Review link copied."))
 				.catch(() => tell("Couldn’t copy the review link."));
 		} else if (action === "patch" && review) downloadPatch(objective, review);
-		else objectiveAction(action, button.dataset.retry === "true", id);
+		else
+			objectiveAction(
+				action,
+				button.dataset.retry === "true",
+				id,
+				Number(button.dataset.review),
+			);
 	}
 });
 function enterProject() {
@@ -2105,7 +2164,11 @@ window.addEventListener("hashchange", (event) => {
 	if (new URL(event.oldURL).pathname !== new URL(event.newURL).pathname) return;
 	project.hash = location.hash;
 	updateView = null;
-	if (modal.open && modal.dataset.mode === "terminal") modal.close();
+	if (
+		modal.open &&
+		(modal.dataset.mode === "terminal" || modal.dataset.accepting)
+	)
+		modal.close();
 	stepFilter = "";
 	selectedStep = "";
 	focusedDecision = null;
@@ -2137,11 +2200,13 @@ window.addEventListener("storage", () => {
 	if (route().screen === "settings") render();
 });
 document.addEventListener("visibilitychange", () => {
-	if (!document.hidden && !busy && !modal.open) refresh();
+	if (!document.hidden && !busy && (!modal.open || modal.dataset.accepting))
+		refresh();
 });
 setInterval(() => {
 	if (reading) return;
-	if (!document.hidden && !busy && !modal.open) refresh();
+	if (!document.hidden && !busy && (!modal.open || modal.dataset.accepting))
+		refresh();
 	else if (soundsEnabled || (navigator.setAppBadge && ownsDock()))
 		refresh(true);
 }, 6000);

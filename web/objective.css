@@ -319,3 +319,26 @@ fieldset.child-rows {
 	border: none;
 	min-width: 0;
 }
+
+.result-progress {
+	margin-block: 8px;
+	font-size: 13px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+.result-facts {
+	display: flex;
+	flex-wrap: wrap;
+	column-gap: 12px;
+	color: var(--soft);
+	font-size: 12px;
+}
+.result-facts span:first-child {
+	color: var(--ink);
+	font-weight: 600;
+}
+.result-progress a,
+.detailHead .fine a {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}

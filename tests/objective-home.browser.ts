@@ -147,7 +147,7 @@ try {
 		const release = json.objectives.find(
 			(job: { id: string }) => job.id === "release",
 		);
-		release.pullRequest = { state: "merged", stale: false };
+		release.pullRequest = { state: "merged", stale: false, review: latest };
 		return route.fulfill({ response, json });
 	});
 	await page.reload();

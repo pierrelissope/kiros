@@ -280,13 +280,38 @@ try {
 		.waitFor();
 	await page.goto(new URL("#initiative/release", address).href);
 	await page.getByRole("heading", { name: "Dashboard release" }).waitFor();
-	await page
-		.locator("#sub-objectives")
-		.getByText("Waiting for", { exact: false })
-		.first()
+	const children = page.locator("#sub-objectives");
+	await children
+		.getByText(
+			/Waiting for Approve design components to be accepted · decision pending/,
+		)
+		.waitFor();
+	await children
+		.getByText(/Authorize owner launches in Plan controls/)
 		.waitFor();
 	if (evidence)
 		await page.screenshot({ path: join(evidence, "initiative.png") });
+	await children
+		.getByRole("link", { name: "Build the dashboard", exact: true })
+		.click();
+	const child = page.locator(".detailHead");
+	await child
+		.getByText(
+			/Waiting for Approve design components \(acceptance · decision pending\)/,
+		)
+		.waitFor();
+	await child
+		.getByText(
+			/Integrate the dashboard API \(integration · no passing result\)/,
+		)
+		.waitFor();
+	await child
+		.getByRole("link", { name: "Check launch permissions in the plan" })
+		.waitFor();
+	if (evidence) await page.screenshot({ path: join(evidence, "waiting.png") });
+	await child
+		.getByRole("link", { name: "Dashboard release", exact: true })
+		.click();
 	await page
 		.getByRole("link", { name: "Approve design components", exact: true })
 		.click();

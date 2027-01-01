@@ -4,7 +4,7 @@ import {
 	chatAttachments,
 } from "./attachments.js";
 import { bindReport } from "./report.js";
-import { esc, icon, objectiveHref } from "./ui.js";
+import { canAccept, esc, icon, objectiveHref, reviewLabel } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("objective");
@@ -91,10 +91,10 @@ function reviewerView({ objective, latest, round, independent }) {
 const withoutMarkers = (text) =>
 	text.replace(/\[attachment:[a-f0-9-]{36}\]/g, "[Attachment]");
 
-async function readState() {
+async function readState(saved) {
 	const [objective, review, rounds, independent] = await Promise.all([
 		api("objective.get"),
-		api("result.get", { number: result }),
+		saved ?? api("result.get", { number: result }),
 		api("review.list"),
 		api("review.status", { result }),
 	]);
@@ -156,7 +156,7 @@ async function setup() {
 		<div class="reader-version-status">
 			${previous?.submitted ? `<span>Responds to <a href="${readPath(previous.result)}">review ${previous.result}</a></span>` : ""}
 			${next ? `<a href="${readPath(next)}">Read response in review ${next}</a>` : ""}
-			<span id="reader-stale"></span>
+			<span id="reader-stale" role="status"></span>
 		</div>`;
 	const version = nav.querySelector("select");
 	const more = nav.querySelector(".reader-more");
@@ -394,6 +394,8 @@ async function setup() {
 		confirmButton.disabled = true;
 		cancelButton.disabled = true;
 		try {
+			await refreshControls();
+			if (accept.disabled) return;
 			await api("objective.complete", { review: result });
 			confirmation.close();
 			accept.disabled = true;
@@ -401,9 +403,10 @@ async function setup() {
 			status.textContent = `Review ${result} accepted.`;
 			await refreshControls();
 		} catch (error) {
-			const message = error.message;
-			if (confirmation.open) acceptError.textContent = message;
-			else status.textContent = message;
+			await refreshControls().catch(() => {
+				accept.disabled = true;
+			});
+			if (confirmation.open) acceptError.textContent = error.message;
 		} finally {
 			cancelButton.disabled = false;
 			confirmButton.disabled = false;
@@ -411,26 +414,36 @@ async function setup() {
 	};
 
 	function showControls() {
-		const { objective, review, latest, round, independent } = state;
-		version.innerHTML = objective.results
-			.map(
-				(entry) =>
-					`<option value="${entry.number}" ${entry.number === result ? "selected" : ""}>Review ${entry.number}</option>`,
-			)
-			.join("");
-		accept.disabled = !(
-			latest &&
-			objective.status === "ready" &&
-			!independent.required &&
-			objective.gate.open &&
-			review.stale === false
-		);
-		nav.querySelector("#reader-stale").textContent =
-			review.stale === true
-				? "Checkout changed since verification"
-				: review.stale === null
-					? "Verified checkout unavailable"
-					: "";
+		const { objective, latest, round, independent } = state;
+		const current = objective.results.at(-1)?.number;
+		const versionChanged = Number(version.lastElementChild?.value) !== current;
+		if (versionChanged)
+			version.innerHTML = objective.results
+				.map(
+					(entry) =>
+						`<option value="${entry.number}" ${entry.number === result ? "selected" : ""}>Review ${entry.number}</option>`,
+				)
+				.join("");
+		const focused = document.activeElement === accept;
+		accept.disabled = !canAccept(objective, result);
+		const note = nav.querySelector("#reader-stale");
+		const { acceptance } = objective;
+		if (!latest && versionChanged) {
+			note.innerHTML = `Review ${result} is read-only. <a href="${readPath(current)}">Open review ${current}</a> to review the latest result.`;
+		} else if (latest) {
+			note.textContent = acceptance
+				? [
+						reviewLabel(acceptance),
+						objective.status === "done" ? "Accepted" : acceptance.reason,
+					]
+						.filter(Boolean)
+						.join(" · ")
+				: "Acceptance status unavailable";
+		}
+		if (accept.disabled && (confirmation.open || focused)) {
+			confirmation.close();
+			(note.querySelector("a") ?? version).focus({ preventScroll: true });
+		}
 		const needsReview =
 			latest &&
 			(independent.required ||
@@ -444,10 +457,21 @@ async function setup() {
 	}
 
 	let reviewComposers = [];
+	let renderedReviewer;
+	function reviewerKey({ latest, round, independent, objective }) {
+		return JSON.stringify([
+			latest,
+			round,
+			independent,
+			objective.status,
+			objective.followUp,
+		]);
+	}
 	function renderReviewer() {
 		for (const attachment of reviewComposers) attachment.dispose();
 		reviewComposers = [];
 		reviewer.innerHTML = reviewerView(state);
+		renderedReviewer = reviewerKey(state);
 		const actionStatus = panel.querySelector("#reader-action-status");
 		for (const form of reviewer.querySelectorAll("[data-review-action]")) {
 			const attachments = form.querySelector("textarea")
@@ -494,10 +518,19 @@ async function setup() {
 		}
 	}
 
-	async function refreshControls() {
-		state = await readState();
+	let request = 0;
+	async function refreshControls(background = false) {
+		const version = ++request;
+		const next = await readState(review);
+		if (version !== request) return;
+		const changed = reviewerKey(next) !== renderedReviewer;
+		state = next;
 		showControls();
-		renderReviewer();
+		if (
+			!background ||
+			(changed && !reviewer.querySelector("details[open], :focus-within"))
+		)
+			renderReviewer();
 		updateForm();
 	}
 
@@ -735,6 +768,21 @@ async function setup() {
 
 	showControls();
 	renderReviewer();
+	let reading = false;
+	async function poll() {
+		if (document.hidden || reading || confirmButton.disabled) return;
+		reading = true;
+		try {
+			await refreshControls(true);
+		} catch (error) {
+			accept.disabled = true;
+			status.textContent = error.message;
+		} finally {
+			reading = false;
+		}
+	}
+	setInterval(poll, 6000);
+	document.addEventListener("visibilitychange", poll);
 	updateForm();
 	const pane = location.hash.slice(1);
 	if (Object.hasOwn(titles, pane))

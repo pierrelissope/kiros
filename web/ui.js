@@ -76,6 +76,30 @@ export function objectiveGroup(job, pendingDecision) {
 	return "running";
 }
 
+export function canAccept(objective, number) {
+	return (
+		objective.acceptance?.eligible === true &&
+		objective.acceptance.number === number &&
+		objective.results.at(-1)?.number === number
+	);
+}
+
+export function reviewLabel(acceptance) {
+	return (
+		{
+			required: "Independent review required",
+			queued: "Independent review queued",
+			running: "Independent review running",
+			changes_requested: "Independent review · Changes requested",
+			correcting: "Owner correcting review findings",
+			failed: "Independent review failed",
+			unconfirmed: "Reviewer launch unconfirmed",
+			passed: "Independent review passed",
+			not_required: "Independent review not required",
+		}[acceptance?.review] ?? "Independent review status unavailable"
+	);
+}
+
 export function pullRequestLabel(pr) {
 	if (!pr) return "";
 	if (pr.stale) return "PR status out of date";

@@ -451,7 +451,17 @@ try {
 			title: string,
 			status: string,
 			pullRequest: { state: string; reason?: string; stale?: boolean } | null,
-		) => ({ ...release, id, title, status, phase: status, pullRequest });
+		) => ({
+			...release,
+			id,
+			title,
+			status,
+			phase: status,
+			pullRequest: pullRequest && {
+				...pullRequest,
+				review: release.reviewOrder,
+			},
+		});
 		json.objectives = [
 			job("report", "Standalone report", "done", null),
 			job(
