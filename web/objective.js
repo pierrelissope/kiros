@@ -212,14 +212,22 @@ export function downloadPatch(objective, review) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function reviewRisk({ risk, base, number }) {
+function mergeDecision({ risk, base, number }) {
 	if (!risk) return "";
-	const { level, reasons, disposition, policy } = risk;
-	return `<section class="review-risk" aria-labelledby="review-risk-${number}">
-		<h3 id="review-risk-${number}">Pull request risk · ${level === null ? "Unclassified" : `Level ${esc(level)} of 5`}</h3>
-		<p>${disposition === "auto-merge-eligible" ? "Qualifies under the risk policy." : "Human review required."}</p>
-		<ul>${reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>
-		<p class="fine">${policy.mergeBelow === null ? "Automatic merge is disabled." : `The policy allows levels below ${esc(policy.mergeBelow)}.`} This assessment compares the saved commit with base <code>${esc(base.slice(0, 9))}</code>. GitHub checks and branch rules apply separately.</p>
+	const { reasons, disposition, policy } = risk;
+	const eligible = disposition === "auto-merge-eligible";
+	return `<section class="merge-decision" aria-labelledby="merge-decision-${number}">
+		<h3 id="merge-decision-${number}">${eligible ? "Eligible for automatic merge" : "Human review required"}</h3>
+		<p>${esc(reasons[0])}</p>
+		${
+			reasons.length > 1
+				? `<details id="merge-reasons-${number}"><summary>More reasons (${reasons.length - 1})</summary><ul>${reasons
+						.slice(1)
+						.map((reason) => `<li>${esc(reason)}</li>`)
+						.join("")}</ul></details>`
+				: ""
+		}
+		<p class="fine">Compared with <code>${esc(base.slice(0, 9))}</code>.${eligible ? (policy.mode === "observe" ? " Observation mode only. Kiros won’t merge this PR." : " Required reviews, GitHub checks and branch rules still apply.") : ""}</p>
 	</section>`;
 }
 
@@ -289,8 +297,8 @@ function savedReview(objective, review) {
 		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
 		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
-		${actions}${!htmlPath ? `<p><a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Review result and feedback</a></p>` : ""}${content}${artifacts.join("")}
-		${checkResults(review)}${reviewRisk(review)}${patchView(review)}${next}
+		${mergeDecision(review)}${actions}${!htmlPath ? `<p><a class="btn" href="/read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Review result and feedback</a></p>` : ""}${content}${artifacts.join("")}
+		${checkResults(review)}${patchView(review)}${next}
 	</section>`;
 }
 

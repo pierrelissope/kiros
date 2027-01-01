@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +31,7 @@ function fixture() {
 		root,
 		connect,
 		overview: () => clients[0].overview(),
+		state: () => clients[0].state,
 		close() {
 			for (const core of clients) core.close();
 			if (previousPath === undefined) delete process.env.PATH;
@@ -151,7 +153,7 @@ test("an initiative approves one graph revision and replaces just the affected d
 		});
 		api("review.configure", {
 			initiatives: false,
-			riskAtOrAbove: null,
+			allPullRequests: false,
 			previous: api("review.policy"),
 		});
 		api("request.submit", { id, text: "Ship the dashboard and inbox." });
@@ -533,6 +535,87 @@ test("dispatch reserves review capacity, holds unattended launches, and recovers
 	}
 });
 
+test("legacy policies preserve independent review for eligible PRs after restart", () => {
+	const f = fixture();
+	try {
+		const api = f.connect();
+		api("project.configure", {
+			practices: { instructions: "", checks: [] },
+			storage: "local",
+		});
+		const id = "tests";
+		api("objective.add", {
+			id,
+			intent: "Check date formatting",
+			deliverables: ["pr"],
+		});
+		const { workspace } = api("objective.start", { id }) as {
+			workspace: string;
+		};
+		writeFileSync(
+			join(workspace, "date.test.ts"),
+			"expect(1970).toBe(1970);\n",
+		);
+		git(workspace, "add", "date.test.ts");
+		git(workspace, "commit", "-qm", "test: check dates");
+		const { number } = api("objective.finish", {
+			id,
+			body: "Date checks.",
+		}) as { number: number };
+		const db = new Database(join(f.state(), "core.sqlite3"));
+		try {
+			db.run("INSERT INTO independent_review_policy VALUES(1,0,5)");
+			db.run("INSERT INTO pr_risk_policy VALUES(1,?)", [
+				JSON.stringify({
+					mode: "automatic",
+					mergeBelow: 3,
+					lowRiskPaths: [],
+					humanReviewPaths: ["protected/"],
+					disabledLevels: [],
+				}),
+			]);
+		} finally {
+			db.close();
+		}
+		const read = f.connect();
+		const previous = read("review.policy");
+		expect(previous).toEqual({ initiatives: false, allPullRequests: true });
+		expect(read("result.get", { id })).toMatchObject({
+			risk: {
+				disposition: "auto-merge-eligible",
+				policy: {
+					mode: "automatic",
+					allowTestsAndRenames: true,
+					humanReviewPaths: ["protected/"],
+				},
+			},
+		});
+		expect(read("review.status", { id, result: number })).toMatchObject({
+			required: true,
+		});
+		expect(() => read("objective.complete", { id, review: number })).toThrow(
+			"independent review",
+		);
+		expect(() =>
+			read("review.configure", {
+				previous,
+				initiatives: false,
+				riskAtOrAbove: null,
+			}),
+		).toThrow();
+		read("review.configure", {
+			previous,
+			initiatives: false,
+			allPullRequests: false,
+		});
+		expect(f.connect()("review.status", { id, result: number })).toMatchObject({
+			required: false,
+		});
+	} finally {
+		f.close();
+	}
+});
+
 test("an independent reviewer finds a real defect and verifies the corrected saved version", async () => {
 	const f = fixture();
 	const oldTerminal = process.env.HC_TERMINAL_ID;
@@ -545,7 +628,7 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 		});
 		api("review.configure", {
 			initiatives: true,
-			riskAtOrAbove: 1,
+			allPullRequests: true,
 			previous: api("review.policy"),
 		});
 		const standalone = { id: "report-only" };
@@ -761,7 +844,7 @@ test("failed combined QA keeps the initiative open until a targeted correction p
 		git(f.root, "commit", "-qm", "Declare fixture dependencies");
 		api("review.configure", {
 			initiatives: false,
-			riskAtOrAbove: null,
+			allPullRequests: false,
 			previous: api("review.policy"),
 		});
 		api("request.submit", {

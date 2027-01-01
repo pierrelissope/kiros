@@ -79,17 +79,29 @@ export function serveReview(core: Kiros, url: URL, headers: HeadersInit) {
 			})
 			.on("dd[data-kiros-review-risk]", {
 				element(slot) {
-					let level = french ? "Niveau indéterminé" : "Unknown level";
-					if (risk.level !== null)
-						level = french
-							? `Niveau ${risk.level} sur 5`
-							: `Level ${risk.level} of 5`;
+					const eligible = risk.disposition === "auto-merge-eligible";
+					const decision = french
+						? eligible
+							? "Éligible à la fusion automatique"
+							: "Revue humaine requise"
+						: eligible
+							? "Eligible for automatic merge"
+							: "Human review required";
+					const observe =
+						eligible && risk.policy.mode === "observe"
+							? french
+								? " (mode observation)"
+								: " (observation mode)"
+							: "";
 					const reasons = risk.reasons
 						.map((reason) => `<li>${Bun.escapeHTML(reason)}</li>`)
 						.join("");
-					slot.prepend(`<p><strong>${level}</strong></p><ul>${reasons}</ul>`, {
-						html: true,
-					});
+					slot.prepend(
+						`<p><strong>${decision}</strong>${observe}</p><ul>${reasons}</ul>`,
+						{
+							html: true,
+						},
+					);
 				},
 			});
 	}

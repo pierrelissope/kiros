@@ -92,7 +92,7 @@ const parameters = new Map<string, string[]>([
 	],
 	["web.projectRules", []],
 	["dispatch.configure", ["previous", "total", "review"]],
-	["review.configure", ["previous", "initiatives", "riskAtOrAbove"]],
+	["review.configure", ["previous", "initiatives", "allPullRequests"]],
 	["project.setRiskPolicy", ["previous", "policy"]],
 	["web.saveProjectInstructions", ["instructions", "previous"]],
 	["web.readProjectGuide", ["path"]],

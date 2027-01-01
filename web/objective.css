@@ -139,22 +139,22 @@
 .saved-review summary svg {
 	vertical-align: middle;
 }
-.review-risk,
+.merge-decision,
 .review-checks,
 .review-follow {
 	margin: 12px 0 8px;
 }
-.review-risk h3 {
+.merge-decision h3 {
 	font-size: inherit;
 }
-.review-risk p,
-.review-risk ul {
+.merge-decision p,
+.merge-decision ul {
 	margin-block: 4px;
 }
-.review-risk ul {
+.merge-decision ul {
 	padding-inline-start: 20px;
 }
-.review-risk li {
+.merge-decision {
 	overflow-wrap: anywhere;
 }
 .review-checks {
