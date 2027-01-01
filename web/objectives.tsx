@@ -1,9 +1,23 @@
-import { Fragment, useLayoutEffect, useRef } from "react";
+import {
+	Fragment,
+	type KeyboardEvent,
+	type MouseEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { EmptyState } from "./interactions";
+import {
+	EmptyState,
+	type Invocation,
+	type MenuHandlers,
+	type Objective,
+	ObjectiveMenu,
+} from "./interactions";
 
 type Row = {
+	objective?: Objective;
 	path?: string;
 	title: string;
 	state: string;
@@ -60,11 +74,15 @@ function Progress({ row }: { row: Row }) {
 	);
 }
 
+type MenuEvent = KeyboardEvent<HTMLElement> | MouseEvent<HTMLElement>;
+
 function ObjectiveRow({
+	openMenu,
 	row,
 	child,
 	previous,
 }: {
+	openMenu: (event: MenuEvent) => void;
 	row: Row;
 	child?: boolean;
 	previous?: Row;
@@ -126,6 +144,8 @@ function ObjectiveRow({
 		<a
 			className={className}
 			href={row.path}
+			onContextMenu={openMenu}
+			onKeyDown={openMenu}
 			aria-current={
 				location.hash.split("?")[0] === row.path ? "page" : undefined
 			}
@@ -136,21 +156,91 @@ function ObjectiveRow({
 }
 
 function Queue({
+	filters,
+	filtered,
+	clear,
 	sections,
 	previous,
 }: {
+	filters: Filters;
+	filtered: boolean;
+	clear: () => void;
 	sections: Section[];
 	previous: Map<string, Row>;
 }) {
+	const [selection, setSelection] = useState(new Set<string>());
+	const [target, setTarget] = useState<Invocation>();
+	const visible = new Map<string, Objective>();
+	for (const section of sections) {
+		if (section.mode === "group" && !section.open) continue;
+		for (const row of section.rows) {
+			if (row.objective) visible.set(row.objective.id, row.objective);
+			if (row.branch?.expanded) {
+				for (const child of row.branch.rows)
+					if (child.objective) visible.set(child.objective.id, child.objective);
+			}
+		}
+	}
+	const selected = [...visible.values()].filter((job) => selection.has(job.id));
+	if (selected.length !== selection.size)
+		setSelection(new Set(selected.map((job) => job.id)));
+	const all = visible.size > 0 && selected.length === visible.size;
+	function open(event: MenuEvent, row?: Row) {
+		if (
+			"key" in event &&
+			event.key !== "ContextMenu" &&
+			!(event.shiftKey && event.key === "F10")
+		)
+			return;
+		event.preventDefault();
+		const anchor = event.currentTarget;
+		const bounds = anchor.getBoundingClientRect();
+		const pointer =
+			"clientX" in event &&
+			event.type === "contextmenu" &&
+			(event.clientX || event.clientY);
+		const jobs =
+			row?.objective && !selection.has(row.objective.id)
+				? [row.objective]
+				: selected;
+		setTarget({
+			hash: row?.path,
+			jobs: row && !row.objective ? [] : jobs,
+			anchor,
+			x: pointer ? event.clientX : bounds.left + 12,
+			y: pointer ? event.clientY : bounds.bottom,
+		});
+	}
 	function renderRow(row: Row, child = false) {
-		const { branch, path, title } = row;
+		const { branch, path, title, objective } = row;
+		const openMenu = (event: MenuEvent) => open(event, row);
 		const link = (
 			<ObjectiveRow
 				row={row}
+				openMenu={openMenu}
 				child={child}
 				previous={path ? previous.get(path) : undefined}
 			/>
 		);
+		if (objective)
+			return (
+				<div className="selectable-objective">
+					<input
+						type="checkbox"
+						aria-label={`Select ${title}`}
+						checked={selection.has(objective.id)}
+						onContextMenu={openMenu}
+						onKeyDown={openMenu}
+						onChange={(event) => {
+							const next = new Set(selection);
+							if (event.target.checked) next.add(objective.id);
+							else next.delete(objective.id);
+							setSelection(next);
+						}}
+					/>
+					{link}
+				</div>
+			);
 		if (!branch?.rows.length) return link;
 		return (
 			<>
@@ -183,39 +273,87 @@ function Queue({
 			</>
 		);
 	}
-	return sections.map(({ key, label, symbol, mode, open, rows }) => {
-		const heading = (
-			<>
-				<Icon name={symbol} className={`tone-${key}`} />
-				{label}
-				<small>{rows.length}</small>
-			</>
-		);
-		const content = rows.map((row) => (
-			<Fragment key={row.path}>{renderRow(row)}</Fragment>
-		));
-		if (mode !== "group")
-			return (
-				<Fragment key={key}>
-					{mode === "heading" && (
-						<div className={`group ${key}`}>{heading}</div>
+	return (
+		<>
+			<div className="columns">
+				<span className="selection-controls">
+					<input
+						type="checkbox"
+						aria-label="Select all visible objectives"
+						disabled={!visible.size}
+						checked={all}
+						ref={(el) => {
+							if (el) el.indeterminate = selected.length > 0 && !all;
+						}}
+						onChange={() =>
+							setSelection(all ? new Set() : new Set(visible.keys()))
+						}
+					/>
+					{selected.length ? (
+						<button
+							type="button"
+							aria-haspopup="menu"
+							onClick={(event) => open(event)}
+						>
+							{selected.length} selected <Icon name="caret-down" />
+						</button>
+					) : (
+						"Objective"
 					)}
-					{content}
-				</Fragment>
-			);
-		return (
-			<details key={key} data-objective-group={key} open={open}>
-				<summary className={`group ${key}`} id={`group-${key}`}>
-					{heading}
-					<Icon name="caret-down" className="group-toggle" />
-				</summary>
-				{content}
-			</details>
-		);
-	});
+				</span>
+				<span>Current activity</span>
+				<span>Agent</span>
+				<span>Progress</span>
+			</div>
+			<div id="rows">
+				{sections.length ? (
+					sections.map(({ key, label, symbol, mode, open, rows }) => {
+						const heading = (
+							<>
+								<Icon name={symbol} className={`tone-${key}`} />
+								{label}
+								<small>{rows.length}</small>
+							</>
+						);
+						const content = rows.map((row) => (
+							<Fragment key={row.path}>{renderRow(row)}</Fragment>
+						));
+						if (mode !== "group")
+							return (
+								<Fragment key={key}>
+									{mode === "heading" && (
+										<div className={`group ${key}`}>{heading}</div>
+									)}
+									{content}
+								</Fragment>
+							);
+						return (
+							<details key={key} data-objective-group={key} open={open}>
+								<summary className={`group ${key}`} id={`group-${key}`}>
+									{heading}
+									<Icon name="caret-down" className="group-toggle" />
+								</summary>
+								{content}
+							</details>
+						);
+					})
+				) : (
+					<EmptyState filtered={filtered} clear={clear} />
+				)}
+			</div>
+			{target && (
+				<ObjectiveMenu
+					target={target}
+					onAction={filters.onAction}
+					tell={filters.tell}
+				/>
+			)}
+		</>
+	);
 }
 
-type Filters = {
+type Filters = MenuHandlers & {
+	scope: string;
 	query: string;
 	agentFilter: string;
 	tabs: { key: string; label: string; current: boolean; count: number }[];
@@ -277,12 +415,6 @@ function Toolbar({ query, agentFilter, tabs }: Filters) {
 					</a>
 				))}
 			</nav>
-			<div className="columns">
-				<span>Objective</span>
-				<span>Current activity</span>
-				<span>Agent</span>
-				<span>Progress</span>
-			</div>
 		</>
 	);
 }
@@ -316,13 +448,14 @@ export const objectives = {
 			root.render(
 				<>
 					<Toolbar {...filters} />
-					<div id="rows">
-						{sections.length ? (
-							<Queue sections={sections} previous={previous} />
-						) : (
-							<EmptyState filtered={filtered} clear={clear} />
-						)}
-					</div>
+					<Queue
+						key={filters.scope}
+						sections={sections}
+						previous={previous}
+						filters={filters}
+						filtered={filtered}
+						clear={clear}
+					/>
 				</>,
 			),
 		);

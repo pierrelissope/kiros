@@ -91,6 +91,7 @@ function detailHeader(objective, review, parent, request, activity) {
 		["active", "queued"].includes(objective.status);
 	const controls = [
 		objective.status === "queued" &&
+			!objective.base &&
 			'<button class="btn" data-action="depend">Add prerequisite</button>',
 		["queued", "active"].includes(objective.status) &&
 			'<button class="btn" data-action="hold">Wait for my input</button>',
@@ -328,7 +329,7 @@ function executionFeed(objective, objectives) {
 			?.slice(edge.id.length + 2);
 		return `<div class="prerequisite"><div><a href="#objective/${encodeURIComponent(edge.id)}">${esc(title)}</a>
  <p class="fine">${met ? "Satisfied" : "Waiting"} · ${esc(condition)}${!met && reason ? ` (${esc(reason)})` : ""}</p></div>
- ${objective.status === "queued" ? `<button class="btn" data-action="remove-dependency" data-id="${index}">Remove</button>` : ""}</div>`;
+ ${objective.status === "queued" && !objective.base ? `<button class="btn" data-action="remove-dependency" data-id="${index}">Remove</button>` : ""}</div>`;
 	});
 	return `<section class="feed"><div class="asideTitle"><h2>Execution log</h2></div>
 		${prerequisites.length ? `<section class="prerequisites"><strong>Objective prerequisites</strong>${prerequisites.join("")}</section>` : ""}

@@ -223,6 +223,57 @@
 	inset: -6px 0 100%;
 }
 
+.selectable-objective {
+	position: relative;
+}
+
+.selection-controls,
+.selection-controls button {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.selection-controls button {
+	color: var(--ink);
+	font-weight: 600;
+	padding: 0;
+}
+
+.selection-controls svg {
+	width: 12px;
+	height: 12px;
+}
+
+.selectable-objective input,
+.selection-controls input {
+	accent-color: var(--ink);
+	cursor: pointer;
+	width: 14px;
+	height: 14px;
+	margin: 0;
+}
+
+.selectable-objective input {
+	position: absolute;
+	left: 11px;
+	top: 50%;
+	transform: translateY(-50%);
+	z-index: 1;
+}
+
+.selectable-objective input:checked + a {
+	background: #e6efff;
+}
+
+#objective-queue .columns {
+	padding-inline-start: 11px;
+}
+
+.selection-controls {
+	gap: 11px;
+}
+
 .objective-menu {
 	position: fixed;
 	inset: auto;

@@ -116,39 +116,57 @@ function Tooltip({ target, children }: { target: string; children: string }) {
 	);
 }
 
-type Invocation = { hash: string; x: number; y: number };
-function ObjectiveMenu({ tell }: { tell: (message: string) => void }) {
-	const [target, setTarget] = useState<Invocation>();
+export type Objective = {
+	id: string;
+	status: string;
+	ownerRuntime?: string;
+	blockedBy?: string[];
+};
+
+const actions = [
+	[
+		"run",
+		"Launch agent",
+		(job) =>
+			["queued", "active"].includes(job.status) &&
+			!job.ownerRuntime &&
+			!job.blockedBy?.length,
+	],
+	[
+		"complete",
+		"Mark as done",
+		(job) => job.status === "ready" && !job.blockedBy?.length,
+	],
+	["requeue", "Requeue", (job) => ["active", "stopped"].includes(job.status)],
+	[
+		"stop",
+		"Stop objective",
+		(job) => !["stopped", "done"].includes(job.status),
+	],
+	[
+		"delete",
+		"Delete objective",
+		(job) => ["queued", "stopped", "done"].includes(job.status),
+	],
+] as const satisfies readonly [string, string, (job: Objective) => boolean][];
+
+export type MenuHandlers = {
+	tell: (message: string) => void;
+	onAction: (action: (typeof actions)[number][0], jobs: Objective[]) => void;
+};
+export type Invocation = {
+	hash?: string;
+	anchor: HTMLElement;
+	x: number;
+	y: number;
+	jobs: Objective[];
+};
+export function ObjectiveMenu({
+	tell,
+	onAction,
+	target,
+}: MenuHandlers & { target: Invocation }) {
 	const ref = useRef<HTMLDivElement>(null);
-	useLayoutEffect(() => {
-		function open(event: MouseEvent | KeyboardEvent) {
-			if (!(event.target instanceof Element)) return;
-			const row = event.target.closest<HTMLAnchorElement>("a.queueRow");
-			if (!row) return;
-			event.preventDefault();
-			const bounds = row.getBoundingClientRect();
-			const pointer =
-				event instanceof MouseEvent && (event.clientX || event.clientY);
-			setTarget({
-				hash: row.hash,
-				x: pointer ? event.clientX : bounds.left + 12,
-				y: pointer ? event.clientY : bounds.bottom,
-			});
-		}
-		function key(event: KeyboardEvent) {
-			if (
-				event.key === "ContextMenu" ||
-				(event.shiftKey && event.key === "F10")
-			)
-				open(event);
-		}
-		document.addEventListener("contextmenu", open);
-		document.addEventListener("keydown", key);
-		return () => {
-			document.removeEventListener("contextmenu", open);
-			document.removeEventListener("keydown", key);
-		};
-	}, []);
 	useLayoutEffect(() => {
 		const menu = ref.current;
 		if (!menu || !target) return;
@@ -159,11 +177,7 @@ function ObjectiveMenu({ tell }: { tell: (message: string) => void }) {
 	}, [target]);
 	function dismiss() {
 		ref.current?.hidePopover();
-		if (!target) return;
-		const row = document.querySelector<HTMLAnchorElement>(
-			`a.queueRow[href="${CSS.escape(target.hash)}"]`,
-		);
-		(row ?? document.getElementById("view"))?.focus({ preventScroll: true });
+		target.anchor.focus({ preventScroll: true });
 	}
 	return (
 		<div
@@ -198,44 +212,67 @@ function ObjectiveMenu({ tell }: { tell: (message: string) => void }) {
 				}
 			}}
 		>
-			<button
-				type="button"
-				tabIndex={-1}
-				role="menuitem"
-				onClick={() => {
-					dismiss();
-					if (target) location.hash = target.hash;
-				}}
-			>
-				Open objective
-			</button>
-			<button
-				type="button"
-				tabIndex={-1}
-				role="menuitem"
-				onClick={async () => {
-					dismiss();
-					if (!target) return;
-					try {
-						await navigator.clipboard.writeText(
-							new URL(target.hash, location.href).href,
-						);
-						tell("Link copied.");
-					} catch {
-						tell("Couldn’t copy the link.");
-					}
-				}}
-			>
-				Copy link
-			</button>
+			{target.hash && (
+				<>
+					<button
+						type="button"
+						tabIndex={-1}
+						role="menuitem"
+						onClick={() => {
+							dismiss();
+							if (target.hash) location.hash = target.hash;
+						}}
+					>
+						Open objective
+					</button>
+					<button
+						type="button"
+						tabIndex={-1}
+						role="menuitem"
+						onClick={async () => {
+							dismiss();
+							if (!target.hash) return;
+							try {
+								await navigator.clipboard.writeText(
+									new URL(target.hash, location.href).href,
+								);
+								tell("Link copied.");
+							} catch {
+								tell("Couldn’t copy the link.");
+							}
+						}}
+					>
+						Copy link
+					</button>
+				</>
+			)}
+			{actions.map(([action, label, eligible]) => {
+				const jobs = target.jobs.filter(eligible);
+				if (!jobs.length) return null;
+				return (
+					<button
+						key={action}
+						type="button"
+						tabIndex={-1}
+						role="menuitem"
+						onClick={() => {
+							dismiss();
+							onAction(action, jobs);
+						}}
+					>
+						{label}
+						{target.jobs.length > 1 &&
+							` (${jobs.length} of ${target.jobs.length})`}
+					</button>
+				);
+			})}
 		</div>
 	);
 }
 
-export function Overlays({ tell }: { tell: (message: string) => void }) {
+export function Overlays() {
 	return createPortal(
 		<>
-			<ObjectiveMenu tell={tell} />
 			<Tooltip target="search">
 				Search objectives and commands (⌘ K or Ctrl K)
 			</Tooltip>
