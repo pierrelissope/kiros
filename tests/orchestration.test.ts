@@ -535,6 +535,53 @@ test("dispatch reserves review capacity, holds unattended launches, and recovers
 	}
 });
 
+test("the latest result reports managed reviewer activity without granting approval", async () => {
+	const f = fixture();
+	try {
+		const api = f.connect();
+		const id = "release";
+		api("project.configure", {
+			practices: { instructions: "", checks: ["true"] },
+			storage: "local",
+		});
+		api("review.configure", {
+			initiatives: true,
+			allPullRequests: true,
+			previous: api("review.policy"),
+		});
+		api("objective.add", { id, intent: "Ship release notes" });
+		api("objective.start", { id });
+		const { number } = api("objective.finish", {
+			id,
+			body: "Release notes",
+			deliverables: ["pr"],
+		}) as { number: number };
+		const terminals = mockTerminals(f.root);
+		const session = await cli(f.root, "review.launch", { id, result: number });
+		expect(api("objective.get", { id })).toMatchObject({
+			acceptance: {
+				number,
+				required: true,
+				eligible: false,
+				review: "running",
+				reviewObjective: session.objective,
+				reviewer: session.owner.address,
+				checks: "passed",
+			},
+		});
+		writeFileSync(terminals, "[]");
+		await cli(f.root, "objective.stop", { id: session.objective });
+		expect(api("objective.get", { id })).toMatchObject({
+			acceptance: { number, eligible: false, review: "failed" },
+		});
+		expect(() => api("objective.complete", { id, review: number })).toThrow(
+			"independent review",
+		);
+	} finally {
+		f.close();
+	}
+});
+
 test("legacy policies preserve independent review for eligible PRs after restart", () => {
 	const f = fixture();
 	try {
@@ -642,6 +689,15 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			body: "Existing behavior.",
 			deliverables: ["report"],
 		}) as { number: number };
+		expect(api("objective.get", standalone)).toMatchObject({
+			acceptance: {
+				number: manual.number,
+				eligible: true,
+				review: "not_required",
+				checks: "none",
+				integrated: null,
+			},
+		});
 		expect(
 			api("objective.complete", { ...standalone, review: manual.number }),
 		).toMatchObject({ status: "done" });
@@ -690,6 +746,16 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			body: "Total produced.",
 			deliverables: ["report"],
 		}) as { number: number };
+		const acceptance = (expected: object) =>
+			expect(api("objective.get", session)).toMatchObject({
+				acceptance: expected,
+			});
+		acceptance({
+			number: first.number,
+			eligible: false,
+			review: "required",
+			integrated: false,
+		});
 		expect(() =>
 			api("objective.complete", { ...session, review: first.number }),
 		).toThrow("independent review");
@@ -717,6 +783,7 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			previous: "tmissing",
 			evidence: "First reviewer unavailable.",
 		}) as { digest: string };
+		acceptance({ eligible: false, review: "queued", reviewer: "treviewer" });
 		process.env.HC_TERMINAL_ID = "tmissing";
 		expect(() =>
 			api("review.checkout", { ...session, result: first.number }),
@@ -752,6 +819,11 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 		process.env.HC_TERMINAL_ID = "treviewer";
 		expect(api("review.submit", finding)).toMatchObject({ verdict: "changes" });
 		process.env.HC_TERMINAL_ID = "toperator";
+		acceptance({
+			eligible: false,
+			review: "changes_requested",
+			findings: ["Expected total 4."],
+		});
 		expect(
 			api("review.arbitrate", {
 				...session,
@@ -784,6 +856,7 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			steps: [{ id: "correction", title: "Correct the total" }],
 		});
 		api("step.start", { ...session, step: "correction" });
+		acceptance({ eligible: false, review: "correcting" });
 		writeFileSync(file, "4\n");
 		git(workspace, "commit", "-qam", "Correct total");
 		api("step.done", {
@@ -797,6 +870,12 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			deliverables: ["report"],
 		}) as { number: number };
 		expect(() => api("review.submit", finding)).toThrow("latest saved result");
+		acceptance({
+			number: next.number,
+			eligible: false,
+			review: "required",
+			findings: [],
+		});
 		const corrected = assign(next.number);
 		const total = readFileSync(file, "utf8").trim();
 		expect(total).toBe("4");
@@ -809,9 +888,18 @@ test("an independent reviewer finds a real defect and verifies the corrected sav
 			evidence: `Observed total ${total}.`,
 		});
 		process.env.HC_TERMINAL_ID = "toperator";
+		acceptance({ eligible: true, review: "passed", reason: null });
 		expect(
 			api("objective.complete", { ...session, review: next.number }),
 		).toMatchObject({ status: "done" });
+		acceptance({ eligible: false, review: "passed", integrated: false });
+		git(
+			f.root,
+			"merge",
+			"--ff-only",
+			git(workspace, "rev-parse", "HEAD").trim(),
+		);
+		acceptance({ eligible: false, integrated: true });
 		expect(api("review.list", session)).toMatchObject([
 			{ result: next.number, verdict: "pass" },
 			{

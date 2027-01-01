@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { requestFollowUp, reviewNumber } from "./follow-up";
 import { required } from "./project";
-import { checkReviewTemplate } from "./review";
+import { checkReviewTemplate, type Review } from "./review";
 
 const defaults = { initiatives: true, allPullRequests: false };
 type Round = {
@@ -15,6 +15,10 @@ type Round = {
 	response: string | null;
 	arbitration: string | null;
 };
+
+function digest(content: object) {
+	return createHash("sha256").update(JSON.stringify(content)).digest("hex");
+}
 
 export class IndependentReviews {
 	constructor(
@@ -122,9 +126,7 @@ export class IndependentReviews {
 			number: latest.number,
 			status: latest.status,
 			content,
-			digest: createHash("sha256")
-				.update(JSON.stringify(content))
-				.digest("hex"),
+			digest: digest(content),
 		};
 	}
 
@@ -148,10 +150,17 @@ export class IndependentReviews {
 			}));
 	}
 
-	passed(id: string, number: number) {
-		const result = this.result(id, number);
+	current(number: number, result: Omit<Review, "number" | "stale">) {
 		const round = this.round(number);
-		return round?.verdict === "pass" && round.digest === result.digest;
+		if (!round) return null;
+		const { url: _url, ...content } = result;
+		if (round.digest !== digest(content)) return null;
+		const findings: { text: string }[] = JSON.parse(round.findings ?? "[]");
+		return {
+			reviewer: round.reviewer,
+			verdict: round.verdict,
+			findings: findings.map((item) => item.text),
+		};
 	}
 
 	checkout(id: string, number: unknown, terminal: string | undefined) {

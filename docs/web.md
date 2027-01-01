@@ -46,7 +46,11 @@ Open the parent to check dependencies, acceptance criteria and test commands bef
 
 ## Review a result
 
-Open a result from **In review** to read that version. Use the review versions on the objective or in the reader to revisit earlier results. The address bar keeps the selected version across reloads. When the latest passing review is ready, use **Mark as done** to mark the objective complete. The pull request status appears separately from the acceptance status.
+Open a result from **In review** to read that version. Use the review versions on the objective or in the reader to revisit earlier results. The address bar keeps the selected version across reloads. Check the result number under the objective title. The checks, pull request and independent review shown there belong to that result. Use **History** to read an earlier result.
+
+Use **Mark as done** to accept the latest eligible result. If another result arrives during confirmation, read the new result and confirm again. Merging a pull request does not accept a result.
+
+For a plan, check the parent row to see who acts next. Open the plan to see which prerequisites each objective needs. If final QA is running, wait for the outcome. You can inspect failed checks in **Target QA history**. Verification on a project branch and integration into local `main` are separate steps.
 
 ## Which action should I use?
 

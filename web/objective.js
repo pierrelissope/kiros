@@ -1,10 +1,13 @@
 import { attachedFiles, attachedMessage } from "./attachments.js";
 import { blockingDecisions, inboxItem } from "./inbox.js";
 import {
+	canAccept,
 	esc,
 	icon,
 	objectiveGroup,
+	objectiveHref,
 	pullRequestLabel,
+	reviewLabel,
 	statusIcon,
 } from "./ui.js";
 import { workersPanel } from "./workers.js";
@@ -27,7 +30,7 @@ const phases = {
 	framing: "Planning",
 	routing: "Routing",
 	waiting: "Waiting",
-	ready: "Ready for review",
+	ready: "Work submitted",
 	done: "Review accepted",
 	stopped: "Stopped",
 	needs_attention: "Verification failed",
@@ -64,7 +67,78 @@ export function bindObjectiveIntent(view) {
 	intentObserver.observe(intent);
 }
 
-function detailHeader(objective, review, parent, request, activity) {
+function resultProgress(objective, review) {
+	const { acceptance, status, branch } = objective;
+	const latest = objective.results.at(-1);
+	if (!latest || !acceptance || acceptance.number !== latest.number) return "";
+	const { number, checks, integrated, reviewObjective, reviewer, eligible } =
+		acceptance;
+	const summary = [
+		`Result ${number}`,
+		checks === "none" ? "No checks" : `Checks ${checks}`,
+		pullRequestLabel(latest.pullRequest) || "No PR",
+		integrated == null
+			? ""
+			: `${integrated ? "Integrated into" : "Not in"} local ${branch}`,
+	]
+		.filter(Boolean)
+		.map((text) => `<span>${esc(text)}</span>`)
+		.join("");
+	const label = reviewLabel(acceptance);
+	const reviewPath = `read?objective=${encodeURIComponent(objective.id)}&amp;number=${number}#reviewer`;
+	const verdict =
+		acceptance.review === "not_required"
+			? esc(label)
+			: `<a href="${reviewPath}">${esc(label)}</a>`;
+	let next = "";
+	if (review?.number !== number) {
+		next = `Viewing earlier result ${review?.number}. <a href="${objectiveHref(objective.id, number)}">Open result ${number}</a>`;
+	} else if (status !== "done" && status !== "stopped") {
+		if (eligible) next = "Ready for your acceptance.";
+		else if (acceptance.review === "changes_requested")
+			next = `<a href="${reviewPath}">View findings and correction options</a>`;
+		else if (acceptance.review === "correcting")
+			next = "Waiting for a new result from the owner.";
+		else if (status === "ready" && acceptance.review === "required")
+			next = `<a href="${reviewPath}">Start an independent reviewer</a> before accepting.`;
+		else if (
+			status === "ready" &&
+			["running", "queued"].includes(acceptance.review)
+		)
+			next =
+				reviewer && reviewObjective
+					? `<a href="${objectiveHref(reviewObjective)}">Open reviewer session</a>. No action needed now.`
+					: `Waiting for the reviewer${reviewer ? ` ${esc(reviewer)}` : ""}. No action needed now.`;
+		else if (
+			status === "ready" &&
+			["failed", "unconfirmed"].includes(acceptance.review)
+		)
+			next = `<a href="${reviewPath}">Check reviewer status</a>`;
+		else next = esc(acceptance.reason);
+	}
+	return `<div class="result-progress" role="status">
+		<div class="result-facts">${summary}</div>
+		<div>${verdict}${next ? ` · ${next}` : ""}</div>
+	</div>`;
+}
+
+function launchHint(ticket, parent, gate) {
+	if (ticket?.error || ticket?.mode === "unattended")
+		return esc(ticket.error || ticket.blocked);
+	if (ticket?.state === "queued")
+		return ticket.blocked
+			? `Agent queued. ${gate.open ? esc(ticket.blocked) : "Waiting for prerequisites."}`
+			: "Agent queued. You can launch it now.";
+	if (ticket?.state === "claimed") return "Kiros is starting the agent.";
+	if (parent)
+		return `<a href="${esc(parent.path)}">Check launch permissions in the plan</a>.`;
+	return gate.open ? "" : "Launch the agent once the prerequisites are met.";
+}
+
+function detailHeader(
+	objective,
+	{ review, parent, request, activity, ticket },
+) {
 	const intent = request?.text ?? objective.intent;
 	const pendingDecision = blockingDecisions(objective.inbox).length > 0;
 	const group = objectiveGroup(objective, pendingDecision);
@@ -76,17 +150,20 @@ function detailHeader(objective, review, parent, request, activity) {
 		group === "review" && objective.phase === "needs_attention"
 			? "failed"
 			: group;
-	const pr = pullRequestLabel(objective.pullRequest);
+	const launch =
+		objective.status === "queued"
+			? launchHint(ticket, parent, objective.gate)
+			: "";
 	const intentId = `intent-${esc(objective.id)}`;
-	const canComplete =
-		objective.status === "ready" &&
-		!pendingDecision &&
-		objective.gate.open &&
-		review &&
-		review.number === objective.results.at(-1)?.number &&
-		review.stale === false;
+	const canComplete = canAccept(objective, review?.number);
 	const canLaunch =
 		!objective.owner?.address &&
+		!(
+			ticket?.mode === "manual" &&
+			!ticket.error &&
+			(ticket.state === "claimed" ||
+				(ticket.state === "queued" && ticket.blocked))
+		) &&
 		objective.gate.open &&
 		["active", "queued"].includes(objective.status);
 	const controls = [
@@ -104,9 +181,10 @@ function detailHeader(objective, review, parent, request, activity) {
 		.join("");
 	return `<div class="detailHead">
 		${parent ? `<a class="back" href="${esc(parent.path)}">${icon("arrow-left")}${esc(parent.title)}</a>` : `<button class="back" data-action="queue">${icon("arrow-left")}Objectives</button>`}
-		<div class="topline"><span class="signal tone-${phaseState}">${statusIcon(phaseState)}${esc(phase)}</span>${pr ? `<span class="pr-status">${icon("git-branch")}${esc(pr)}</span>` : ""}</div>
+		<div class="topline"><span class="signal tone-${phaseState}">${statusIcon(phaseState)}${esc(phase)}</span></div>
 		<h1>${esc(objective.title)}</h1>
-${activity ? `<p class="fine">${esc(activity)}</p>` : ""}
+		${resultProgress(objective, review)}
+		${activity || launch ? `<p class="fine">${[esc(activity), launch].filter(Boolean).join(" · ")}</p>` : ""}
 		${
 			intent !== objective.title
 				? `
@@ -117,7 +195,7 @@ ${activity ? `<p class="fine">${esc(activity)}</p>` : ""}
 				: ""
 		}
 		<div class="facts">
-			${canComplete ? '<button class="btn primary" data-action="complete">Mark as done</button>' : ""}
+			${canComplete ? `<button class="btn primary" data-action="complete" data-review="${review.number}">Mark as done</button>` : ""}
 			${canLaunch ? '<button class="btn primary" data-action="run">Launch agent</button>' : ""}
 			${controls ? `<details id="objective-actions"><summary>Objective actions</summary><div class="respond">${controls}</div></details>` : ""}
 		</div>
@@ -237,6 +315,7 @@ function savedReview(objective, review) {
 	const versions =
 		objective.results.length > 1
 			? objective.results
+					.toReversed()
 					.map(
 						(result) =>
 							`<button class="filter" id="version-${result.number}" data-action="review" data-id="${result.number}" aria-pressed="${result.number === review.number}">Review ${result.number}</button>`,
@@ -293,9 +372,9 @@ function savedReview(objective, review) {
 		<details id="review-markdown-${review.number}"><summary>Markdown review</summary>${markdown}</details>`
 		: markdown;
 	return `<section class="saved-review" id="review-${review.number}"><div class="asideTitle"><h2>Review ${review.number}</h2><small>Commit <code>${esc(review.head.slice(0, 9))}</code></small></div>
-		${versions ? `<div class="filters" aria-label="Review versions">${versions}</div>` : ""}
-		${review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
-		${review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
+		${versions ? `<div class="filters" aria-label="Review versions"><span class="fine">History</span>${versions}</div>` : ""}
+		${!canAccept(objective, review.number) && review.stale ? '<p class="tone-blocked">The checkout has changed since verification.</p>' : ""}
+		${!canAccept(objective, review.number) && review.stale === null ? '<p class="fine">The verified checkout is unavailable.</p>' : ""}
 		${review.followUpOf ? `<p class="fine">Follow-up to review ${review.followUpOf}</p>` : ""}
 		${mergeDecision(review)}${actions}${!htmlPath ? `<p><a class="btn" href="read?objective=${encodeURIComponent(objective.id)}&amp;number=${review.number}">Review result and feedback</a></p>` : ""}${content}${artifacts.join("")}
 		${checkResults(review)}${patchView(review)}${next}
@@ -347,13 +426,11 @@ export const conditions = {
 	integrated: "Commit in starting history",
 };
 
-export function objectiveView(
-	objective,
-	{ filter, step, review, workerList, objectives, parent, request, activity },
-) {
+export function objectiveView(objective, options) {
+	const { filter, step, review, workerList, objectives, request } = options;
 	const steps = objective.plan?.steps ?? [];
 	const decisions = blockingDecisions(objective.inbox);
-	return `${detailHeader(objective, review, parent, request, activity)}
+	return `${detailHeader(objective, options)}
 		<div id="objective-body">
 			${decisions.length ? `<section class="objective-decisions" aria-labelledby="objective-decisions"><h2 id="objective-decisions">Blocking decisions</h2>${decisions.map((entry) => inboxItem(entry, objective, false)).join("")}</section>` : ""}
 			${savedReview(objective, review)}

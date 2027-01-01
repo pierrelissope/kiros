@@ -107,6 +107,8 @@ An objective's `status` is `queued`, `active`, `ready`, `needs_attention`, `stop
 
 `objective.list` and `objective.get` include `pullRequest` beside the objective lifecycle fields. The value comes from the newest review with a PR deliverable or publication. A newer PR review without a URL takes precedence over an older publication. A report-only review leaves the most recent PR visible. Each review in `objective.get.results` and in `result.get` has its own `pullRequest` value.
 
+`objective.get.acceptance` is null until the first result. For the latest result it reports `number`, `eligible`, a blocking `reason`, the independent `review` state, `checks` and local branch integration in `integrated`. Only offer acceptance when the displayed number matches and `eligible` is true. Send that same number as `review` to `objective.complete`, which rechecks eligibility.
+
 | Value | Meaning |
 | --- | --- |
 | `null` | No PR for this objective or review. |
@@ -203,6 +205,8 @@ Use `GET /projects` to list the names and IDs registered on this port. Keep the 
 | `decision.renew` | `ref`, `revision`, [`expiresAt`] |
 
 `web.overview` returns the project name and four arrays. `objectives` includes steps and prerequisite edges with their matching proofs. `items` contains unanswered inbox entries. `requests` links the original text to admitted work. `plans` supplies proposed and active assignments, superseded IDs and current target verification (`verified`, `failed` or `null`). The browser joins these by ID. Load a full request with `request.get` and a plan with `initiative.get`.
+
+Approved plans and `initiative.get` expose `qaProgress`. Its `state` distinguishes missing checks, authorization, blockers, work queued for the coordinator, a manual start, an active run, and the final outcome. A run on an earlier revision or commit has state `previous`. Wait for it to finish before starting another run. A verified target reports `inMain` when local Git ancestry is available.
 
 `web.waitForInput` opens a blocking decision. `web.clarify` returns `{answer}` from a temporary fork of the owner session. Pass `owner.token` as `owner` and an empty array followed by up to ten alternating messages as `history`. Include the reference and revision for a pending decision. Reopen the chat if the owner or decision changes. Prerequisite changes reject mismatched `previous` lists. Use `done` for human acceptance and `merged` for the latest verified review’s GitHub merge.
 

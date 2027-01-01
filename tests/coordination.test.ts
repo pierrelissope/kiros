@@ -159,6 +159,9 @@ test("accepting the latest verified review closes work and preserves ready and i
 			body: "First review",
 			checks: ["false"],
 		}) as { number: number };
+		expect(api("objective.get", { id })).toMatchObject({
+			acceptance: { number: failed.number, eligible: false, checks: "failed" },
+		});
 		expect(() =>
 			api("objective.complete", { id, review: failed.number }),
 		).toThrow();
@@ -167,6 +170,13 @@ test("accepting the latest verified review closes work and preserves ready and i
 			number: number;
 		};
 		git(workspace, "commit", "--allow-empty", "-qm", "Contract v2");
+		expect(api("objective.get", { id })).toMatchObject({
+			acceptance: {
+				number: first.number,
+				eligible: false,
+				reason: expect.stringContaining("checkout"),
+			},
+		});
 		expect(() =>
 			api("objective.complete", { id, review: first.number }),
 		).toThrow();
